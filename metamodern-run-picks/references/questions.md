@@ -29,7 +29,7 @@ A topic is a folder with `questions.json` and its pictures. `picks new <topic>` 
 | --- | --- | --- |
 | `one` | One choice | At least two options. Each `v` is one letter: `a`, `b`, `c`. |
 | `several` | Any number of choices | At least two options. Each `v` is a short word. |
-| `go` | Permission for one step | `for` names that exact step. No options. `goLabel` and `notYetLabel` change the button words. |
+| `go` | Permission for one step | `for` names that exact step, starting with a verb: `publish the homepage to the private test address`. The page shows it as "Go means I will ...", and the record keeps it with the answer. No options. `goLabel` and `notYetLabel` change the button words. |
 | `look` | Finished work to see | `pictures` or `items`. No options. |
 
 Every question has a lasting `id`, its `round`, `kind` and `title`. `why` adds one line of context. `pictures` puts pictures above the options: `{img, caption, alt, maxWidth}`. `calls` lists small things you settled yourself. `layout: "rows"` shows each option as a wide row, which suits wide pictures. `source` works here and on an option too.

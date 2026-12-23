@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
 import { S, SET, keep, setExplore, setGo, setNone, setNote, setStance } from "./store";
-import { canExplore, comparison, describe, fmt, goWord, isLetter, letter, marksOf, opts, sourceLink, stanceOf, whereOf } from "./logic";
+import { canExplore, comparison, describe, fmt, goWord, isLetter, letter, marksOf, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
 import type { Band, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
 import { MarkLayer } from "./Viewer";
 import type { Gallery, Shot } from "./Viewer";
@@ -156,6 +156,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
       {list.map(o => <OptionCard key={o.v} q={q} o={o} marks={o.img ? marks.filter(m => m.option === o.v) : []} stance={q.kind === "go" ? (goV === o.v ? "pick" : undefined) : stanceOf(q, c, o.v)} dimAll={c.none.includes(q.id)} onOpen={trigger => open(trigger, "o" + o.v)} />)}
     </div>}
     {canExplore(v.Q, q) && <Explore q={q} list={list} />}
+    {q.kind === "go" && step(q) && <p className="go-for" data-go-for={q.id}><b>{goWord(q, "go")}</b> means I will {step(q)}.</p>}
     {q.kind === "go" && <div className="ctl go">
       <ToggleGroup type="multiple" size="md" label="Your answer" value={goV ? [goV] : []} onValueChange={next => setGo(q, next.find(x => x !== goV) as "go" | "notyet" | undefined)}>
         <ToggleGroupItem value="go" className="pickItem" data-go="go"><Check {...I} />{goWord(q, "go")}</ToggleGroupItem>

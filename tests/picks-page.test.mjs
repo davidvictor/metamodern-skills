@@ -59,6 +59,7 @@ test("PG-04 on a phone, a tap opens a comment ready to type, and the list names 
   try {
     const page = await here.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     await page.goto(at + "/tapped", { waitUntil: "networkidle" })
+    assert.equal(await page.locator("[data-go-for]").innerText(), "Put it there means I will publish the homepage to the private test address.")
     await page.locator("button[data-shot]").first().tap()
     await page.waitForSelector("[data-viewer] .live")
     const box = await page.locator("[data-viewer] [data-layer]").boundingBox()

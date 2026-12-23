@@ -43,6 +43,7 @@ export function answered(q: Question, rd: Rd): boolean;
 export function hasFeedback(rd: Rd): boolean;
 export function comparison(q: Question, rd: Round | Cur): string;
 export function answerText(q: Question, v: PickValue): string;
+export function step(q: Question): string;
 export function describe(q: Question, rd: Round | Cur): string;
 export function openQuestions(set: QuestionSet, answers: Answers | undefined): Question[];
 export function picturesOf(q: Question): Map<string, string | null>;

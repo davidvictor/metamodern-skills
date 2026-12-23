@@ -35,7 +35,8 @@ test("PR-04 describes an answer in plain words", () => {
   assert.equal(describe(one, { picks: { a: "b" }, more: { a: ["a"] } }), "B · Second; keep going with A")
   assert.equal(describe(one, { explore: { a: ["a", "b"] } }), "no preference, explore A + B")
   assert.equal(describe(one, { none: ["a"] }), "none of these")
-  assert.equal(describe(go, { picks: { g: "notyet" } }), "Not yet")
+  assert.equal(describe({ ...go, for: undefined }, { picks: { g: "notyet" } }), "Not yet")
+  assert.equal(describe({ ...go, for: "publish the page." }, { picks: { g: "go" } }), "Go: publish the page")
 })
 
 test("PR-05 refuses a comparison with one path, a rejected path or a design topic", () => {

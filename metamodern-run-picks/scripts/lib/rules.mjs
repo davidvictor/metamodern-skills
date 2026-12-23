@@ -49,11 +49,15 @@ export function answerText(q, v) {
   return (q.kind === 'one' ? v.toUpperCase() + ' · ' : '') + nameOf(q, v);
 }
 /** "B · The pass; keep going with A; no to C", "none of these", "no pick, a note", or "". */
+/** The one step a go allows, ready to end a sentence. */
+export const step = q => (q.for ?? '').trim().replace(/\.$/, '');
+
 export function describe(q, rd) {
   if ((rd.none ?? []).includes(q.id)) return 'none of these';
   const parts = [];
   const v = rd.picks?.[q.id];
-  if (has(v)) parts.push(answerText(q, v));
+  // A go is only as good as the step it names, so the step travels with the answer.
+  if (has(v)) parts.push(answerText(q, v) + (q.kind === 'go' && q.for?.trim() ? ': ' + step(q) : ''));
   const paths = comparison(q, rd);
   if (paths) parts.push((has(v) ? '' : 'no preference, ') + 'explore ' + paths);
   const more = rd.more?.[q.id] ?? [], no = rd.no?.[q.id] ?? [];
