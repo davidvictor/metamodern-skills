@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "collectionVersion": "1.32.0",
+  "collectionVersion": "1.33.0",
   "skills": [
     {
       "name": "metamodern-bootstrap-app",
@@ -131,7 +131,7 @@
     {
       "name": "metamodern-run-picks",
       "path": "metamodern-run-picks",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "category": "brand-and-design",
       "summary": "Put a decision on one page with options side by side, and get the answers back in the conversation that asked."
     },

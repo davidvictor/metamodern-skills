@@ -99,3 +99,28 @@ test("PP-08 the built page matches its source", async () => {
   const { fingerprint } = await import("../metamodern-run-picks/assets/app/stamp.mjs")
   assert.equal((await fs.readFile(path.join(SKILL, "assets/page/SOURCE"), "utf8")).trim(), fingerprint(), "rebuild it: npm --prefix metamodern-run-picks/assets/app run build")
 })
+
+test("PP-09 theme.fonts names font files inside the project, once each", async () => {
+  const status = async fonts => {
+    await write("picks.config.json", { format: "metamodern-picks/1", name: "S", person: "Sam", theme: { fonts } })
+    return run(env, root, "status")
+  }
+  for (const [fonts, words] of [
+    [["../brand/Shop.woff2"], /theme\.fonts must be a path inside the project/],
+    [["brand/../../Shop.woff2"], /theme\.fonts must be a path inside the project/],
+    [[path.join(root, "brand/Shop.woff2")], /theme\.fonts must be a path inside the project/],
+    [["https://fonts.example/Shop.woff2"], null],
+    [["brand/picks.css"], /takes WOFF2, WOFF, TTF and OTF files, not brand\/picks\.css/],
+    [["brand/Shop.woff2.svg"], /takes WOFF2/],
+    [["brand/.woff2"], /takes WOFF2/],
+    [["."], /takes WOFF2/],
+    [[7], /theme\.fonts must be a path/],
+    [["brand/Shop.woff2", "old/Shop.woff2"], /two files called Shop\.woff2/],
+    ["brand/Shop.woff2", /theme\.fonts is a list/],
+  ]) {
+    const { code, stderr } = await status(fonts)
+    if (words) { assert.equal(code, 1, JSON.stringify(fonts)); assert.match(stderr, words) }
+    else assert.equal(code, 0, "an address is only a folder name here, so it can never be fetched")
+  }
+  assert.equal((await status(["brand/Shop.woff2", "brand/Shop Bold.OTF"])).code, 0)
+})

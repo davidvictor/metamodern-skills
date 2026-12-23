@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.33.0 — 2026-12-22
+
+- `metamodern-run-picks` 0.2.0 lets a project use its own font files. Before, `references/install.md` said to use `theme.css` for a font, but no font file could load. The page's policy blocks fonts embedded in the CSS and fonts from other sites, and the server had no address for a file in the project. A brand font showed only on a computer that had it installed, and never on a phone without it. Now `theme.fonts` in `picks.config.json` names the files, and `theme.css` loads each one from `_fonts/<file name>`.
+  - **Only named fonts are served**, on the computer page and the phone page. The config refuses a path outside the project, a type other than WOFF2, WOFF, TTF or OTF, and two files with one name. The server refuses a link that leads out of the project and a file whose content is not a font, whatever its name says. The page's policy is unchanged, so other sites and embedded fonts stay blocked.
+  - `picks check` names a font that is missing, is not a font or is a link out of the project. Before, it showed only the browser's own error.
+  - The install guide has one short example and says that a font needs a license that allows web use.
+  - Reproduced in a throwaway project at 360 and 1280 px, then tested there with a second, unrelated typeface. Tests: PP-09 (the config), PS-10 (what the server and the phone page give out) and PG-05 (the font in a browser on both pages at both widths, and the check).
+- `catalog.json` had stayed at 1.32.0 when the collection moved to 1.32.1. Both now say 1.33.0.
+
 ## 1.32.1 — 2026-12-22
 
 - `metamodern-run-picks` 0.1.1 fixes submitted picks that did not reach their conversation. Three causes, each reproduced before the fix:

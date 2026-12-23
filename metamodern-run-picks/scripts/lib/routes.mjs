@@ -7,6 +7,7 @@
  *         /picks/<topic>              one topic. Its link stays the same in every round
  *         /picks/_app/<file>          the built page (assets/page)
  *         /picks/_theme.js, _brand.css  Light and Dark, and the project's colors
+ *         /picks/_fonts/<file>        a font the project names in theme.fonts, and no other file
  * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>
  *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed
  *         POST <topic>/send           submits one saved revision to the conversation that asked
@@ -14,7 +15,7 @@
 import { existsSync, lstatSync, statSync } from 'node:fs';
 import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { brand, brandCSS } from './brand.mjs';
+import { brand, brandCSS, readFont } from './brand.mjs';
 import { deliveryFor } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { park } from './park.mjs';
@@ -23,7 +24,7 @@ import { answered, clean, comparisonProblem, hasFeedback, openQuestions, picture
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.gif': 'image/gif', '.svg': 'image/svg+xml' };
+  '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.gif': 'image/gif', '.svg': 'image/svg+xml' };
 export const PICTURE = /\.(png|jpe?g|webp|avif|gif|svg)$/i;
 const LIMIT = 256_000;
 
@@ -175,6 +176,10 @@ export function site(project) {
         return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, accent, onAccent })};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
       }
       if (id === '_brand.css' && get) return send(res, 200, brandCSS(settings()), TYPES['.css']);
+      if (id === '_fonts' && get) {
+        const { data } = rest.length ? {} : await readFont(settings(), what);
+        return data ? send(res, 200, data, TYPES[path.extname(what).toLowerCase()]) : send(res, 404, 'Not found');
+      }
       if (id === '_list' && get) {
         const all = [...find().values()], list = [];
         for (const known of rows.keys()) if (!topics.has(known)) rows.delete(known);

@@ -47,6 +47,12 @@ else for await (const line of readline.createInterface({ input: process.stdin })
     calls: async () => (await fs.readFile(env.PICKS_LOG, "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => JSON.parse(line)) }
 }
 
+/** A real font for the tests: the one the built page carries. */
+export const fontData = async () => {
+  const folder = path.join(SKILL, "assets/page/assets"), name = (await fs.readdir(folder)).find(file => /^figtree-latin-wght.*\.woff2$/.test(file))
+  return fs.readFile(path.join(folder, name))
+}
+
 export function run(env, cwd, ...args) {
   return new Promise(done => execFile(process.execPath, [CLI, ...args], { cwd, env }, (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr })))
 }

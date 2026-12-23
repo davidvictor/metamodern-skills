@@ -38,10 +38,32 @@ After `init`, restart open Claude Code and Codex conversations. Codex asks the p
 | `theme.onAccent` | The color of words on the accent. Worked out when left out. |
 | `theme.mark` | The color of picture comments. Keep it different from the accent. |
 | `theme.css` | A CSS file loaded after the page's own. |
+| `theme.fonts` | The project's font files that `theme.css` uses: WOFF2, WOFF, TTF or OTF. |
 
 The page works out readable text colors from the accent. Without one it uses near-black on Light and near-white on Dark. Changes show on the next reload.
 
-Keep the page quiet, so the pictures carry the design. Use `theme.css` for a font or a paper color. Run `picks check` on a topic afterward, because it catches CSS that breaks the page.
+Keep the page quiet, so the pictures carry the design. Use `theme.css` for a font or a paper color. Run `picks check` on a topic afterward, because it catches CSS that breaks the page and a font that cannot load.
+
+### A brand font
+
+Name the font files in `picks.config.json`:
+
+```json
+"theme": { "css": "brand/picks.css", "fonts": ["brand/Harbor-Variable.woff2"] }
+```
+
+Then use each one in `theme.css` as `_fonts/` and its file name, without its folder:
+
+```css
+@font-face { font-family: "Harbor"; src: url("_fonts/Harbor-Variable.woff2"); font-weight: 400 600; font-display: swap; }
+:root { --font-display: "Harbor", sans-serif; --font-body: "Harbor", sans-serif; }
+```
+
+`--font-display` sets headings and `--font-body` sets everything else. The page uses weights 400, 500 and 600, so name a variable font or one file for each weight.
+
+The font needs a license that allows web use, because the page sends the file to the browser.
+
+Only the named files are served, on this computer and on the phone page. Each must be a real font inside the project. A link that leads out of the project is refused. Fonts from other sites and fonts embedded in the CSS stay blocked.
 
 ## The server
 
@@ -60,7 +82,7 @@ This uses Tailscale, so the page stays private to the person's own devices.
 3. The person runs that command, or approves it. It changes how Tailscale serves this computer, so never run it unasked.
 4. Open the printed address on the phone. `picks link` gives that address from then on, for the computer too.
 
-The phone page takes one login on one address. It can read topics, answer and send. It cannot park a topic, and it gives out only pictures a question shows. Each project uses its own HTTPS port, so two projects do not collide. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
+The phone page takes one login on one address. It can read topics, answer and send. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
 
 ## The browser for checks
 

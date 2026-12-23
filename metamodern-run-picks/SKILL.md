@@ -69,7 +69,7 @@ What each answer means:
 - Record a decision once. If the person says it in the conversation, write it in the decision log with the date and their words, and close the matching question with a new round.
 - Never report that picks were sent, received or recorded without seeing it. "Check conversation" on the page means a send could not be confirmed. Look in that conversation before asking anyone to send again.
 - Starting the next round, open with `heard`: one line for each picture comment, with the person's words and what changed.
-- Do not change the page's design per topic. A project sets its accent, its comment color and, if needed, one CSS file.
+- Do not change the page's design per topic. A project sets its accent, its comment color and, if needed, one CSS file with its fonts.
 
 ## Limits
 
