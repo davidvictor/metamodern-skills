@@ -6,9 +6,10 @@ import path from 'node:path';
 import { accentPair, CONFIG, FORMAT, findRoot, readConfig, topicFolders } from './project.mjs';
 
 const NAME = 'metamodern-run-picks';
-/** One line, the same in every project, so a shared repository works on any computer. It starts Node only when a submission is waiting. */
+/** One line, the same in every project, so a shared repository works on any computer. It starts Node only when a submission is waiting,
+ * and otherwise still reads its input, because a large tool result would find the pipe closed. */
 const HOOK = `set -- "\${PICKS_HOME:-$HOME/.metamodern/picks}/inbox/"*; if [ -f "$1" ]; then PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; export PATH; `
-  + `for f in "$HOME/.agents/skills/${NAME}/scripts/receive.mjs" "$HOME/.claude/skills/${NAME}/scripts/receive.mjs"; do if [ -f "$f" ]; then exec node "$f"; fi; done; fi; echo "{}"`;
+  + `for f in "$HOME/.agents/skills/${NAME}/scripts/receive.mjs" "$HOME/.claude/skills/${NAME}/scripts/receive.mjs"; do if [ -f "$f" ]; then exec node "$f"; fi; done; fi; /bin/cat >/dev/null 2>&1; echo "{}"`;
 const HOOKS = { '.claude/settings.json': ['PostToolUse', 'Stop', 'UserPromptSubmit'], '.codex/hooks.json': ['PostToolUse', 'Stop'] };
 const START = `<!-- ${NAME}:start -->`, END = `<!-- ${NAME}:end -->`;
 
