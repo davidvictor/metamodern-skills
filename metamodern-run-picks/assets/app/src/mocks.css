@@ -1,0 +1,23 @@
+/* Small drawings for a plan topic, where an option is a way of working and has no screen to show (an option's "mock").
+   The classes are listed in references/questions.md. They use the page's own colors, so a drawing never looks like a design. */
+.mockhtml { width: 100%; min-width: 0; display: grid; gap: 8px; font-size: 12px; line-height: 1.35; color: var(--foreground); }
+.mockhtml p { max-width: 68ch; }
+.mockhtml b, .mockhtml strong { font-weight: 500; }
+.mockhtml .muted, .mockhtml .arrow { color: var(--text-secondary); }
+.mockhtml .tag { display: inline-block; font-weight: 500; line-height: 1.3; padding: 4px 10px; border-radius: 999px; background: var(--surface-muted); color: var(--text-secondary); white-space: nowrap; }
+.mockhtml .tag.on { background: var(--accent-subtle); color: var(--accent-text); }
+.mockhtml .mini { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; display: grid; gap: 6px; min-width: 0; }
+.mockhtml .mini.dim { border-style: dashed; background: var(--background); }
+.mockhtml .mbar { display: flex; justify-content: space-between; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 6px; font-weight: 500; font-family: var(--font-display); }
+.mockhtml .mcard { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; display: grid; gap: 4px; background: var(--background); }
+.mockhtml .mline { height: 6px; border-radius: 3px; background: var(--surface-muted); }
+.mockhtml .mline.w60 { width: 60%; } .mockhtml .mline.w40 { width: 40%; }
+.mockhtml .flow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mockhtml .node { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-weight: 500; }
+.mockhtml .node small { display: block; font-weight: 400; color: var(--text-secondary); font-size: 11px; }
+.mockhtml .pages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.mockhtml .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.mockhtml .chips span { border: 1px solid var(--border); border-radius: 999px; padding: 3px 8px; background: var(--background); }
+.mockhtml .chips span.on { border-color: var(--foreground); background: var(--foreground); color: var(--background); }
+.mockhtml .ordered { display: grid; gap: 3px; }
+.mockhtml .ordered span { display: flex; justify-content: space-between; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; background: var(--background); }

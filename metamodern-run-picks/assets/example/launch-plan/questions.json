@@ -1,0 +1,68 @@
+{
+  "title": "Launch plan",
+  "kind": "plan",
+  "round": 1,
+  "date": "January 5, 2026",
+  "heading": "How we open the new site",
+  "lede": "Two decisions about the order of work. Neither needs a design.",
+  "questions": [
+    {
+      "id": "order",
+      "round": 1,
+      "kind": "one",
+      "title": "What goes live first?",
+      "why": "Both end in the same place by spring.",
+      "options": [
+        {
+          "v": "a",
+          "name": "The shop, then events",
+          "rec": true,
+          "words": "Sales start sooner. Events stay on the old page for a month.",
+          "mock": "<div class='flow'><div class='node'>Shop<small>February</small></div><span class='arrow'>→</span><div class='node'>Events<small>March</small></div></div>"
+        },
+        {
+          "v": "b",
+          "name": "Everything together",
+          "words": "One launch, one announcement, a month later.",
+          "mock": "<div class='flow'><div class='node'>Shop and events<small>March</small></div></div>"
+        }
+      ]
+    },
+    {
+      "id": "tell",
+      "round": 1,
+      "kind": "several",
+      "title": "Where do we announce it?",
+      "why": "Pick as many as you want.",
+      "options": [
+        {
+          "v": "window",
+          "name": "The shop window",
+          "mock": "<div class='mini'><div class='mbar'>Window</div><div class='mline'></div><div class='mline w60'></div></div>"
+        },
+        {
+          "v": "letter",
+          "name": "The monthly letter",
+          "rec": true,
+          "mock": "<div class='mini'><div class='mbar'>Letter</div><div class='mline'></div><div class='mline'></div><div class='mline w40'></div></div>"
+        },
+        {
+          "v": "local",
+          "name": "The local paper",
+          "mock": "<div class='mini dim'><div class='mbar'>Paper</div><div class='mline w60'></div></div>"
+        }
+      ]
+    }
+  ],
+  "noteFields": [
+    {
+      "id": "else",
+      "label": "Anything else?",
+      "short": "Anything else"
+    }
+  ],
+  "waiting": [
+    "order"
+  ],
+  "meanwhile": "moving the existing book list over, which both plans need."
+}

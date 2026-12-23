@@ -1,0 +1,83 @@
+---
+name: metamodern-run-picks
+description: Use when someone needs to choose between options, look at finished work, comment on a spot in a picture, or give a go for one named step, and when a project should get a picks page (also called pick pages or a decision page). Also use to add Picks to a new or existing project, to read, record or act on submitted picks, and when a message says picks were submitted. Covers the page, its questions, rounds, delivery back to the Claude Code or Codex conversation that asked, the decision record, phone access and the project's colors.
+---
+
+# Metamodern Run Picks
+
+## Purpose
+
+Put a decision in front of the person who makes it, on one page: the options side by side as pictures, a recommendation, and a place to pick, comment and say no. The answers come back to the conversation that asked, and stay in the project as a readable record.
+
+One engine lives in this skill. A project holds only `picks.config.json`, its topics and the hook entries, so every project gets fixes when the skill updates.
+
+`picks` below means `node <this skill's folder>/scripts/picks.mjs`, run from anywhere inside the project. It needs Node 22.13 or newer and installs nothing.
+
+## Add Picks to a project
+
+1. Look for `picks.config.json` in the project or a folder above. If it is there, Picks is set up.
+2. If not, and the person asked for Picks or agrees to it, run `picks init --person "<name>" --name "<project>"`. Add `--accent "#RRGGBB"` when the brand has one color for what acts. Show `--dry-run` first when the project has other people's settings in it. It adds hook entries to `.claude/settings.json` and `.codex/hooks.json`, a short block to the instruction file, and ignore rules. It keeps everything already there.
+3. Read [Install and settings](references/install.md) for topic folders, phone access, colors and removing it.
+
+A project that already has its own picks system keeps it. Move it only when the person asks.
+
+## Decide whether to make a page
+
+Make a page when seeing options side by side changes the answer, when finished work needs a look, or when one named step needs a go. Ask in the conversation when a sentence settles it. Handle routine details yourself and list them under `calls`. A comment on one frame of a design belongs in the design tool.
+
+Read the project's decision log first. Do not ask what is already settled.
+
+## Make a round
+
+1. **Find the topic.** One topic is one subject, with one page and one link through every round. `picks open` lists what is waiting. Reuse a topic when the subject is the same. Use `picks new <topic>` when it is not. One conversation owns a round.
+2. **Read the last submission first.** Record it (below) before you raise `round`. Keep every earlier question, option meaning and picture as it was.
+3. **Make real choices.** Use real renders at the same size, with the same content, so only the decision differs. Every option should be one you would build. Recommend one and say why in its words.
+4. **Write `questions.json`.** Follow [Questions](references/questions.md). One decision per question. Raise `round` by one and append. A question whose meaning changed gets a new id, and the old one gets `replacedBy`.
+5. **Check it.** Run `picks check <topic>`. It checks the file, then uses a copy of the page in a real browser at five sizes, in Light and Dark. Then open the pictures in the topic's `working/check/` and look at each one yourself. A passing check does not say the pictures are right.
+6. **Connect it.** Run `picks connect <topic> "<short conversation name>"` from the conversation that is asking. It starts the page and prints the link.
+7. **Share the link in your reply.** Say what needs an answer, what waits for it and what goes on meanwhile. Then keep working on what does not wait.
+
+Never put the link in a file. It can hold a private device name.
+
+## When picks arrive
+
+Picks reach you as a message from the hook, a resumed conversation or pasted text that ends with `Picks · <topic> r<round>`. See [Rounds and recording](references/rounds.md) for each case.
+
+1. Read the whole snapshot the message names: picks, notes, picture comments, Keep going and No.
+2. Run `picks record <topic> --seq=<revision>` with the exact revision from the message. It prints every answer, draws a cut-out of each picture comment, and writes `picks.md` and the decision log.
+3. Open every cut-out before acting on its comment.
+4. Reply with what you received, counting notes and picture comments, then act on it. Unanswered questions stay open.
+
+What each answer means:
+
+| Answer | Do this |
+| --- | --- |
+| Pick | Go this way. It sets direction. It does not approve a release. |
+| Keep going | Develop this option further. It is not chosen yet. |
+| No | Drop this option. Do not bring it back. |
+| None of these | Make new options from the notes. |
+| Explore both, Explore options | Make a matching first version of each named path, then bring them back to compare. |
+| Note or picture comment alone | It counts as an answer. Act on it. |
+| Go | Do exactly the step named in `for`, once. Nothing more. |
+| Not yet | Do not do that step. Ask again only when something changed. |
+
+## Rules that hold every round
+
+- Only a submission or the person's own words in the conversation are a decision. A saved draft, an open count or your recommendation is not.
+- Never edit `answers.json`, `history/` or a submission. Never delete an answered question. Never move a topic back a round.
+- Never connect or record another conversation's round to get its link.
+- Record a decision once. If the person says it in the conversation, write it in the decision log with the date and their words, and close the matching question with a new round.
+- Never report that picks were sent, received or recorded without seeing it. "Check conversation" on the page means a send could not be confirmed. Look in that conversation before asking anyone to send again.
+- Starting the next round, open with `heard`: one line for each picture comment, with the person's words and what changed.
+- Do not change the page's design per topic. A project sets its accent, its comment color and, if needed, one CSS file.
+
+## Limits
+
+- The page runs on this computer while it is on. `picks connect` and `picks link` start it when it has stopped. It does not start by itself after a restart.
+- Claude Code reads the hook at start. A conversation that was already open when `init` ran does not receive picks by itself until it is restarted. Use Copy my picks there.
+- Phone access needs Tailscale, and the person runs the one command that changes it. See [Install and settings](references/install.md#phone-access).
+- `check` and the cut-outs need a headless Chromium. Everything else works without it.
+
+## Closeout
+
+Report the topic, the round, what was decided, what is still open and where the record is. If the check could not run or a delivery was not confirmed, say so.

@@ -1,0 +1,271 @@
+/** The picks pages for one project, under /picks.
+ *   questions.json   what is asked, written by the agent (references/questions.md)
+ *   answers.json     what was answered, by round, written only by this server
+ *   picks.md         the readable record (record.mjs)
+ *   history/         earlier settled rounds, loaded on demand
+ * Pages:  /picks                      every topic, with what is still open
+ *         /picks/<topic>              one topic. Its link stays the same in every round
+ *         /picks/_app/<file>          the built page (assets/page)
+ *         /picks/_theme.js, _brand.css  Light and Dark, and the project's colors
+ * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>
+ *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed
+ *         POST <topic>/send           submits one saved revision to the conversation that asked
+ *         POST <topic>/park           pauses or restores a topic, on this computer only */
+import { existsSync, lstatSync, statSync } from 'node:fs';
+import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { brand, brandCSS } from './brand.mjs';
+import { deliveryFor } from './delivery.mjs';
+import { exclusive, readAnswers, readQuestions } from './history.mjs';
+import { park } from './park.mjs';
+import { SKILL, findTopics, readConfig } from './project.mjs';
+import { answered, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf } from './rules.mjs';
+
+export const PAGE = path.join(SKILL, 'assets/page');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.gif': 'image/gif', '.svg': 'image/svg+xml' };
+export const PICTURE = /\.(png|jpe?g|webp|avif|gif|svg)$/i;
+const LIMIT = 256_000;
+
+const send = (res, status, body, type = 'text/plain; charset=utf-8') => { res.writeHead(status, { 'content-type': type }).end(body); return true; };
+const json = (res, status, data) => send(res, status, JSON.stringify(data), TYPES['.json']);
+const readJSON = async file => JSON.parse(await readFile(file, 'utf8'));
+/** A missing answer file is a first visit. Never replace one that could not be read. */
+const savedAnswers = dir => readJSON(path.join(dir, 'answers.json')).catch(error => {
+  if (error.code === 'ENOENT') return { rounds: {} };
+  throw error;
+});
+
+/** A picture's stamp: its size and time. A comment keeps the stamp its picture had, so a later reader can tell it changed. */
+export function pictureStamp(file) {
+  try { const s = statSync(file); return `${s.size}:${Math.round(s.mtimeMs)}`; } catch { return ''; }
+}
+/** The picture inside a topic's folder, or null when the path leads out of it. */
+export function pictureFile(home, img) {
+  const file = path.resolve(home, String(img));
+  return file.startsWith(home + path.sep) && PICTURE.test(file) ? file : null;
+}
+/** Hold the space before a phone downloads a lazy picture. PNG and WebP carry their size in the first 30 bytes, SVG in its first tag. */
+async function pictureSize(file) {
+  if (!/\.(webp|png|svg)$/i.test(file)) return null;
+  const handle = await open(file, 'r');
+  try {
+    if (/svg$/i.test(file)) {
+      const b = Buffer.alloc(4096), { bytesRead } = await handle.read(b, 0, b.length, 0), tag = /<svg\b[^>]*>/i.exec(b.toString('utf8', 0, bytesRead))?.[0] ?? '';
+      const side = name => Math.round(Number(new RegExp(`\\s${name}=["']([\\d.]+)(?:px)?["']`).exec(tag)?.[1]));
+      return [side('width'), side('height')];
+    }
+    const b = Buffer.alloc(30), { bytesRead } = await handle.read(b, 0, b.length, 0);
+    if (bytesRead < 30) return null;
+    if (b.toString('ascii', 1, 4) === 'PNG') return [b.readUInt32BE(16), b.readUInt32BE(20)];
+    if (b.toString('ascii', 8, 12) !== 'WEBP') return null;
+    switch (b.toString('ascii', 12, 16)) {
+      case 'VP8 ': return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+      case 'VP8X': return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+      case 'VP8L': return [1 + (b.readUInt16LE(21) & 0x3fff), 1 + ((b.readUInt32LE(21) >>> 14) & 0x3fff)];
+      default: return null;
+    }
+  } finally { await handle.close(); }
+}
+
+async function readBody(req) {
+  let size = 0; const parts = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > LIMIT) throw Object.assign(Error('Too big'), { status: 413 });
+    parts.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(parts).toString()); } catch { throw Object.assign(Error('Not JSON'), { status: 400 }); }
+}
+
+/** Reopen an earlier choice only when the current answers refer to it. Notes can also belong to the note fields. */
+function revisitsHistory(set, current) {
+  if (!set.questionHistory?.length || !current) return false;
+  const visible = new Set([...set.questions, ...(set.noteFields ?? [])].map(item => item.id));
+  return (current.none ?? []).some(id => !visible.has(id))
+    || ['picks', 'explore', 'more', 'no', 'notes', 'marks'].some(k => Object.keys(current[k] ?? {}).some(id => !visible.has(id)));
+}
+
+function pageData(dir, set, answers, full) {
+  const round = set.round ?? 1, current = answers.rounds?.[round];
+  if (full || revisitsHistory(set, current)) { set = readQuestions(dir, set); answers = readAnswers(dir, answers); }
+  if (full) return { questions: set, answers, settledCount: 0 };
+  const { questionHistory = [], ...head } = set, { answerHistory, ...rest } = answers;
+  let settledCount = questionHistory.reduce((n, item) => n + item.settled, 0);
+  const rounds = current ? { [round]: current } : {};
+  const questions = set.questions.filter(item => {
+    if (item.replacedBy) return false;
+    const asked = item.round ?? 1;
+    if (asked === round) return true;
+    if (item.kind !== 'look') {
+      let earlier;
+      for (let r = round - 1; r >= asked && !earlier; r--) if (answered(item, answers.rounds?.[r])) earlier = r;
+      if (!earlier) return true;
+      if (answered(item, current)) { rounds[earlier] = answers.rounds[earlier]; return true; }
+    }
+    settledCount++;
+    return false;
+  });
+  return { questions: { ...head, questions }, answers: { ...rest, rounds }, settledCount };
+}
+
+export function site(project) {
+  const delivery = deliveryFor(project);
+  /** Colors and topic folders follow the config file while the server runs. A half-written file keeps the last good one. */
+  let live = project;
+  const settings = () => { if (!project.fixed) try { live = { ...readConfig(project.root), state: project.state, port: project.port }; } catch { /* keep it */ } return live; };
+
+  let topics = new Map();
+  const find = () => { topics = findTopics(settings()).topics; return topics; };
+  /** A topic, or null. Looks again before saying no, so one added since the server started is found. */
+  const topic = id => {
+    const known = topics.get(id);
+    return known && existsSync(path.join(known.dir, 'questions.json')) ? known : find().get(id) ?? null;
+  };
+
+  // One write at a time per topic, always from what is in the file now, through a temporary file.
+  const queues = new Map();
+  const saveFile = async (file, data) => { await writeFile(file + '.tmp', JSON.stringify(data, null, 2) + '\n', { mode: 0o600 }); await rename(file + '.tmp', file); };
+  function enqueue(id, dir, change) {
+    const run = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(() => exclusive(dir, change));
+    queues.set(id, run);
+    return run.finally(() => { if (queues.get(id) === run) queues.delete(id); });
+  }
+  const writeAnswers = (id, dir, change) => enqueue(id, dir, async () => {
+    const file = path.join(dir, 'answers.json'), set = await readJSON(path.join(dir, 'questions.json'));
+    const was = await delivery.withDraft(id, set, await savedAnswers(dir));
+    const next = await change(was, set, () => saveFile(file, was));
+    if (next === was) return;
+    const round = set.round ?? 1, draft = await delivery.draftFile(id, round);
+    if (draft) await saveFile(draft, next.rounds[round]); else await saveFile(file, next);
+  });
+
+  // Keep only list rows, never a draft or a full topic. A changed file refreshes its row. Delivery is always read live.
+  const rows = new Map();
+  async function listRow(id, dir) {
+    const file = path.join(dir, 'questions.json');
+    const [q, a] = await Promise.all([stat(file), stat(path.join(dir, 'answers.json')).catch(error => { if (error.code !== 'ENOENT') throw error; })]);
+    const key = [dir, q.ino, q.mtimeMs, q.size, a?.ino, a?.mtimeMs, a?.size].join(':');
+    let cached = rows.get(id);
+    if (cached?.key !== key) {
+      const [set, answers] = await Promise.all([readJSON(file), savedAnswers(dir)]), round = set.round ?? 1;
+      cached = { key, seq: answers.rounds?.[round]?.seq,
+        row: { id, title: set.title ?? id, round, date: set.date ?? '', open: openQuestions(set, answers).length, done: !!set.done, parked: set.parked ?? null } };
+      rows.set(id, cached);
+    }
+    const { row } = cached, first = await delivery.requestInfo(id, row, cached.seq);
+    if (!first) return row;
+    const set = await readJSON(file), answers = await delivery.withDraft(id, set, await savedAnswers(dir)), current = answers.rounds?.[row.round];
+    const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
+    return { ...row, open: openQuestions(set, answers).length, requester: from?.name, threadId: from?.app === 'codex' ? from.threadId : undefined,
+      delivery: from?.delivery, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
+  }
+
+  async function handle(req, res, parts, { phone = false } = {}) {
+    const [, id, what, ...rest] = parts, get = req.method === 'GET', post = req.method === 'POST';
+    try {
+      if (!id || (!what && get && !id.startsWith('_') && topic(id))) return send(res, 200, await readFile(path.join(PAGE, 'index.html')), TYPES['.html']);
+      if (id === '_app') {
+        const file = path.join(PAGE, ...[what, ...rest].filter(Boolean));
+        if (!file.startsWith(PAGE + path.sep) || !existsSync(file) || !statSync(file).isFile()) return send(res, 404, 'Not found');
+        return send(res, 200, await readFile(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
+      }
+      if (id === '_theme.js' && get) {
+        const { name, person, theme } = settings(), { accent, onAccent } = brand(theme);
+        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, accent, onAccent })};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
+      }
+      if (id === '_brand.css' && get) return send(res, 200, brandCSS(settings()), TYPES['.css']);
+      if (id === '_list' && get) {
+        const all = [...find().values()], list = [];
+        for (const known of rows.keys()) if (!topics.has(known)) rows.delete(known);
+        for (let i = 0; i < all.length; i += 12) {
+          list.push(...await Promise.all(all.slice(i, i + 12).map(t => listRow(t.id, t.dir).catch(error => { console.warn('Could not list', t.id, error.message); }))));
+        }
+        return json(res, 200, list.filter(Boolean));
+      }
+      const found = topic(id);
+      if (!found) return send(res, 404, 'No picks page named ' + id);
+      const { home, dir } = found, file = path.join(dir, 'questions.json');
+      const stamp = () => { const s = statSync(file); return `${s.mtimeMs}:${s.size}`; };
+      const load = async () => { const set = await readJSON(file); return [set, await delivery.withDraft(id, set, await savedAnswers(dir))]; };
+      const canPark = () => !phone && lstatSync(dir).isDirectory() && lstatSync(file).isFile();
+      if (post && (req.headers['content-type']?.split(';')[0] !== 'application/json' || !req.headers.origin)) return send(res, 403, 'Not here');
+
+      if (what === 'files' && get) {
+        const picture = pictureFile(home, rest.join('/'));
+        if (!picture || !existsSync(picture)) return send(res, 404, 'Not found');
+        // A picture never runs scripts, even when it is opened on its own.
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
+        return send(res, 200, await readFile(picture), TYPES[path.extname(picture).toLowerCase()]);
+      }
+      if (rest.length) return send(res, 404, 'Not found');
+      if (what === 'stamp' && get) {
+        const now = stamp(), [set, answers] = await load(), seq = answers.rounds?.[set.round ?? 1]?.seq ?? 0;
+        return json(res, 200, { stamp: now, seq, recipient: await delivery.destination(id, set, seq) });
+      }
+      if (['data', 'history'].includes(what) && get) {
+        const now = stamp(), [set, answers] = await load(), data = pageData(dir, set, answers, what === 'history');
+        const pictures = {}, sizes = {};
+        for (const q of data.questions.questions ?? []) for (const img of picturesOf(q).keys()) {
+          const picture = pictureFile(home, img);
+          if (picture) pictures[img] = pictureStamp(picture);
+        }
+        const drawn = Object.keys(pictures).filter(img => pictures[img]);
+        for (let i = 0; i < drawn.length; i += 12) await Promise.all(drawn.slice(i, i + 12).map(async img => {
+          const size = await pictureSize(path.join(home, img)).catch(() => null);
+          if (size?.every(n => n > 0 && n <= 20000)) sizes[img] = size;
+        }));
+        const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
+        return json(res, 200, { id, stamp: now, ...data, pictures, sizes, recipient, canPark: canPark(), parked: set.parked ?? null });
+      }
+      if (what === 'park' && post) {
+        if (!canPark()) return send(res, 403, 'Not here');
+        const { to } = await readBody(req);
+        if (!['parked', 'back'].includes(to)) return send(res, 400, 'Unknown action');
+        return json(res, 200, { id, ...await enqueue(id, dir, () => park(file, to)) });
+      }
+      if (what === 'send' && post) {
+        const body = await readBody(req);
+        if (!['steer', 'queue'].includes(body.mode)) return send(res, 400, 'Unknown delivery option');
+        let delivered = null;
+        await writeAnswers(id, dir, async (was, set, publish) => {
+          const saved = was.rounds?.[body.round];
+          if (body.round !== (set.round ?? 1) || !saved || !Number.isSafeInteger(body.seq) || saved.seq !== body.seq || body.stamp !== stamp()) return was;
+          const recipient = await delivery.destination(id, set, body.seq), source = revisitsHistory(set, saved) ? readQuestions(dir, set) : set;
+          if (!recipient || !hasFeedback(saved) || comparisonProblem(source, saved)) return was;
+          if (!recipient.delivery) await publish();
+          delivered = await delivery.deliver(id, source, saved, body.mode);
+          return was;
+        });
+        return json(res, delivered ? 200 : 409, { delivery: delivered });
+      }
+      if (what === 'answers' && post) {
+        const body = await readBody(req), { seq } = body;
+        let round, refused;
+        await writeAnswers(id, dir, (was, set) => {
+          round = set.round ?? 1;
+          const before = was.rounds?.[round], current = before?.seq ?? 0;
+          const refuse = message => { refused = { saved: false, round, seq: current, message }; return was; };
+          // Compare inside the queue. A newer device clock says nothing about which answers that page saw.
+          if (body.round !== round) return refuse('This page is on an older round.');
+          if (body.expectedSeq !== current || !Number.isSafeInteger(seq) || seq <= current) return refuse('Reload the saved picks first.');
+          const source = revisitsHistory(set, body) ? readQuestions(dir, set) : set, next = clean(source, body);
+          // Refuse a partial save rather than drop someone's words.
+          const lostNote = Object.entries(body.notes ?? {}).some(([key, text]) => next.notes[key] !== String(text).trim());
+          const lostMark = Object.entries(body.marks ?? {}).some(([key, list]) => list.some((mark, i) => next.marks[key]?.[i]?.text !== String(mark.text).trim()));
+          if (lostNote || lostMark) return refuse('A note or picture comment could not be saved.');
+          if (body.explore) next.explore = body.explore;
+          const problem = comparisonProblem(source, next);
+          if (problem) return refuse(problem);
+          return { ...was, set: id, rounds: { ...was.rounds, [round]: { ...next, seq, savedAt: new Date().toISOString() } } };
+        });
+        return refused ? json(res, 409, refused) : json(res, 200, { saved: true, round, seq });
+      }
+      return send(res, 404, 'Not found');
+    } catch (error) {
+      if (!error.status) console.error(new Date().toISOString(), req.method, req.url, error.message);
+      return res.headersSent ? res.destroy() : send(res, error.status ?? 500, error.status ? error.message : 'Could not read or save this page.');
+    }
+  }
+  return { handle, topic, topics: find, delivery };
+}

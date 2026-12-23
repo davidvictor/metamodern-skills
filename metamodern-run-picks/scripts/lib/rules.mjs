@@ -1,0 +1,182 @@
+/** What counts as an answer, and how an answer reads in plain words.
+ * The page, the server, the checker and the recorder all import this one file,
+ * so a count or a sentence can never differ between them. Types are in rules.d.mts. */
+
+export const has = v => (Array.isArray(v) ? v.length > 0 : !!v);
+export const isLetter = v => /^[a-z]$/.test(v);
+
+export function opts(q) {
+  if (q.kind === 'go' && !q.options) return [{ v: 'go', name: q.goLabel || 'Go' }, { v: 'notyet', name: q.notYetLabel || 'Not yet' }];
+  return q.options || [];
+}
+export const nameOf = (q, v) => opts(q).find(o => o.v === v)?.name ?? v;
+/** How an option is named in short: its letter, or its name when it has no letter. */
+export const letter = (q, v) => (isLetter(v) ? v.toUpperCase() : nameOf(q, v));
+
+/** Picture comments with words, on one question. */
+export const marksOf = (rd, id) => (rd?.marks?.[id] ?? []).filter(m => typeof m?.text === 'string' && m.text.trim() !== '');
+
+const pct = n => Math.round(n * 100) + '%';
+/** Which picture a mark is on: the option's letter or name, or "picture 2" for a picture above the options. */
+export function whereOf(q, m) {
+  if (m.option) return letter(q, m.option);
+  const i = (q.pictures ?? []).findIndex(p => p.img === m.picture);
+  return 'picture ' + (i > -1 ? i + 1 : '?');
+}
+/** "B, point 1 at 57% across, 83% down". */
+export function markPlace(q, m) {
+  return m.kind === 'area'
+    ? `${whereOf(q, m)}, area ${m.n} at ${pct(m.x)} across, ${pct(m.y)} down, ${pct(m.w ?? 0)} wide and ${pct(m.h ?? 0)} tall`
+    : `${whereOf(q, m)}, point ${m.n} at ${pct(m.x)} across, ${pct(m.y)} down`;
+}
+
+/** Whether a round answers a question: a pick, a comparison, Keep going, No, None of these, a note or a picture comment. */
+export function answered(q, rd) {
+  if (!rd) return false;
+  const id = q.id;
+  return has(rd.picks?.[id]) || (rd.explore?.[id]?.length ?? 0) >= 2 || has(rd.more?.[id]) || has(rd.no?.[id])
+    || (Array.isArray(rd.none) && rd.none.includes(id))
+    || (typeof rd.notes?.[id] === 'string' && rd.notes[id].trim() !== '') || marksOf(rd, id).length > 0;
+}
+
+export const hasFeedback = rd => ['picks', 'explore', 'notes', 'more', 'no', 'none', 'marks', 'notWhatIMeant']
+  .some(key => Object.keys(rd?.[key] ?? {}).length > 0);
+
+export const comparison = (q, rd) => (rd.explore?.[q.id] ?? []).map(v => letter(q, v)).join(' + ');
+
+export function answerText(q, v) {
+  if (Array.isArray(v)) return v.map(x => nameOf(q, x)).join(', ');
+  return (q.kind === 'one' ? v.toUpperCase() + ' · ' : '') + nameOf(q, v);
+}
+/** "B · The pass; keep going with A; no to C", "none of these", "no pick, a note", or "". */
+/** The one step a go allows, ready to end a sentence. */
+export const step = q => (q.for ?? '').trim().replace(/\.$/, '');
+
+export function describe(q, rd) {
+  if ((rd.none ?? []).includes(q.id)) return 'none of these';
+  const parts = [];
+  const v = rd.picks?.[q.id];
+  // A go is only as good as the step it names, so the step travels with the answer.
+  if (has(v)) parts.push(answerText(q, v) + (q.kind === 'go' && q.for?.trim() ? ': ' + step(q) : ''));
+  const paths = comparison(q, rd);
+  if (paths) parts.push((has(v) ? '' : 'no preference, ') + 'explore ' + paths);
+  const more = rd.more?.[q.id] ?? [], no = rd.no?.[q.id] ?? [];
+  if (more.length) parts.push('keep going with ' + more.map(x => letter(q, x)).join(', '));
+  if (no.length) parts.push('no to ' + no.map(x => letter(q, x)).join(', '));
+  if (parts.length) return parts.join('; ');
+  if (rd.notes?.[q.id]?.trim()) return 'no pick, a note';
+  return marksOf(rd, q.id).length ? 'no pick, notes on the pictures' : '';
+}
+
+/** Which questions still wait on an answer, across rounds. A look never waits. */
+export function openQuestions(set, answers) {
+  const round = set.round ?? 1, rounds = answers?.rounds ?? {};
+  return (set.questions ?? []).filter(q => {
+    if (q.replacedBy || q.kind === 'look' || answered(q, rounds[round])) return false;
+    for (let r = q.round ?? 1; r < round; r++) if (answered(q, rounds[r])) return false;
+    return true;
+  });
+}
+
+/** Every picture a question shows: its path -> the option it belongs to, or null for a picture above the options. */
+export function picturesOf(q) {
+  const out = new Map();
+  for (const p of q.pictures ?? []) if (p?.img) out.set(p.img, null);
+  for (const o of q.options ?? []) if (o?.img && !out.has(o.img)) out.set(o.img, o.v);
+  return out;
+}
+
+export const canExplore = (set, q) => set.kind === 'plan' && (q.kind === 'one' || q.kind === 'several') && opts(q).length >= 2;
+
+/** A comparison is one request, so dropping a single path would change what was asked for. */
+export function comparisonProblem(set, rd, { historical = false } = {}) {
+  const groups = rd?.explore;
+  if (groups === undefined) return null;
+  if (!groups || typeof groups !== 'object' || Array.isArray(groups)) return 'Invalid comparison format.';
+  for (const [id, paths] of Object.entries(groups)) {
+    const q = set.questions.find(item => item.id === id);
+    if (!q || !['one', 'several'].includes(q.kind) || (!historical && (set.kind !== 'plan' || q.replacedBy))) {
+      return `Question ${id} does not accept comparisons.`;
+    }
+    const values = new Set((q.options ?? []).map(o => o.v));
+    if (!Array.isArray(paths) || paths.length < 2 || new Set(paths).size !== paths.length || paths.some(v => typeof v !== 'string' || !values.has(v))) {
+      return `Choose at least two distinct options to compare for ${id}.`;
+    }
+    const rejected = rd.no?.[id];
+    if (rd.none?.includes(id) || (Array.isArray(rejected) && paths.some(v => rejected.includes(v)))) {
+      return `Remove the rejected options from the comparison for ${id}.`;
+    }
+  }
+  return null;
+}
+
+/** Keep only answers to questions the set really asks, with values its options really have. */
+export function clean(set, body) {
+  const byId = new Map((set.questions ?? []).filter(q => !q.replacedBy).map(q => [q.id, q]));
+  const values = q => opts(q).map(o => o.v);
+  const object = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  const choosy = q => q && (q.kind === 'one' || q.kind === 'several');
+  const picks = {}, notes = {}, marks = {};
+  for (const [id, v] of Object.entries(object(body.picks))) {
+    const q = byId.get(id);
+    if (!q || q.kind === 'look') continue;
+    const ok = values(q);
+    if (q.kind === 'several') {
+      const list = [...new Set((Array.isArray(v) ? v : []).filter(x => ok.includes(x)))];
+      if (list.length) picks[id] = list;
+    } else if (typeof v === 'string' && ok.includes(v)) picks[id] = v;
+  }
+  const noteIds = new Set([...byId.keys(), ...(set.noteFields ?? []).map(n => n.id)]);
+  for (const [id, v] of Object.entries(object(body.notes))) {
+    if (noteIds.has(id) && typeof v === 'string' && v.trim()) notes[id] = v.trim().slice(0, 4000);
+  }
+  const stances = map => {
+    const out = {};
+    for (const [id, v] of Object.entries(object(map))) {
+      const q = byId.get(id);
+      if (!choosy(q)) continue;
+      const ok = values(q), list = [...new Set((Array.isArray(v) ? v : []).filter(x => ok.includes(x)))];
+      if (list.length) out[id] = list;
+    }
+    return out;
+  };
+  // Places are shares of the picture (0 to 1). Pixels are worked out again here, so the two always agree.
+  const share = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+  const round = n => Math.round(n * 1000) / 1000;
+  for (const [id, list] of Object.entries(object(body.marks))) {
+    const q = byId.get(id);
+    if (!q || !Array.isArray(list)) continue;
+    const pictures = picturesOf(q), out = [], seen = {};
+    for (const m of list.slice(0, 200)) {
+      if (!m || typeof m !== 'object' || !pictures.has(m.picture) || !['area', 'point'].includes(m.kind) || !share(m.x) || !share(m.y)) continue;
+      const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : '';
+      const of = Array.isArray(m.of) && m.of.length === 2 && m.of.every(n => Number.isInteger(n) && n > 0 && n <= 20000) ? m.of : null;
+      if (!text || !of) continue;
+      const mark = { n: 0, picture: m.picture, option: pictures.get(m.picture), kind: m.kind, x: round(m.x), y: round(m.y) };
+      if (m.kind === 'area') {
+        if (!share(m.w) || !share(m.h) || m.w <= 0 || m.h <= 0 || m.x + m.w > 1.001 || m.y + m.h > 1.001) continue;
+        mark.w = round(m.w); mark.h = round(m.h);
+        mark.px = [m.x * of[0], m.y * of[1], (m.x + m.w) * of[0], (m.y + m.h) * of[1]].map(Math.round);
+      } else mark.px = [m.x * of[0], m.y * of[1]].map(Math.round);
+      Object.assign(mark, { of, text, stamp: typeof m.stamp === 'string' ? m.stamp.slice(0, 80) : '' });
+      mark.n = seen[m.picture] = (seen[m.picture] ?? 0) + 1;
+      out.push(mark);
+    }
+    if (out.length) marks[id] = out;
+  }
+  const heard = new Set((Array.isArray(set.heard) ? set.heard : []).map(h => h?.id).filter(Boolean));
+  return {
+    picks, notes, more: stances(body.more), no: stances(body.no), marks,
+    none: [...new Set((Array.isArray(body.none) ? body.none : []).filter(id => choosy(byId.get(id))))],
+    notWhatIMeant: [...new Set((Array.isArray(body.notWhatIMeant) ? body.notWhatIMeant : []).filter(id => heard.has(id)))],
+  };
+}
+
+/** Where a picture came from: a label, and a link when there is one. Only https links are ever followed. */
+export function sourceLink(source) {
+  if (!source || typeof source !== 'object') return null;
+  let url = null;
+  try { const u = new URL(source.url); if (u.protocol === 'https:' && !u.username && !u.password) url = u.href; } catch { /* a label alone is fine */ }
+  const label = typeof source.label === 'string' ? source.label.trim() : '';
+  return label || url ? { label: label || new URL(url).host, url } : null;
+}

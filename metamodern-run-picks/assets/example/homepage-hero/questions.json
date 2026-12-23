@@ -1,0 +1,112 @@
+{
+  "title": "Homepage hero",
+  "kind": "design",
+  "round": 1,
+  "date": "January 5, 2026",
+  "heading": "How the homepage opens",
+  "lede": "Three ways to open the shop's homepage, at the same size, with the same words.",
+  "source": {
+    "label": "Homepage file, version 3"
+  },
+  "questions": [
+    {
+      "id": "opening",
+      "round": 1,
+      "kind": "one",
+      "title": "What should people see first?",
+      "why": "The words and the button are the same in each. Only the opening changes.",
+      "options": [
+        {
+          "v": "a",
+          "name": "The promise beside a shelf",
+          "rec": true,
+          "words": "Says what the shop is, and shows books at once.",
+          "img": "img/hero-a.svg",
+          "alt": "Headline on the left, a shelf of books on the right"
+        },
+        {
+          "v": "b",
+          "name": "The harbor, edge to edge",
+          "words": "Sets the place first. The books come after a scroll.",
+          "img": "img/hero-b.svg",
+          "alt": "Headline centered over a drawing of the harbor"
+        },
+        {
+          "v": "c",
+          "name": "This week's books",
+          "words": "Goes straight to what's new. Regulars get there fastest.",
+          "img": "img/hero-c.svg",
+          "alt": "Four new books in a row under a short heading"
+        }
+      ]
+    },
+    {
+      "id": "list-states",
+      "round": 1,
+      "kind": "several",
+      "title": "Which reading list states should we draw in full?",
+      "why": "Pick as many as you want.",
+      "options": [
+        {
+          "v": "empty",
+          "name": "Nothing saved",
+          "rec": true,
+          "img": "img/list-empty.svg",
+          "maxWidth": 260
+        },
+        {
+          "v": "one",
+          "name": "One book",
+          "img": "img/list-one.svg",
+          "maxWidth": 260
+        },
+        {
+          "v": "many",
+          "name": "A full list",
+          "rec": true,
+          "img": "img/list-many.svg",
+          "maxWidth": 260
+        }
+      ]
+    },
+    {
+      "id": "test-address",
+      "round": 1,
+      "kind": "go",
+      "for": "publish the homepage to the private test address",
+      "title": "Put the homepage on the private test address?",
+      "why": "Only people with the link can see it. This is not the public site.",
+      "goLabel": "Put it there",
+      "notYetLabel": "Not yet"
+    },
+    {
+      "id": "footer",
+      "round": 1,
+      "kind": "look",
+      "title": "The footer, with the opening hours added",
+      "items": [
+        "The hours sit under the address on every page."
+      ],
+      "pictures": [
+        {
+          "img": "img/footer.svg",
+          "caption": "The footer on a wide screen."
+        }
+      ]
+    }
+  ],
+  "after": [
+    "Draw the chosen opening at phone size and bring it back here."
+  ],
+  "noteFields": [
+    {
+      "id": "else",
+      "label": "Anything else?",
+      "short": "Anything else"
+    }
+  ],
+  "waiting": [
+    "opening"
+  ],
+  "meanwhile": "drawing the book page, which none of these change."
+}
