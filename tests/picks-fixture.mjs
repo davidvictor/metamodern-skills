@@ -1,0 +1,63 @@
+// A throwaway project with the picks engine, plus stand-ins for Claude Code and Codex. No real conversation is ever reached.
+import { execFile } from "node:child_process"
+import fs from "node:fs/promises"
+import http from "node:http"
+import os from "node:os"
+import path from "node:path"
+
+export const SKILL = path.resolve("metamodern-run-picks")
+export const CLI = path.join(SKILL, "scripts/picks.mjs")
+export const ME = "11111111-2222-4333-8444-555555555555"
+export const OTHER = "99999999-2222-4333-8444-555555555555"
+
+export async function makeHome() {
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "picks-test-")))
+  const env = { ...process.env, HOME: home, PICKS_HOME: path.join(home, ".metamodern/picks"), PICKS_LOG: path.join(home, "calls.log"), PICKS_STATE: path.join(home, "live.json"), CLAUDE_CONFIG_DIR: path.join(home, ".claude") }
+  for (const key of ["CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_SESSION_ID"]) delete env[key]
+  // One stand-in answers as either app. It logs each call, and live.json says which conversations are running.
+  const stub = path.join(home, "app.mjs")
+  await fs.writeFile(stub, `#!/usr/bin/env node
+import fs from "node:fs"; import readline from "node:readline"
+const args = process.argv.slice(2), live = JSON.parse(fs.readFileSync(process.env.PICKS_STATE, "utf8"))
+const log = entry => fs.appendFileSync(process.env.PICKS_LOG, JSON.stringify(entry) + "\\n"), say = data => console.log(JSON.stringify(data))
+if (args[0] === "agents") say(live.claude ?? [])
+else if (args[0] === "-p") { log({ resumed: args[2], message: args.at(-1), cwd: process.cwd() }); say({ session_id: args[2], type: "system" }); if (!live.silent) say({ session_id: args[2], type: "assistant" }) }
+else if (args[0] === "exec") { log({ resumed: args[3], message: args[4] }); say({ thread_id: args[3], type: "thread.started" }); say({ type: "turn.started" }) }
+else if (args[0] === "queue") log({ queued: args[2], message: args[4] })
+else for await (const line of readline.createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line); if (id === undefined) continue
+  const reply = result => say({ jsonrpc: "2.0", id, result }), text = data => reply({ content: [{ text: JSON.stringify(data) }] })
+  if (method === "thread/read") reply({ thread: { id: params.threadId } })
+  else if (method === "thread/turns/list") reply({ data: live.turns ?? [] })
+  else if (method === "tools/call" && params.name === "ListAgents") text({ sections: [{ source: "peers", rows: (live.claude ?? []).map(s => ({ name: s.name, ref: "abc123", status: s.status })) }] })
+  else if (method === "tools/call") { log({ told: params.arguments.to, message: params.arguments.message }); text({ success: true }) }
+  else reply({})
+}
+`, { mode: 0o755 })
+  env.PICKS_CLAUDE = env.PICKS_CODEX = stub
+  await fs.writeFile(env.PICKS_STATE, "{}")
+  return { home, env, live: state => fs.writeFile(env.PICKS_STATE, JSON.stringify(state)),
+    calls: async () => (await fs.readFile(env.PICKS_LOG, "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => JSON.parse(line)) }
+}
+
+export function run(env, cwd, ...args) {
+  return new Promise(done => execFile(process.execPath, [CLI, ...args], { cwd, env }, (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr })))
+}
+
+/** Raw HTTP, so a test can send any Host or Origin. */
+export function request(port, route, { method = "GET", headers = {}, body } = {}) {
+  return new Promise((done, fail) => {
+    const req = http.request({ host: "127.0.0.1", port, path: route, method, headers }, res => {
+      const parts = []
+      res.on("data", part => parts.push(part)).on("end", () => {
+        const text = Buffer.concat(parts).toString()
+        let data; try { data = JSON.parse(text) } catch { /* not JSON */ }
+        done({ status: res.statusCode, headers: res.headers, text, data })
+      })
+    })
+    req.on("error", fail)
+    req.end(body)
+  })
+}
+export const post = (port, route, data, headers = {}) => request(port, route, { method: "POST", body: JSON.stringify(data),
+  headers: { "content-type": "application/json", host: `localhost:${port}`, origin: `http://localhost:${port}`, ...headers } })

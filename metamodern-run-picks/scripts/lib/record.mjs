@@ -1,0 +1,154 @@
+/** Writes what was answered into the topic's readable record (picks.md) and prints this round for the agent.
+ * answers.json is never changed, and nothing here edits a design. For each picture comment it prints the place, the words and
+ * the smallest named part under it, then draws cut-outs into working/marks/. A connected round needs the exact delivered revision. */
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { MARK } from './brand.mjs';
+import { caller, deliveryFor } from './delivery.mjs';
+import { exclusive, readAnswers, readQuestions } from './history.mjs';
+import { logDecision } from './log.mjs';
+import { drawCuts } from './marks.mjs';
+import { pictureStamp } from './routes.mjs';
+import { answered, comparisonProblem, describe, isLetter, markPlace, marksOf, nameOf, openQuestions } from './rules.mjs';
+
+const LIMIT = 128 * 1024;
+const indent = (text, pad) => String(text).replace(/\n/g, '\n' + pad);
+const when = at => (at ? new Date(at).toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'time not saved');
+const pictureNumber = (q, m) => (q.pictures ?? []).findIndex(p => p.img === m.picture) + 1;
+
+/** The smallest part under a comment, from <picture>.pieces.json beside the picture: [{ name, x, y, w, h, of? }] in picture pixels. */
+function pieceUnder(home, m) {
+  const file = path.join(home, m.picture), stem = file.replace(/\.[a-z0-9]+$/i, '');
+  const sidecar = [file + '.pieces.json', stem + '.pieces.json'].find(existsSync);
+  if (!sidecar) return '';
+  let list;
+  try { const data = JSON.parse(readFileSync(sidecar, 'utf8')); list = Array.isArray(data) ? data : data.pieces ?? []; } catch { return ''; }
+  const [W, H] = m.of, cx = (m.x + (m.w ?? 0) / 2) * W, cy = (m.y + (m.h ?? 0) / 2) * H;
+  const hit = list.map(p => { const [a, b] = Array.isArray(p.of) ? [W / p.of[0], H / p.of[1]] : [1, 1]; return { name: p.name, x: p.x * a, y: p.y * b, w: p.w * a, h: p.h * b }; })
+    .filter(p => cx >= p.x && cx <= p.x + p.w && cy >= p.y && cy <= p.y + p.h).sort((a, b) => a.w * a.h - b.w * b.h);
+  return hit[0]?.name ?? 'none of the listed parts';
+}
+
+function atomicWrite(file, contents) {
+  const temp = `${file}.${process.pid}.tmp`;
+  writeFileSync(temp, contents, { flag: 'wx' });
+  try { renameSync(temp, file); } finally { rmSync(temp, { force: true }); }
+}
+
+export async function record(project, topic, { seq, log = true } = {}) {
+  const { id, home, dir } = topic, delivery = deliveryFor(project);
+  const Q = readQuestions(dir), A = readAnswers(dir), R = Q.round ?? 1, rd = A.rounds?.[R];
+  const request = await delivery.requestInfo(id, Q, rd?.seq);
+  if (request) {
+    if (!rd || !request.delivery || request.delivery === 'waiting') throw Error('This round has not been submitted to this conversation. Draft picks are still private.');
+    if (request.threadId !== caller()?.thread) throw Error(`Only the conversation that asked (${request.name}) can record this submission.`);
+    if (seq === undefined) throw Error('A connected round needs --seq=<the delivered revision>. Read that submission first.');
+  }
+  if (!rd) throw Error(`Nothing is saved for round ${R} yet.`);
+  if (seq !== undefined && String(rd.seq) !== String(seq)) throw Error('The saved revision has changed. Read the matching submission first.');
+  for (const [round, saved] of Object.entries(A.rounds ?? {})) {
+    const problem = comparisonProblem(Q, saved, { historical: Number(round) < R });
+    if (problem) throw Error(`Round ${round}. ${problem}`);
+  }
+  const byId = new Map(Q.questions.map(q => [q.id, q]));
+  const fieldName = key => (Q.noteFields ?? []).find(f => f.id === key)?.short ?? key;
+
+  // ---------- This round, for the agent ----------
+  const cuts = [];
+  console.log(`${Q.title} · round ${R} · last saved ${when(rd.savedAt)}`);
+  for (const q of Q.questions) {
+    if (!answered(q, rd)) continue;
+    console.log(`- ${q.title}: ${q.kind === 'look' ? 'feedback on what was shown' : describe(q, rd)}`);
+    if (rd.notes?.[q.id]) console.log(`  Note: ${indent(rd.notes[q.id], '    ')}`);
+    for (const m of marksOf(rd, q.id)) {
+      const whole = `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}`, base = `${whole}-${m.kind}${m.n}`;
+      const px = m.kind === 'area' ? `pixels ${m.px.slice(0, 2).join(', ')} to ${m.px.slice(2).join(', ')}` : `pixel ${m.px.join(', ')}`;
+      const now = pictureStamp(path.join(home, m.picture)), piece = pieceUnder(home, m);
+      console.log(`  ${markPlace(q, m)} (${px} of ${m.of.join(' by ')}): ${indent(m.text, '    ')}`);
+      console.log(`    Cut-outs: working/marks/${base}.png and ${base}-clean.png. The whole: ${whole}-all.png`);
+      if (piece) console.log(`    Part under it: ${piece}`);
+      if (!now || (m.stamp && now !== m.stamp)) console.log(`    Careful: ${now ? 'the picture changed after this comment was made' : 'the picture is gone'}. Look at the cut-out before acting on it.`);
+      cuts.push({ picture: m.picture, whole: whole + '-all', base, mark: m });
+    }
+  }
+  for (const [key, note] of Object.entries(rd.notes ?? {})) if (!byId.has(key)) console.log(`- ${fieldName(key)}: ${indent(note, '  ')}`);
+  for (const h of Q.heard ?? []) if (rd.notWhatIMeant?.includes(h.id)) console.log(`- NOT WHAT I MEANT, ${h.id}. Read this first.\n  Said: ${indent(h.said, '    ')}\n  What changed: ${indent(h.did, '    ')}`);
+  const waiting = openQuestions(Q, A);
+  if (waiting.length) console.log('Still open: ' + waiting.map(q => q.title).join(' · '));
+
+  // ---------- The record ----------
+  const heading = `# ${Q.title}: picks\n\nWhat ${project.person} answered on the picks page \`${id}\`, newest round first. Written from the saved answers by the metamodern-run-picks skill. A pick sets direction. It doesn't approve a release.`;
+  const rounds = Object.keys(A.rounds).map(Number).sort((a, b) => b - a);
+  const roundText = r => {
+    const saved = A.rounds[r], out = [`## Round ${r}${r === R ? ' (this round)' : ''}, last saved ${when(saved.savedAt)}`, ''];
+    for (const q of Q.questions) {
+      const d = q.kind === 'look' ? '' : describe(q, saved), marks = marksOf(saved, q.id), note = saved.notes?.[q.id];
+      if (d) out.push(`- **${q.title}:** ${d}${(q.round ?? 1) < r ? ' (changed from an earlier round)' : ''}`);
+      else if ((q.round ?? 1) === r && q.kind !== 'look' && !q.replacedBy) out.push(`- **${q.title}:** not answered`);
+      else if (note || marks.length) out.push(`- **${q.title}:**`);
+      for (const v of saved.explore?.[q.id] ?? []) out.push(`  - ${isLetter(v) ? v.toUpperCase() : v} · ${nameOf(q, v)}`);
+      if (note) out.push(`  - Note: ${indent(note, '    ')}`);
+      for (const m of marks) out.push(`  - ${markPlace(q, m)}: ${indent(m.text, '    ')}`);
+    }
+    for (const [key, note] of Object.entries(saved.notes ?? {})) if (!byId.has(key)) out.push(`- **${fieldName(key)}:** ${indent(note, '  ')}`);
+    if (r === R) for (const h of Q.heard ?? []) if (saved.notWhatIMeant?.includes(h.id)) out.push(`- **Not what I meant:** ${h.said} (${h.id})`);
+    return out.join('\n').trimEnd();
+  };
+  const gone = Q.questions.filter(q => q.replacedBy);
+  const tail = ['## Still open', '', ...(waiting.length ? waiting.map(q => `- ${q.title} (asked in round ${q.round ?? 1})`) : ['Nothing.']), '',
+    ...(gone.length ? ['## Replaced', '', ...gone.map(q => `- ${q.title} → \`${q.replacedBy}\``), ''] : [])].join('\n');
+  const file = path.join(dir, 'picks.md');
+  function writeRecord() {
+    // Keep earlier rounds word for word, even if a later round reworded a question. Only this round is written again.
+    const sections = new Map();
+    for (const section of (existsSync(file) ? readFileSync(file, 'utf8') : '').split(/(?=^## )/m)) {
+      const match = /^## Round (\d+)\b/.exec(section);
+      if (match) sections.set(Number(match[1]), section.trimEnd().replace(/^(## Round \d+) \(this round\)/, '$1'));
+    }
+    const parts = [heading, ...rounds.map(r => (r === R ? roundText(r) : sections.get(r) ?? roundText(r))), tail];
+    let size = Buffer.byteLength(parts.join('\n\n'));
+    // Past 128 KiB, the oldest rounds move to records/ and leave a link.
+    for (let i = rounds.length; i > 0 && size > LIMIT; i--) {
+      const r = rounds[i - 1], section = parts[i];
+      if (section.includes(`\n\n[Read round ${r}](records/`)) continue;
+      const print = r === R ? '-' + createHash('sha256').update(section).digest('hex').slice(0, 16) : '', moved = `records/${r}${print}.md`;
+      const link = section.split('\n', 1)[0] + `\n\n[Read round ${r}](${moved})`;
+      if (Buffer.byteLength(section) <= Buffer.byteLength(link)) continue;
+      const archive = path.join(dir, moved);
+      mkdirSync(path.dirname(archive), { recursive: true });
+      if (!existsSync(archive)) atomicWrite(archive, section + '\n');
+      else if (readFileSync(archive, 'utf8').trimEnd() !== section) throw Error('An archived round differs from the record: ' + moved);
+      size -= Buffer.byteLength(section) - Buffer.byteLength(link);
+      parts[i] = link;
+    }
+    atomicWrite(file, parts.join('\n\n'));
+  }
+
+  // Draw away from the saved cut-outs, then publish everything together. A newer save can arrive while they are drawn.
+  const marksDir = path.join(home, 'working/marks');
+  let pending;
+  try {
+    if (cuts.length) {
+      mkdirSync(marksDir, { recursive: true });
+      pending = mkdtempSync(path.join(marksDir, '.render-'));
+      await drawCuts({ root: project.root, home, cuts, outDir: pending, color: project.theme.mark ?? MARK });
+    }
+    await exclusive(dir, () => {
+      if (!isDeepStrictEqual(readQuestions(dir), Q) || !isDeepStrictEqual(readAnswers(dir), A)) throw Error('The questions or answers changed while recording. Read them again first.');
+      if (pending) for (const name of readdirSync(pending)) renameSync(path.join(pending, name), path.join(marksDir, name));
+      writeRecord();
+    });
+  } finally { if (pending) rmSync(pending, { recursive: true, force: true }); }
+  console.log('Wrote ' + path.relative(project.root, file));
+
+  if (log && project.log) {
+    const lines = Q.questions.filter(q => q.kind !== 'look' && answered(q, rd)).map(q => `- **${q.title}:** ${describe(q, rd)}`);
+    if (lines.length) {
+      const state = await logDecision(project, { id, round: R, seq: rd.seq, title: Q.title, lines, record: file });
+      console.log({ added: 'Logged in ', updated: 'Updated the entry in ', already: 'Already logged in ' }[state] + path.relative(project.root, project.log));
+    }
+  }
+  if (request) await delivery.markRecorded(id, R, rd.seq).catch(() => console.warn('The record was written. The page could not be told.'));
+}

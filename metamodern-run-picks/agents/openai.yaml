@@ -1,0 +1,4 @@
+interface:
+  display_name: "Metamodern: Picks"
+  short_description: "Put a decision on one page and get the answers back"
+  default_prompt: "Use $metamodern-run-picks to put this decision on a picks page with real options side by side, check it, and send me the link."

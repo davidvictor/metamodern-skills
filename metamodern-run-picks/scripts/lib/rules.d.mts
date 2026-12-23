@@ -1,0 +1,52 @@
+export type Kind = "one" | "several" | "go" | "look";
+/** Where the pictures came from: a label such as "Homepage, version 3", and an https link when there is one. */
+export type Source = { label?: string; url?: string };
+export type Opt = { v: string; name: string; words?: string; img?: string; caption?: string; alt?: string; maxWidth?: number; rec?: boolean; mock?: string; source?: Source };
+export type Pic = { img: string; caption?: string; alt?: string; maxWidth?: number };
+export type Question = {
+  id: string; round?: number; kind: Kind; title: string; why?: string; layout?: string; options?: Opt[]; calls?: string; for?: string;
+  replacedBy?: string; items?: string[]; goLabel?: string; notYetLabel?: string; pictures?: Pic[]; source?: Source;
+};
+export type Block = { tag?: string; tone?: string; title?: string; items?: string[]; quotes?: { text: string; who?: string }[] };
+export type NoteField = { id: string; label: string; short?: string };
+/** A picture comment from the last round, its detail and what changed. */
+export type Heard = { id: string; cut?: string; said: string; did: string };
+export type QuestionSet = {
+  heard?: Heard[]; source?: Source; parked?: string | null;
+  title: string; kind?: string; round?: number; date?: string; heading?: string; lede?: string; blocks?: Block[]; blocksTitle?: string;
+  questions: Question[]; after?: string[]; waiting?: string[]; meanwhile?: string; noteFields?: NoteField[]; done?: boolean;
+};
+export type PickValue = string | string[];
+/** A note left on one spot of a picture. Places are shares of the picture (0 to 1), and in its own pixels (px, of). */
+export type Mark = {
+  n: number; picture: string; option: string | null; kind: "point" | "area";
+  x: number; y: number; w?: number; h?: number; px: number[]; of: [number, number]; text: string; stamp: string;
+};
+export type Round = {
+  explore?: Record<string, string[]>;
+  picks?: Record<string, PickValue>; notes?: Record<string, string>; more?: Record<string, string[]>; no?: Record<string, string[]>;
+  none?: string[]; marks?: Record<string, Mark[]>; notWhatIMeant?: string[]; seq?: number; savedAt?: string;
+};
+export type Answers = { rounds?: Record<string, Round>; set?: string };
+export type Cur = Required<Omit<Round, "seq" | "savedAt">>;
+
+type Rd = Round | Cur | undefined | null;
+export function has(v: unknown): boolean;
+export function isLetter(v: string): boolean;
+export function opts(q: Question): Opt[];
+export function nameOf(q: Question, v: string): string;
+export function letter(q: Question, v: string): string;
+export function marksOf(rd: Rd, id: string): Mark[];
+export function whereOf(q: Question, m: Mark): string;
+export function markPlace(q: Question, m: Mark): string;
+export function answered(q: Question, rd: Rd): boolean;
+export function hasFeedback(rd: Rd): boolean;
+export function comparison(q: Question, rd: Round | Cur): string;
+export function answerText(q: Question, v: PickValue): string;
+export function describe(q: Question, rd: Round | Cur): string;
+export function openQuestions(set: QuestionSet, answers: Answers | undefined): Question[];
+export function picturesOf(q: Question): Map<string, string | null>;
+export function canExplore(set: QuestionSet, q: Question): boolean;
+export function comparisonProblem(set: QuestionSet, rd: Rd, options?: { historical?: boolean }): string | null;
+export function clean(set: QuestionSet, body: unknown): Cur;
+export function sourceLink(source: Source | undefined): { label: string; url: string | null } | null;

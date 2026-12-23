@@ -1,0 +1,365 @@
+/* Each save replaces a whole round. Only send it against the version we actually read or last saved.
+   Keep an unsent draft on this device until Picks confirms it or the user chooses the saved picks. */
+import { useSyncExternalStore } from "react";
+import { SetView, answered, canExplore, emptyCur, fromRound, hasFeedback as answersIn, opts, project, stanceOf } from "./logic";
+import type { Answers, Cur, Mark, Question, QuestionSet, Round, Stance } from "./logic";
+
+type SendMode = "steer" | "queue";
+type Delivery = "waiting" | "sent" | "unconfirmed" | "queued" | "steered" | "recorded";
+type Recipient = { name: string; app: "codex" | "claude"; delivery: Delivery | null };
+type Status = { text: string; tone: "ok" | "busy" | "bad" | "idle" };
+export type SetEntry = { delivery?: Delivery | null; requester?: string; threadId?: string; pending?: boolean; id: string; title: string; round: number; date: string; open: number; done: boolean; parked?: string | null };
+type Meta = { canPark: boolean; parked: string | null };
+
+const listeners = new Set<() => void>();
+let version = 0;
+function emit() { version++; listeners.forEach(f => f()); }
+export function useStore() { return useSyncExternalStore(f => { listeners.add(f); return () => listeners.delete(f); }, () => version); }
+
+const parts = location.pathname.split("/").filter(Boolean);
+export const mobile = location.hostname.endsWith(".ts.net");
+/** /picks/<topic> is one topic; /picks is the list. */
+export const SET: string | null = parts[0] === "picks" && parts[1] ? decodeURIComponent(parts[1]) : null;
+const base = SET ? "/picks/" + encodeURIComponent(SET) : "";
+
+export const S = {
+  Q: null as QuestionSet | null,
+  A: { rounds: {} } as Answers,
+  R: 1,
+  STAMP: "",
+  sizes: {} as Record<string, [number, number]>,
+  PICS: {} as Record<string, string>, // each picture's stamp (its size and time), so a mark can tell when its picture changed
+  cur: emptyCur() as Cur,
+  reopened: {} as Record<string, boolean>,
+  status: { text: "", tone: "idle" } as Status,
+  stale: 0 as number,          // the newer round when this page's edits can't be saved
+  conflict: false,             // another page saved changes to this same round
+  failed: false,
+  recipient: null as Recipient | null,
+  sending: false,
+  sendError: "",
+  list: null as SetEntry[] | null,
+  copyText: "" as string,      // shown in a box when the clipboard refuses
+  jump: null as string | null, // a question to scroll to after the next paint
+  meta: null as Meta | null,
+  parkError: "",
+  hiddenSettled: 0,
+  history: "idle" as "idle" | "loading" | "loaded" | "error",
+};
+
+/** Parking pauses the topic. Its questions stop counting until it is put back. */
+export async function standPicks(to: "parked" | "back"): Promise<boolean> {
+  if (!SET || mobile || !S.meta?.canPark) return false;
+  S.parkError = "";
+  try {
+    const r = await fetch(base + "/park", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to }) });
+    if (!r.ok) throw Error("Not saved");
+    const { parked } = await r.json();
+    S.meta.parked = parked;
+    emit();
+    // The new parked state also changes the question stamp and send destination.
+    await load(false).catch(() => {});
+    return true;
+  } catch {
+    S.parkError = "Couldn’t update this page. Try again.";
+    emit();
+    return false;
+  }
+}
+let lastSeq = 0, savedSeq = 0, writing = false, dirty = false;
+let sendAfterSave: { seq: number; mode: SendMode } | null = null;
+let noteTimer: ReturnType<typeof setTimeout> | undefined;
+const KEY = () => "picks:" + project.name + ":" + SET + ":r" + S.R;
+type Draft = Round & { seq: number; expectedSeq?: number };
+function draft(): Draft | null {
+  try { return JSON.parse(localStorage.getItem(KEY()) || "null"); } catch { return null; }
+}
+function saveLocal() {
+  try { localStorage.setItem(KEY(), JSON.stringify({ seq: lastSeq, expectedSeq: S.conflict ? -1 : savedSeq, ...S.cur })); } catch { /* private window */ }
+}
+function clearDraft(seq: number) {
+  try { if (draft()?.seq === seq) localStorage.removeItem(KEY()); } catch { /* private window */ }
+}
+export function reloadSaved() {
+  clearDraft(lastSeq);
+  location.reload();
+}
+
+export const view = () => new SetView(S.Q!, S.A, S.R, S.cur, S.reopened);
+function setStatus(text: string, tone: Status["tone"]) { S.status = { text, tone }; emit(); }
+function changed(debounce = false) {
+  clearTimeout(noteTimer);
+  S.sendError = "";
+  if (S.recipient) S.recipient.delivery = null;
+  if (sendAfterSave) { sendAfterSave = null; S.sending = false; }
+  lastSeq = Math.max(lastSeq + 1, Date.now() * 1000);
+  saveLocal();
+  if (S.stale || S.conflict) return setStatus("Not saved", "bad");
+  setStatus("Saving", "busy");
+  if (debounce) noteTimer = setTimeout(save, 700);
+  else save();
+}
+
+function save() {
+  if (S.stale || S.conflict || lastSeq === savedSeq) return;
+  if (writing) { dirty = true; return; }
+  writing = true;
+  const seq = lastSeq;
+  fetch(base + "/answers", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, seq, ...S.cur }),
+  })
+    .then(async r => {
+      if (r.status === 409) return showStale((await r.json()).round);
+      if (!r.ok) throw new Error(String(r.status));
+      const result = await r.json();
+      if (result.saved !== true) return showStale(result.round ?? S.R);
+      if (result.seq !== seq || result.round !== S.R) throw new Error("Unconfirmed save");
+      savedSeq = seq;
+      if (lastSeq === seq) {
+        clearDraft(seq);
+        setStatus("Saved", "ok");
+      } else {
+        // A newer draft includes this save and can safely continue from its acknowledged version.
+        if (draft()?.seq === lastSeq) saveLocal();
+        setStatus("Saving", "busy");
+      }
+    })
+    .catch(() => setStatus("Couldn’t save. Use Copy my picks.", "bad"))
+    .then(() => {
+      writing = false;
+      if (dirty) { dirty = false; save(); }
+      if (!writing && sendAfterSave) {
+        const { seq, mode } = sendAfterSave;
+        sendAfterSave = null;
+        if (savedSeq === seq && !S.conflict && !S.stale) void sendSaved(seq, mode);
+        else { S.sending = false; emit(); }
+      }
+    });
+}
+function showStale(round: number) {
+  if (round === S.R) S.conflict = true;
+  else S.stale = round;
+  setStatus("Not saved", "bad");
+}
+
+// ---------- Answers ----------
+const without = (list: string[] | undefined, v: string) => (list ?? []).filter(x => x !== v);
+function put(map: Record<string, string[]>, id: string, list: string[]) { if (list.length) map[id] = list; else delete map[id]; }
+
+/** A first-pass comparison is independent of a preference, and is saved as a complete set. */
+export function setExplore(q: Question, values: string[]) {
+  const c = S.cur, id = q.id;
+  if (!S.Q || !canExplore(S.Q, q)) return;
+  const paths = opts(q).map(o => o.v).filter(v => values.includes(v));
+  if (paths.length !== values.length || paths.length === 1) return;
+  if (paths.length && (c.none.includes(id) || paths.some(v => c.no[id]?.includes(v)))) return;
+  put(c.explore, id, paths);
+  changed();
+}
+
+/** One option's answer: Pick, Keep going, No, or nothing. A second tap on the same one clears it. */
+export function setStance(q: Question, v: string, next: Stance | undefined) {
+  const c = S.cur, id = q.id;
+  if (next === "no" && c.explore[id]?.includes(v)) return;
+  if (stanceOf(q, c, v) === next) return;
+  // Leave every stance this option holds, then take the new one.
+  if (q.kind === "several") { const arr = without(c.picks[id] as string[] | undefined, v); if (arr.length) c.picks[id] = arr; else delete c.picks[id]; }
+  else if (c.picks[id] === v) delete c.picks[id];
+  put(c.more, id, without(c.more[id], v));
+  put(c.no, id, without(c.no[id], v));
+  if (next === "pick") {
+    if (q.kind === "several") c.picks[id] = [...((c.picks[id] as string[] | undefined) ?? []), v];
+    else c.picks[id] = v; // pick one: picking another option moves the pick
+  } else if (next === "more") put(c.more, id, [...(c.more[id] ?? []), v]);
+  else if (next === "no") put(c.no, id, [...(c.no[id] ?? []), v]);
+  if (next) c.none = c.none.filter(x => x !== id);
+  changed();
+}
+/** Go or not yet: one of two, and a second tap clears it. */
+export function setGo(q: Question, v: "go" | "notyet" | undefined) {
+  if (v) S.cur.picks[q.id] = v; else delete S.cur.picks[q.id];
+  changed();
+}
+/** None of these clears the question's other answers. Its words stay. */
+export function setNone(q: Question, on: boolean) {
+  const c = S.cur, id = q.id;
+  if (on && c.explore[id]?.length) return;
+  c.none = c.none.filter(x => x !== id);
+  if (on) { c.none.push(id); delete c.picks[id]; delete c.more[id]; delete c.no[id]; }
+  changed();
+}
+export function setNote(id: string, text: string) {
+  const t = text.trim();
+  if (t) S.cur.notes[id] = t; else delete S.cur.notes[id];
+  changed(true);
+}
+/** A question's marks, all its pictures at once. Numbers follow the order made on each picture and close up after a delete. */
+export function setMarks(id: string, list: Mark[]) {
+  const seen: Record<string, number> = {};
+  const out = list.filter(m => m.text.trim()).map(m => ({ ...m, n: (seen[m.picture] = (seen[m.picture] ?? 0) + 1) }));
+  if (out.length) S.cur.marks[id] = out; else delete S.cur.marks[id];
+  changed();
+}
+/** The tick under a "What I heard" line. */
+export function setNotWhatIMeant(id: string, on: boolean) {
+  const c = S.cur;
+  c.notWhatIMeant = c.notWhatIMeant.filter(x => x !== id);
+  if (on) c.notWhatIMeant.push(id);
+  changed();
+}
+export function change(id: string) { S.reopened[id] = true; S.jump = id; emit(); }
+export function keep(id: string) {
+  delete S.reopened[id];
+  const c = S.cur;
+  delete c.picks[id]; delete c.explore[id]; delete c.notes[id]; delete c.more[id]; delete c.no[id]; delete c.marks[id]; c.none = c.none.filter(x => x !== id);
+  changed();
+}
+
+// Send the exact revision tapped, including a note still waiting for its autosave.
+export const hasFeedback = () => answersIn(S.cur);
+export function canSend(mode: SendMode) {
+  const recipient = S.recipient;
+  return !!recipient && (!recipient.delivery || recipient.delivery === "waiting")
+    && !S.sending && !S.stale && !S.conflict && hasFeedback();
+}
+export function sendPicks(mode: SendMode) {
+  if (!canSend(mode)) return;
+  S.sending = true;
+  S.sendError = "";
+  emit();
+  if (lastSeq === savedSeq) return void sendSaved(savedSeq, mode);
+  clearTimeout(noteTimer);
+  sendAfterSave = { seq: lastSeq, mode };
+  save();
+}
+async function sendSaved(seq: number, mode: SendMode) {
+  try {
+    const response = await fetch(base + "/send", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ round: S.R, seq, stamp: S.STAMP, mode }),
+    });
+    if (response.status === 409) {
+      S.sendError = "This page changed. Reload the saved picks before sending.";
+      return;
+    }
+    const result = await response.json();
+    if (!response.ok || !result.delivery) throw Error("No receipt");
+    if (seq === lastSeq && S.recipient) S.recipient.delivery = result.delivery;
+  } catch {
+    S.sendError = "Couldn’t confirm delivery. Try again or copy your picks from the menu.";
+  } finally { S.sending = false; emit(); }
+}
+
+// ---------- Copy ----------
+export function copy() {
+  const t = view().summary(SET!);
+  const fallback = () => { S.copyText = t; setStatus("Select the text above and copy it", "idle"); };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).then(() => { S.copyText = ""; setStatus("Copied", "ok"); }, fallback);
+  else fallback();
+}
+
+// ---------- Current questions and earlier rounds ----------
+type Data = Partial<Meta> & { settledCount?: number; sizes?: Record<string, [number, number]>; recipient?: Recipient | null; stamp: string; questions: QuestionSet; answers?: Answers; pictures?: Record<string, string> };
+async function fetchData(full: boolean): Promise<Data> {
+  const r = await fetch(base + (full ? "/history" : "/data"), { cache: "no-store" });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+
+/** Merge historical records only. A draft, a pending save and its delivery receipt
+ * can all change while the earlier pictures and answers load. */
+export async function loadHistory() {
+  if (!S.Q || !S.hiddenSettled || S.history === "loading") return;
+  const topic = S.Q;
+  S.history = "loading";
+  emit();
+  try {
+    const d = await fetchData(true);
+    if (topic !== S.Q) return;
+    if (S.STAMP !== d.stamp || S.R !== (d.questions.round ?? 1)) throw Error("Page changed");
+    S.Q = d.questions;
+    const rounds = { ...d.answers?.rounds };
+    const current = S.A.rounds?.[S.R];
+    if (current) rounds[S.R] = current;
+    else delete rounds[S.R];
+    S.A = { ...S.A, rounds };
+    S.sizes = { ...d.sizes, ...S.sizes };
+    S.PICS = { ...d.pictures, ...S.PICS };
+    S.hiddenSettled = 0;
+    S.history = "loaded";
+  } catch {
+    if (topic !== S.Q) return;
+    S.history = "error";
+  }
+  emit();
+}
+function editing() {
+  return S.sending || S.conflict || S.stale || writing || lastSeq !== savedSeq ||
+    document.activeElement?.matches("textarea, input, [contenteditable]") || document.querySelector("[data-viewer], dialog[data-explore-dialog][open]");
+}
+export function load(first: boolean): Promise<void> {
+  const startedAt = lastSeq, round = S.R;
+  const full = S.history === "loaded" || S.history === "loading";
+  return fetchData(full).then(d => {
+    // A tap, save or request for earlier rounds supersedes the light response.
+    if (!first && (editing() || lastSeq !== startedAt || S.R !== round)) return;
+    if (!full && (S.history === "loading" || S.history === "loaded")) return;
+    const newRound = d.questions.round || 1;
+    if (newRound !== S.R) S.reopened = {};
+    S.Q = d.questions; S.A = d.answers || { rounds: {} }; S.R = newRound; S.STAMP = d.stamp; S.PICS = d.pictures || {};
+    S.sizes = d.sizes ?? {};
+    S.meta = { canPark: !!d.canPark && !mobile, parked: d.parked ?? null };
+    S.hiddenSettled = d.settledCount ?? 0;
+    S.history = full ? "loaded" : "idle";
+    S.recipient = d.recipient ?? null;
+    S.sendError = "";
+    const server = S.A.rounds?.[S.R];
+    S.cur = fromRound(server);
+    lastSeq = savedSeq = server?.seq ?? 0;
+    // Only recover drafts on arrival. A second open tab may have its own draft while we poll.
+    const local = first || newRound !== round ? draft() : null;
+    if (local && (local.expectedSeq !== undefined || local.seq > savedSeq)) {
+      // Drafts created before comparison support cannot explicitly clear a saved comparison.
+      const pending = fromRound({ ...local, explore: local.explore ?? server?.explore });
+      if (JSON.stringify(pending) === JSON.stringify(S.cur)) clearDraft(local.seq);
+      else {
+        if (S.recipient) S.recipient.delivery = null;
+        S.cur = pending;
+        lastSeq = local.seq;
+        // Older local copies had no base version. Keep them available to copy, never replay them blindly.
+        S.conflict = local.expectedSeq !== savedSeq || lastSeq <= savedSeq;
+        // A recovered local draft can include a Change that never reached the server.
+        // Include its original question even if the initial response omitted it.
+        if (S.hiddenSettled) void loadHistory();
+      }
+    }
+    for (const q of S.Q.questions || []) if ((q.round || 1) < S.R && answered(q, S.cur)) S.reopened[q.id] = true;
+    document.title = S.Q.title || "Picks";
+    if (S.conflict) setStatus("Not saved", "bad");
+    else if (lastSeq !== savedSeq) { setStatus("Saving", "busy"); save(); }
+    else {
+      const any = hasFeedback();
+      setStatus(any ? "Saved" : "Nothing answered yet", any ? "ok" : "idle");
+    }
+  });
+}
+function poll() {
+  if (document.hidden || !S.Q || editing()) return;
+  fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { stamp: string; seq: number; recipient?: Recipient | null }) => {
+    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery) && !editing()) load(false).catch(() => {});
+  }, () => {});
+}
+export function start() {
+  if (!SET) {
+    document.title = "Picks";
+    const refresh = () => fetch("/picks/_list", { cache: "no-store" }).then(r => r.json()).then((l: SetEntry[]) => { S.failed = false; S.list = l; emit(); }, () => { S.failed = true; emit(); });
+    refresh();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    addEventListener("pageshow", event => { if (event.persisted) refresh(); });
+    return;
+  }
+  load(true).catch(() => { S.failed = true; emit(); });
+  setInterval(poll, 4000);
+  document.addEventListener("visibilitychange", poll);
+}

@@ -1,0 +1,75 @@
+# Install and settings
+
+## What init adds
+
+| File | What changes |
+| --- | --- |
+| `picks.config.json` | New. The project's name, person, topics and colors. |
+| `.claude/settings.json` | One hook entry each for PostToolUse, Stop and UserPromptSubmit. |
+| `.codex/hooks.json` | One hook entry each for PostToolUse and Stop. |
+| `AGENTS.md`, or `CLAUDE.md` when it stands alone | A short marked block that says when to use Picks. |
+| `.gitignore` | A marked block for local pictures and write locks. |
+
+The hook line is the same in every project and holds no path from this computer. It starts Node only when a submission is waiting. Run `picks init` again after moving or updating anything. It changes only its own entries.
+
+Leave out parts with `--no-hooks` or `--no-instructions`. Without hooks, a busy conversation is not reached. Use Copy my picks.
+
+After `init`, restart open Claude Code and Codex conversations. Codex asks the person to trust the hook once.
+
+## picks.config.json
+
+```json
+{
+  "format": "metamodern-picks/1",
+  "name": "Harbor Books",
+  "person": "Sam",
+  "topics": ["picks"],
+  "theme": { "accent": { "light": "#2E5E63", "dark": "#7FB7B5" } }
+}
+```
+
+| Field | What it does |
+| --- | --- |
+| `name`, `person` | Shown on the page, in the record and in messages. |
+| `topics` | Folders to look in, up to four levels deep. A topic is `<folder>/<topic>/questions.json` or `<folder>/**/<topic>/picks/questions.json`. Topic names are unique in a project. |
+| `log` | The decision log's path, or `false` for none. |
+| `port` | The page's port. Each project gets its own by default. |
+| `theme.accent` | One color, or one each for Light and Dark. It marks only what acts: the main button, a pick, the count. |
+| `theme.onAccent` | The color of words on the accent. Worked out when left out. |
+| `theme.mark` | The color of picture comments. Keep it different from the accent. |
+| `theme.css` | A CSS file loaded after the page's own. |
+
+The page works out readable text colors from the accent. Without one it uses near-black on Light and near-white on Dark. Changes show on the next reload.
+
+Keep the page quiet, so the pictures carry the design. Use `theme.css` for a font or a paper color. Run `picks check` on a topic afterward, because it catches CSS that breaks the page.
+
+## The server
+
+`picks connect`, `picks link` and `picks start` start it in the background. `picks status` shows it and `picks stop` stops it. It listens only on this computer, answers only its own pages and runs one per project. After the skill updates, the next command restarts it.
+
+It does not start after a reboot. Any of the commands above starts it again. Setting up a login service is the person's choice and is not part of this skill.
+
+For an app's preview pane, run `picks start` and open the address it prints.
+
+## Phone access
+
+This uses Tailscale, so the page stays private to the person's own devices.
+
+1. The person signs in to Tailscale on this computer and the phone.
+2. Run `picks phone`. It saves this computer's Tailscale name and login privately and prints one command.
+3. The person runs that command, or approves it. It changes how Tailscale serves this computer, so never run it unasked.
+4. Open the printed address on the phone. `picks link` gives that address from then on, for the computer too.
+
+The phone page takes one login on one address. It can read topics, answer and send. It cannot park a topic, and it gives out only pictures a question shows. Each project uses its own HTTPS port, so two projects do not collide. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
+
+## The browser for checks
+
+`check` and the cut-outs look for a headless Chromium from this skill, the canvases skill or the project's own Playwright. If none is there, `picks install-browser` downloads one into the computer's cache folder. Ask before downloading.
+
+## Remove it
+
+Delete `picks.config.json`, the marked blocks in the instruction file and `.gitignore`, and the hook entries that name `metamodern-run-picks`. Run `picks stop` first, and `picks phone --off` if it was on. Keep the topics folder. It is the record of what was decided.
+
+## Change the page itself
+
+Its source is `assets/app` and its build is `assets/page`. Run `npm install` and `npm run build` there, then run the repository's tests. Change it only for a need that more than one project has.

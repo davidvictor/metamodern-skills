@@ -1,0 +1,80 @@
+/** The active files hold every outstanding question and its answers. Older settled rounds live in
+ * history/<round>/. Read the whole set to edit a previous pick, deliver, check or record, never for a list. */
+import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+const read = file => JSON.parse(readFileSync(file, 'utf8'));
+
+export function historyFile(dir, round, name) {
+  if (!Number.isSafeInteger(round) || round < 1) throw Error('Invalid Picks history round');
+  return path.join(dir, 'history', String(round), name + '.json');
+}
+
+export function readQuestions(dir, head = read(path.join(dir, 'questions.json'))) {
+  const { questionHistory, ...set } = head;
+  if (!questionHistory?.length) return set;
+  // Older sets can list rounds in either order or interleave them.
+  const old = new Map();
+  for (const { round } of questionHistory) {
+    const { questions, positions } = read(historyFile(dir, round, 'questions'));
+    if (questions.length !== positions.length) throw Error('Incomplete question history');
+    questions.forEach((q, i) => {
+      const index = positions[i];
+      if (!Number.isInteger(index) || index < 0 || old.has(index)) throw Error('Invalid question history order');
+      old.set(index, q);
+    });
+  }
+  let active = 0;
+  const questions = Array.from({ length: old.size + head.questions.length }, (_, i) =>
+    old.has(i) ? old.get(i) : head.questions[active++]);
+  if (active !== head.questions.length) throw Error('Missing active questions');
+  return { ...set, questions };
+}
+
+function activeAnswers(dir) {
+  try { return read(path.join(dir, 'answers.json')); }
+  catch (error) {
+    if (error.code === 'ENOENT') return { rounds: {} };
+    throw error;
+  }
+}
+
+export function readAnswers(dir, head = activeAnswers(dir)) {
+  const { answerHistory, ...set } = head;
+  if (!answerHistory?.length) return set;
+  const rounds = { ...head.rounds };
+  for (const round of answerHistory) {
+    if (Object.hasOwn(rounds, round)) throw Error('Duplicate answer round ' + round);
+    rounds[round] = read(historyFile(dir, round, 'answers'));
+  }
+  return { ...set, rounds };
+}
+
+/** The server, record and rotate must never replace the same file at once. Claim it for the short write only.
+ * A claim left by a process that has since stopped is cleared. */
+export async function exclusive(dir, change) {
+  const file = path.join(dir, '.picks-write');
+  const claim = () => openSync(file, 'wx', 0o600);
+  let fd;
+  try { fd = claim(); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    if (!abandoned(file)) throw Error('Another writer owns ' + file + '. Try again in a moment.');
+    unlinkSync(file);
+    fd = claim();
+  }
+  try {
+    writeFileSync(fd, String(process.pid));
+    return await change();
+  } finally {
+    closeSync(fd);
+    unlinkSync(file);
+  }
+}
+
+function abandoned(file) {
+  let pid;
+  try { pid = Number(readFileSync(file, 'utf8')); } catch { return false; }
+  if (!Number.isInteger(pid) || pid < 1) return false;
+  try { process.kill(pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }
+}

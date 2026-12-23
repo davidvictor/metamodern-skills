@@ -1,0 +1,187 @@
+/** Runs one project's pages on this computer, and the restricted phone page beside it when it is set up.
+ * Both use the same save queue, so only one process ever writes. */
+import { spawn } from 'node:child_process';
+import { mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { realpath, readFile } from 'node:fs/promises';
+import { createServer, get } from 'node:http';
+import path from 'node:path';
+import { readQuestions } from './history.mjs';
+import { CLI, VERSION } from './project.mjs';
+import { pictureFile, site } from './routes.mjs';
+import { picturesOf } from './rules.mjs';
+
+const VIEWER = 'metamodern-picks';
+const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+const serverFile = project => path.join(project.state, 'server.json');
+const phoneFile = project => path.join(project.state, 'phone.json');
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
+function headers(res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', CSP);
+}
+/** The path as plain parts, or null when a part is empty, climbs up or hides a slash. */
+function split(route) {
+  const parts = route.replace(/\/$/, '').slice(1).split('/').map(decodeURIComponent);
+  return parts.some(p => !p || p.startsWith('.') || /[/\\\0]/.test(p)) ? null : parts;
+}
+
+/** What answers on a port: our own details, {} for something else, or null when it is free. */
+function whoIs(host, port) {
+  return new Promise(done => {
+    const req = get({ host, port, path: '/_whoami', timeout: 800 }, res => {
+      let body = '';
+      res.on('data', chunk => { body += chunk; if (body.length > 4096) res.destroy(); });
+      res.on('close', () => { try { done(JSON.parse(body) ?? {}); } catch { done({}); } });
+    });
+    req.on('timeout', () => { req.destroy(); done({}); });
+    req.on('error', error => done(['ECONNREFUSED', 'EADDRNOTAVAIL'].includes(error.code) ? null : {}));
+  });
+}
+const both = port => Promise.all(['127.0.0.1', '::1'].map(host => whoIs(host, port)));
+const ours = (project, who) => who?.viewer === VIEWER && who.root === realpathSync(project.root);
+
+/** This project's running server, or null. The port is remembered, then checked. */
+export async function running(project) {
+  let port = project.port;
+  try { port = JSON.parse(readFileSync(serverFile(project), 'utf8')).port; } catch { /* not started yet */ }
+  const who = (await both(port)).find(w => ours(project, w));
+  return who ? { port, pid: who.pid, version: who.version } : null;
+}
+
+/** Ports go in pairs: the page, then the phone page beside it. */
+async function freePort(from) {
+  for (let port = from; port < from + 40; port += 2) if ([...await both(port), ...await both(port + 1)].every(w => w === null)) return port;
+  throw Error('No free port near ' + from + '. Change "port" in picks.config.json.');
+}
+
+export function phone(project) {
+  try {
+    const p = JSON.parse(readFileSync(phoneFile(project), 'utf8'));
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/.test(p.host) && p.login && Number.isInteger(p.https) && Number.isInteger(p.port) ? p : null;
+  } catch (error) { if (error.code !== 'ENOENT') throw error; return null; }
+}
+export function savePhone(project, settings) {
+  mkdirSync(project.state, { recursive: true, mode: 0o700 });
+  if (settings) writeFileSync(phoneFile(project), JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+  else rmSync(phoneFile(project), { force: true });
+}
+const phoneHost = p => p.host + (p.https === 443 ? '' : ':' + p.https);
+
+/** The link to give someone. Never write it in the project, because it can hold a private device name. */
+export function linkTo(project, port, id = '') {
+  const p = phone(project);
+  return (p ? 'https://' + phoneHost(p) : 'http://localhost:' + port) + '/picks' + (id ? '/' + encodeURIComponent(id) : '');
+}
+
+export async function startServer(project, { quiet = false, port: wanted } = {}) {
+  const there = wanted === undefined && await running(project);
+  if (there) { if (!quiet) console.log('Picks is already running: http://localhost:' + there.port + '/picks'); return { port: there.port, close: null }; }
+  const port = wanted ?? await freePort(project.port), root = realpathSync(project.root), pages = site(project);
+
+  const desktop = async (req, res) => {
+    headers(res);
+    const { host = '', origin } = req.headers;
+    if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) || (origin && origin !== 'http://' + host)) return res.writeHead(403).end();
+    try {
+      const route = req.url.split('?')[0];
+      if (route === '/_whoami') return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ viewer: VIEWER, root, version: VERSION, pid: process.pid }));
+      if (route === '/') return res.writeHead(302, { Location: '/picks' }).end();
+      const parts = split(route);
+      if (!parts) return res.writeHead(400).end();
+      if (parts[0] === 'picks') return await pages.handle(req, res, parts);
+      return res.writeHead(404).end();
+    } catch (error) {
+      return res.headersSent ? res.destroy() : res.writeHead(error instanceof URIError ? 400 : 500).end();
+    }
+  };
+  const server = createServer(desktop);
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); }); });
+  const actual = server.address().port, others = [];
+  // A browser can look up localhost as IPv6 first.
+  const six = createServer(desktop);
+  six.on('error', error => { if (!['EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EADDRINUSE'].includes(error.code)) console.error(error.message); });
+  six.listen(actual, '::1');
+  others.push(six);
+  const settings = wanted === undefined && phone(project);
+  if (settings) {
+    const restricted = createServer(phonePage(settings, pages));
+    restricted.on('error', error => console.error('The phone page could not start: ' + error.message));
+    restricted.listen(settings.port, '127.0.0.1');
+    others.push(restricted);
+  }
+  if (wanted === undefined) {
+    mkdirSync(project.state, { recursive: true, mode: 0o700 });
+    writeFileSync(serverFile(project), JSON.stringify({ port: actual, pid: process.pid, version: VERSION }), { mode: 0o600 });
+  }
+  const { size } = pages.topics();
+  if (!quiet) console.log(`Picks for ${project.name}: http://localhost:${actual}/picks (${size} topic${size === 1 ? '' : 's'})`);
+  return { port: actual, pages, close: () => { for (const s of [server, ...others]) { s.close(); s.closeAllConnections?.(); } } };
+}
+
+/** Tailscale Serve ends the HTTPS connection and adds the verified login. Only this page faces it, and it takes one login.
+ * It has no parking, and gives out only pictures a question names. */
+export function phonePage({ host: name, login, https }, pages) {
+  const host = phoneHost({ host: name, https }), origin = 'https://' + host;
+  async function named({ home, dir }, file) {
+    const picture = pictureFile(home, file);
+    if (!picture) return false;
+    const head = JSON.parse(await readFile(path.join(dir, 'questions.json'), 'utf8'));
+    const shows = set => set.questions.some(q => picturesOf(q).has(file)) || set.heard?.some(h => h.cut === file);
+    if (!shows(head) && !(head.questionHistory?.length && shows(readQuestions(dir, head)))) return false;
+    return await realpath(picture) === path.join(await realpath(home), path.relative(home, picture)); // Never through a link.
+  }
+  return async (req, res) => {
+    const deny = (code = 404) => res.writeHead(code).end();
+    headers(res);
+    if (req.headers.host !== host || req.headers['tailscale-user-login'] !== login || (req.headers.origin && req.headers.origin !== origin)) return deny(403);
+    try {
+      const route = req.url.split('?')[0], isGet = req.method === 'GET';
+      if (route === '/' && isGet) return res.writeHead(302, { Location: '/picks' }).end();
+      const parts = split(route);
+      if (parts?.[0] !== 'picks') return deny();
+      const [, id, action, ...rest] = parts;
+      if (isGet) {
+        if (id === '_app') { if (action !== 'assets' || rest.length !== 1) return deny(); }
+        else if (!id || ['_list', '_theme.js', '_brand.css'].includes(id)) { if (action) return deny(); }
+        else {
+          const topic = pages.topic(id);
+          if (!topic) return deny();
+          if (action === 'files') { if (!await named(topic, rest.join('/'))) return deny(); }
+          else if (rest.length || (action && !['data', 'stamp', 'history'].includes(action))) return deny();
+        }
+      } else if (req.method !== 'POST' || !['answers', 'send'].includes(action) || rest.length || !pages.topic(id) || req.headers.origin !== origin) return deny(403);
+      await pages.handle(req, res, parts, { phone: true });
+    } catch { if (!res.headersSent) deny(); else res.destroy(); }
+  };
+}
+
+/** Starts the server in the background, or finds the one already running. An older version is replaced. */
+export async function ensureRunning(project) {
+  const there = await running(project);
+  if (there && there.version === VERSION) return { ...there, started: false };
+  if (there) await stop(project);
+  mkdirSync(project.state, { recursive: true, mode: 0o700 });
+  const log = openSync(path.join(project.state, 'server.log'), 'a', 0o600);
+  const env = { ...process.env };
+  for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDE_CODE_SESSION_ID']) delete env[key];
+  spawn(process.execPath, [CLI, 'serve'], { cwd: project.root, env, detached: true, stdio: ['ignore', log, log] }).unref();
+  for (let i = 0; i < 40; i++) {
+    await wait(150);
+    const now = await running(project);
+    if (now) return { ...now, started: true };
+  }
+  throw Error('The server did not start. Read ' + path.join(project.state, 'server.log') + '.');
+}
+
+/** Stops only this project's own server, after it has said who it is. */
+export async function stop(project) {
+  const there = await running(project);
+  if (!there?.pid) return false;
+  process.kill(there.pid, 'SIGTERM');
+  for (let i = 0; i < 40 && await running(project); i++) await wait(100);
+  rmSync(serverFile(project), { force: true });
+  return true;
+}
