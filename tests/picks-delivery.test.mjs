@@ -34,11 +34,25 @@ const hook = (session, event = "PostToolUse", more = {}) => {
   return JSON.parse(execFileSync("/bin/sh", ["-c", command], { env: sandbox.env, encoding: "utf8", input: JSON.stringify({ session_id: session, hook_event_name: event, ...more }) }))
 }
 const installSkill = async () => { await fs.mkdir(path.join(sandbox.home, ".agents/skills"), { recursive: true }); await fs.symlink(SKILL, path.join(sandbox.home, ".agents/skills/metamodern-run-picks")) }
+/** Connect, then stop the project's own server, so only the test decides when a waiting submission is tried again. */
+const connect = async (env = mine) => { await run(env, root, "connect", "homepage-hero", "Shop homepage"); await run(env, root, "stop") }
+const sweep = (later = 0) => server.pages.delivery.sweep(Date.now() + later)
+const state = async () => { const { delivery, detail } = (await get("/picks/homepage-hero/stamp")).data.recipient; return detail ? [delivery, detail] : delivery }
+const told = async () => (await sandbox.calls()).filter(call => call.told)
+const shop = { sessionId: ME, name: "shop", pid: 1 }
+/** Gives the conversation a history on this computer, as Claude Code keeps it. */
+const history = async () => {
+  const folder = path.join(sandbox.home, ".claude/projects", root.replace(/[^a-z0-9]/gi, "-")), file = path.join(folder, ME + ".jsonl")
+  await fs.mkdir(folder, { recursive: true })
+  await fs.writeFile(file, JSON.stringify({ type: "summary" }) + "\n" + JSON.stringify({ cwd: root }) + "\n")
+  return file
+}
 const mark = { picture: "img/hero-a.svg", kind: "area", x: 0.1, y: 0.6, w: 0.2, h: 0.1, of: [1200, 750], text: "Make this button larger" }
 
 test("PD-01 a busy conversation gets the submission at its next step, once, and only that conversation records it", async () => {
   await installSkill()
   const connected = await run(mine, root, "connect", "homepage-hero", "Shop homepage")
+  await run(mine, root, "stop")
   assert.match(connected.stdout, /Round 1 is connected to "Shop homepage"\.\nhttp:\/\/localhost:\d+\/picks\/homepage-hero/)
   assert.match((await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: OTHER }, root, "connect", "homepage-hero", "Other")).stderr, /already belongs to Shop homepage/)
   await save(10, 0, { picks: { opening: "a" }, notes: { opening: "Warmer." }, marks: { opening: [mark] } })
@@ -68,7 +82,7 @@ test("PD-01 a busy conversation gets the submission at its next step, once, and 
 
 test("PD-02 the end of a turn hands over a waiting submission in place of stopping", async () => {
   await installSkill()
-  await run(mine, root, "connect", "homepage-hero", "Shop homepage")
+  await connect()
   await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
   await save(10, 0, { picks: { opening: "b" } })
   await send(10, "queue")
@@ -78,7 +92,7 @@ test("PD-02 the end of a turn hands over a waiting submission in place of stoppi
 })
 
 test("PD-03 an idle Claude Code session is told directly, and a stopped one resumes in its own folder", async () => {
-  await run(mine, root, "connect", "homepage-hero", "Shop homepage")
+  await connect()
   await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "idle", pid: 1 }] })
   await save(10, 0, { picks: { opening: "b" } })
   assert.deepEqual((await send(10)).data, { delivery: "sent" })
@@ -88,9 +102,7 @@ test("PD-03 an idle Claude Code session is told directly, and a stopped one resu
   await sandbox.live({})
   await save(11, 10, { picks: { opening: "c" } })
   assert.equal((await send(11)).status, 500, "a session with no history here is refused")
-  const folder = path.join(sandbox.home, ".claude/projects", root.replace(/[^a-z0-9]/gi, "-"))
-  await fs.mkdir(folder, { recursive: true })
-  await fs.writeFile(path.join(folder, ME + ".jsonl"), JSON.stringify({ type: "summary" }) + "\n" + JSON.stringify({ cwd: root }) + "\n")
+  await history()
   assert.deepEqual((await send(11)).data, { delivery: "sent" })
   const last = (await sandbox.calls()).at(-1)
   assert.deepEqual([last.resumed, last.cwd], [ME, root])
@@ -98,10 +110,8 @@ test("PD-03 an idle Claude Code session is told directly, and a stopped one resu
 })
 
 test("PD-04 a start that cannot be confirmed is never sent again", async () => {
-  await run(mine, root, "connect", "homepage-hero", "Shop homepage")
-  const folder = path.join(sandbox.home, ".claude/projects", root.replace(/[^a-z0-9]/gi, "-"))
-  await fs.mkdir(folder, { recursive: true })
-  await fs.writeFile(path.join(folder, ME + ".jsonl"), JSON.stringify({ cwd: root }) + "\n")
+  await connect()
+  await history()
   await sandbox.live({ silent: true })
   await save(10, 0, { picks: { opening: "b" } })
   assert.deepEqual((await send(10)).data, { delivery: "unconfirmed" })
@@ -111,7 +121,7 @@ test("PD-04 a start that cannot be confirmed is never sent again", async () => {
 
 test("PD-05 Codex waits for a busy steer, queues otherwise and resumes when closed", async () => {
   const codex = { ...sandbox.env, CODEX_THREAD_ID: ME }, lock = path.join(sandbox.home, ".codex/thread-writer-locks", ME + ".lock")
-  await run(codex, root, "connect", "homepage-hero", "Shop homepage")
+  await connect(codex)
   await fs.mkdir(path.dirname(lock), { recursive: true })
   await fs.writeFile(lock, "")
   await sandbox.live({ turns: [{ completedAt: null }] })
@@ -148,4 +158,124 @@ test("PD-07 a second round keeps the first one's record, and its log entry stays
   assert.ok(record.indexOf("## Round 2 (this round)") < record.indexOf("## Round 1,"))
   assert.match(record, /Nothing saved, One book \(changed from an earlier round\)|Nothing saved, One book/)
   assert.ok(log.indexOf("round 2") < log.indexOf("round 1"))
+})
+
+test("PD-08 a finished conversation that background work keeps busy gets the submission within seconds", async () => {
+  await installSkill()
+  await connect()
+  await sandbox.live({ claude: [{ ...shop, status: "busy" }], history: await history() })
+  await save(10, 0, { picks: { opening: "a" } })
+  assert.deepEqual((await send(10)).data, { delivery: "waiting" })
+  await sweep()
+  assert.deepEqual([await state(), await told()], ["waiting", []], "a running turn's hook comes first")
+  await sweep(4000)
+  assert.equal(await state(), "sent")
+  assert.deepEqual(hook(ME, "UserPromptSubmit"), {}, "the hook has nothing left to bring")
+  await save(11, 10, { picks: { opening: "b" } })
+  await send(11)
+  assert.deepEqual((await send(11)).data, { delivery: "sent" }, "Send now does not wait")
+  assert.deepEqual((await told()).map(call => /revision (\d+)/.exec(call.message)[1]), ["10", "11"])
+})
+
+test("PD-09 the project's own server sends a waiting submission without a tap", async () => {
+  const link = (await run(mine, root, "connect", "homepage-hero", "Shop homepage")).stdout, own = Number(/localhost:(\d+)/.exec(link)[1])
+  await sandbox.live({ claude: [{ ...shop, status: "busy" }], history: await history() })
+  await save(10, 0, { picks: { opening: "a" } })
+  await send(10)
+  const until = Date.now() + 12_000
+  while (await state() === "waiting" && Date.now() < until) await new Promise(done => setTimeout(done, 250))
+  assert.equal(await state(), "sent")
+  assert.equal((await told()).length, 1)
+  assert.equal((await request(own, "/picks/homepage-hero/stamp", { headers: { host: `localhost:${own}` } })).data.recipient.delivery, "sent")
+})
+
+test("PD-10 a lookup that takes too long has sent nothing, so it waits and goes on the next try", async () => {
+  await connect()
+  await sandbox.live({ slow: true })
+  await save(10, 0, { picks: { opening: "a" } })
+  assert.deepEqual((await send(10)).data, { delivery: "waiting" })
+  assert.deepEqual(await state(), ["waiting", "problem"])
+  await sandbox.live({ claude: [{ ...shop, status: "idle" }], history: await history(), decline: true })
+  await sweep(4000)
+  assert.deepEqual(await state(), ["waiting", "problem"], "a refused message waits too")
+  await sandbox.live({ claude: [{ ...shop, status: "idle" }], history: await history() })
+  await sweep(4000)
+  assert.equal((await told()).length, 1, "each try waits longer than the last")
+  await sweep(7000)
+  assert.equal(await state(), "sent")
+})
+
+test("PD-11 a message cut off on its way is looked for, and only Resend repeats it", async () => {
+  await connect()
+  const file = await history(), idle = { claude: [{ ...shop, status: "idle" }], history: file }
+  await sandbox.live({ ...idle, mute: true })
+  await save(10, 0, { picks: { opening: "a" } })
+  assert.deepEqual((await send(10)).data, { delivery: "unconfirmed" })
+  await sandbox.live(idle)
+  assert.deepEqual((await send(10)).data, { delivery: "unconfirmed" }, "a repeat of the first tap sends nothing")
+  await sweep(60_000)
+  assert.equal((await told()).length, 1)
+  assert.deepEqual((await send(10, "again")).data, { delivery: "sent" })
+  assert.equal((await told()).length, 2)
+  await sandbox.live({ ...idle, mute: true })
+  await save(11, 10, { picks: { opening: "b" } })
+  await send(11)
+  await fs.appendFile(file, JSON.stringify({ content: (await told()).at(-1).message }) + "\n")
+  assert.deepEqual((await send(11, "again")).data, { delivery: "sent" }, "it had arrived after all")
+  assert.equal((await told()).length, 3, "so it was not sent twice")
+})
+
+test("PD-12 a message the conversation holds is not called sent, and the hook still brings it", async () => {
+  await installSkill()
+  await connect()
+  const live = { claude: [{ ...shop, status: "idle" }], history: await history(), hold: true }
+  await sandbox.live(live)
+  await save(10, 0, { picks: { opening: "a" } })
+  assert.deepEqual((await send(10)).data, { delivery: "waiting" })
+  assert.deepEqual(await state(), ["waiting", "held"])
+  await sweep(60_000)
+  assert.equal((await told()).length, 1, "a held message is not repeated")
+  assert.match(hook(ME, "UserPromptSubmit").hookSpecificOutput.additionalContext, /revision 10/)
+  assert.equal(await state(), "steered")
+  await save(11, 10, { picks: { opening: "b" } })
+  await send(11)
+  await fs.appendFile(live.history, JSON.stringify({ content: (await told()).at(-1).message }) + "\n")
+  await sweep(60_000)
+  assert.equal(await state(), "sent", "letting it through shows on the page")
+})
+
+test("PD-13 conversations that share a name are told apart", async () => {
+  await connect()
+  const file = await history(), sessions = path.join(sandbox.home, ".claude/sessions")
+  await sandbox.live({ claude: [{ ...shop, status: "idle" }, { sessionId: OTHER, name: "shop", status: "idle", pid: 2 }], history: file })
+  await save(10, 0, { picks: { opening: "a" } })
+  assert.deepEqual((await send(10)).data, { delivery: "waiting" }, "never a guess")
+  assert.deepEqual(await told(), [])
+  await fs.mkdir(sessions)
+  await fs.writeFile(path.join(sessions, "1.json"), JSON.stringify({ pid: 1, sessionId: OTHER, messagingSocketPath: "/tmp/cc-socks/2.sock" }))
+  await sweep(4000)
+  assert.deepEqual(await told(), [], "nor a note about another conversation")
+  await fs.writeFile(path.join(sessions, "1.json"), JSON.stringify({ pid: 1, sessionId: ME, messagingSocketPath: "/tmp/cc-socks/1.sock" }))
+  await sweep(60_000)
+  assert.deepEqual([await state(), (await told()).map(call => call.told)], ["sent", ["uds:/tmp/cc-socks/1.sock"]])
+})
+
+test("PD-14 a conversation closed while picks wait stays closed until someone taps, and recording empties the inbox", async () => {
+  await installSkill()
+  await connect()
+  await history()
+  await sandbox.live({ claude: [{ ...shop, status: "busy" }] })
+  await save(10, 0, { picks: { opening: "a" } })
+  await send(10)
+  await sandbox.live({})
+  await sweep(4000)
+  assert.deepEqual([await state(), await sandbox.calls()], [["waiting", "closed"], []])
+  assert.deepEqual((await send(10)).data, { delivery: "sent" })
+  assert.equal((await sandbox.calls())[0].resumed, ME)
+  await sandbox.live({ claude: [{ ...shop, status: "busy" }] })
+  await save(11, 10, { picks: { opening: "b" } })
+  await send(11)
+  assert.equal((await run(mine, root, "record", "homepage-hero", "--seq=11")).code, 0)
+  assert.equal(await state(), "recorded")
+  assert.deepEqual(hook(ME), {}, "the hook does not bring it again")
 })

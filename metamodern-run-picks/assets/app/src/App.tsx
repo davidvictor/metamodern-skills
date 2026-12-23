@@ -76,7 +76,7 @@ function ListPage() {
         : active(s) && <span className="set-requester">{s.requester ?? "No conversation linked"}</span>}
     </div>
     <span className="set-m">{(s.date ? s.date.replace(/, \d{4}$/, "") + " · " : "") + "Round " + s.round}</span>
-    {active(s) && <span className="to-pick">{s.delivery === "waiting" ? "Waiting" : s.delivery === "unconfirmed" ? "Check conversation" : s.open ? s.open + " to pick" : "Ready to send"}</span>}
+    {active(s) && <span className="to-pick">{s.delivery === "waiting" ? "Submitted" : s.delivery === "unconfirmed" ? "Check conversation" : s.open ? s.open + " to pick" : "Ready to send"}</span>}
   </div>;
   return <Shell title={project.name || "Picks"} right={<input ref={find} className="find" type="search" placeholder="Search" aria-label="Find picks by topic or conversation" value={q} onChange={e => setQ(e.target.value)} />}>
     {!query && <header className="top"><h1>{open ? "Yours to pick" : toPick.length ? "In progress" : "You’re caught up"}</h1></header>}
@@ -162,7 +162,14 @@ function PageMenu() {
   </div>;
 }
 
-const deliveryLabel = { waiting: "Waiting", sent: "Sent", unconfirmed: "Check conversation", queued: "Queued", steered: "Delivered", recorded: "Recorded" };
+const deliveryLabel = { waiting: "Submitted", sent: "Sent", unconfirmed: "Check conversation", queued: "Queued", steered: "Delivered", recorded: "Recorded" };
+
+const waitingFor = {
+  turn: (app: string) => `${app} gets your picks at its next step, usually within a few seconds.`,
+  problem: (app: string) => `Picks can’t reach ${app} right now and keeps trying. Typing anything in the conversation brings them in too.`,
+  closed: () => "The conversation is closed. Open it, or tap Send now to continue it in the background.",
+  held: (app: string) => `${app} is holding the message for your OK. Open the conversation and let it through, or type anything there.`,
+};
 
 function FeedbackReceipt() {
   const c = S.cur, state = S.recipient?.delivery;
@@ -175,9 +182,9 @@ function FeedbackReceipt() {
     count(Object.keys(c.notes).length, "note"), count(Object.values(c.marks).flat().length, "picture comment")];
   return <div className="feedback-receipt" role="status">
     <strong>{state ? deliveryLabel[state] : "Draft"}</strong> · {parts.join(" · ")}
-    {state === "waiting" && <p>Waiting for the next tool result or the end of this turn. If the conversation has stopped, tap Send now.</p>}
+    {state === "waiting" && <p>{waitingFor[S.recipient!.detail ?? "turn"](S.recipient!.app === "claude" ? "Claude" : "Codex")}</p>}
     {state === "sent" && <p>Sent to the original conversation. It hasn’t recorded this revision yet.</p>}
-    {state === "unconfirmed" && <p>Delivery couldn’t be confirmed. Check the conversation before copying your picks there.</p>}
+    {state === "unconfirmed" && <p>Your picks are saved, but Picks can’t see them in the conversation yet. If they aren’t there, tap Resend. Each version is recorded once, even if it arrives twice.</p>}
     {state === "queued" && <p>Waiting for Codex to confirm the message.</p>}
   </div>;
 }
@@ -194,12 +201,13 @@ function SendMenu() {
     addEventListener("pointerdown", outside); addEventListener("focusin", outside); addEventListener("keydown", esc);
     return () => { removeEventListener("pointerdown", outside); removeEventListener("focusin", outside); removeEventListener("keydown", esc); };
   }, [open]);
-  const send = (mode: "steer" | "queue") => { setOpen(false); sendPicks(mode); };
-  const label = S.sending ? "Sending…" : state === "waiting" ? "Send now" : state ? deliveryLabel[state] : "Steer";
+  const send = (mode: "steer" | "queue" | "again") => { setOpen(false); sendPicks(mode); };
+  const main = state === "unconfirmed" ? "again" : "steer";
+  const label = S.sending ? "Sending…" : state === "waiting" ? "Send now" : state === "unconfirmed" ? "Resend" : state ? deliveryLabel[state] : "Steer";
   const alternate = !state || state === "waiting";
   return <div ref={ref} className="send-group">
-    <button className="send-main" type="button" onClick={() => send("steer")} data-send
-      disabled={!canSend("steer")} title={label + " · " + S.recipient!.name}>{label}</button>
+    <button className="send-main" type="button" onClick={() => send(main)} data-send
+      disabled={!canSend(main)} title={label + " · " + S.recipient!.name}>{label}</button>
     {alternate && <button ref={trigger} className="send-more" type="button" aria-label="Delivery options"
       aria-expanded={open} onClick={() => setOpen(o => !o)}><ChevronDown {...I} /></button>}
     {open && alternate && <div className="menu send-options">
@@ -207,7 +215,7 @@ function SendMenu() {
         <span>Steer</span><span className="menu-h">Guide the current work. If the conversation is idle, send now.</span>
       </button>
       <button type="button" className="menu-i" disabled={!canSend("queue")} onClick={() => send("queue")}>
-        <span>Queue</span><span className="menu-h">{S.recipient?.app === "claude" ? "Send now if idle. A busy Claude session picks this up at its next check." : "Send after the current turn, or now if idle."}</span>
+        <span>Queue</span><span className="menu-h">{S.recipient?.app === "claude" ? "Send now if idle. A busy Claude conversation gets this at its next step." : "Send after the current turn, or now if idle."}</span>
       </button>
     </div>}
   </div>;

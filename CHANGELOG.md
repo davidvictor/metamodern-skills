@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.32.1 — 2026-12-22
+
+- `metamodern-run-picks` 0.1.1 fixes submitted picks that did not reach their conversation. Three causes, each reproduced before the fix:
+  - **Picks sat waiting after the turn had ended.** Claude Code reports a conversation as busy while a background task runs, and a hook fires only during a turn, so nothing collected them until the person typed. A running turn's hook still gets the first three seconds. After that the project's server sends the picks itself, and tries again at longer intervals up to 30 seconds.
+  - **A slow lookup counted as a send that might have happened.** Listing the open conversations has an 8-second limit. Hitting it marked the picks "Check conversation" although nothing had been sent. Only the call that carries the message can now be uncertain; any earlier failure waits and is tried again.
+  - **"Sent" could be wrong.** Claude Code reports success even when the conversation holds or refuses the message. Picks now looks for the message in the conversation's own history. A held one stays in the inbox, where the hook still brings it in.
+  - Two open conversations with the same name, in any project, no longer block each other. A conversation that closes while picks wait stays closed until someone opens it or taps Send now.
+  - The page says what is happening and what to do. "Check conversation" has a Resend button that looks for the picks before sending them. The server log keeps the reason for each failure.
+  - Tested with real Claude Code conversations (idle, mid-turn, finished with a background agent, holding and refusing messages, and two with one name) and in PD-08 to PD-14.
+
 ## 1.32.0 — 2026-12-22
 
 - New skill, Picks 0.1.0 (`$metamodern-run-picks`): a page where a person picks between options, looks at finished work, comments on a spot in a picture, or gives a go for one named step. The answers return to the Claude Code or Codex conversation that asked, and stay in the project as a readable record and a decision log. It comes from a picks system built inside one product's design repository, where the tool, the page's colors, the rules and the paths all named that product. Here one engine lives in the skill and a project holds only `picks.config.json`, its topics and its hook entries, so a fix reaches every project.

@@ -4,9 +4,9 @@ import { useSyncExternalStore } from "react";
 import { SetView, answered, canExplore, emptyCur, fromRound, hasFeedback as answersIn, opts, project, stanceOf } from "./logic";
 import type { Answers, Cur, Mark, Question, QuestionSet, Round, Stance } from "./logic";
 
-type SendMode = "steer" | "queue";
+type SendMode = "steer" | "queue" | "again";
 type Delivery = "waiting" | "sent" | "unconfirmed" | "queued" | "steered" | "recorded";
-type Recipient = { name: string; app: "codex" | "claude"; delivery: Delivery | null };
+type Recipient = { name: string; app: "codex" | "claude"; delivery?: Delivery | null; detail?: "closed" | "held" | "problem" };
 type Status = { text: string; tone: "ok" | "busy" | "bad" | "idle" };
 export type SetEntry = { delivery?: Delivery | null; requester?: string; threadId?: string; pending?: boolean; id: string; title: string; round: number; date: string; open: number; done: boolean; parked?: string | null };
 type Meta = { canPark: boolean; parked: string | null };
@@ -220,7 +220,7 @@ export function keep(id: string) {
 export const hasFeedback = () => answersIn(S.cur);
 export function canSend(mode: SendMode) {
   const recipient = S.recipient;
-  return !!recipient && (!recipient.delivery || recipient.delivery === "waiting")
+  return !!recipient && (!recipient.delivery || recipient.delivery === "waiting" || (recipient.delivery === "unconfirmed" && mode === "again"))
     && !S.sending && !S.stale && !S.conflict && hasFeedback();
 }
 export function sendPicks(mode: SendMode) {
@@ -245,9 +245,9 @@ async function sendSaved(seq: number, mode: SendMode) {
     }
     const result = await response.json();
     if (!response.ok || !result.delivery) throw Error("No receipt");
-    if (seq === lastSeq && S.recipient) S.recipient.delivery = result.delivery;
+    if (seq === lastSeq && S.recipient) S.recipient = { ...S.recipient, delivery: result.delivery, detail: undefined };
   } catch {
-    S.sendError = "Couldn’t confirm delivery. Try again or copy your picks from the menu.";
+    S.sendError = "Your picks are saved, but couldn’t be sent. Try again, or copy them from the menu.";
   } finally { S.sending = false; emit(); }
 }
 
@@ -347,7 +347,7 @@ export function load(first: boolean): Promise<void> {
 function poll() {
   if (document.hidden || !S.Q || editing()) return;
   fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { stamp: string; seq: number; recipient?: Recipient | null }) => {
-    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery) && !editing()) load(false).catch(() => {});
+    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) load(false).catch(() => {});
   }, () => {});
 }
 export function start() {

@@ -226,7 +226,7 @@ export function site(project) {
       }
       if (what === 'send' && post) {
         const body = await readBody(req);
-        if (!['steer', 'queue'].includes(body.mode)) return send(res, 400, 'Unknown delivery option');
+        if (!['steer', 'queue', 'again'].includes(body.mode)) return send(res, 400, 'Unknown delivery option');
         let delivered = null;
         await writeAnswers(id, dir, async (was, set, publish) => {
           const saved = was.rounds?.[body.round];

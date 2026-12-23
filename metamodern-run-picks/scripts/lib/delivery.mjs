@@ -1,14 +1,17 @@
 /** Sends one exact submission to the conversation that asked for it.
  * Only that conversation can register itself, from this computer. Neither the page nor a topic file can
  * supply a command, a destination or a prompt. The message names a saved snapshot, never the person's own words. */
-import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { codexReceived, dispatch } from './dispatch.mjs';
+import { claudeReceived, codexReceived, dispatch, historyLength } from './dispatch.mjs';
 import { CLI, TOPIC_ID, stateHome } from './project.mjs';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const STALE = 120_000;
 const inbox = () => path.join(stateHome(), 'inbox');
+const SIGNAL = /^([\da-f-]{36})\.([a-z0-9-]+)\.(\d+)\.(\d+)\.([A-Za-z0-9][A-Za-z0-9._-]*)$/i;
+/** A running turn's hook gets the first few seconds. Each try after that waits longer, up to half a minute. */
+const pause = tries => Math.min(3000 * 2 ** tries, 30_000);
 
 async function read(file) {
   try { return JSON.parse(await readFile(file, 'utf8')); }
@@ -61,19 +64,35 @@ export function deliveryFor(project) {
     return { ...answers, rounds: { ...answers.rounds, [round]: draft } };
   }
 
-  async function stateOf(owner, id, round, seq) {
-    if (!Number.isSafeInteger(seq) || seq < 1) return null;
+  const places = (thread, id, round, seq) => {
     const stem = path.join(folder(id, round), String(seq));
+    return { stem, pending: stem + '.pending', unsure: stem + '.unconfirmed.json', signal: waitingFile(thread, id, round, seq) };
+  };
+  const looked = new Map();
+  /** Where one revision is, with a short reason when the person can do something about it. */
+  async function stateOf(owner, id, round, seq) {
+    if (!Number.isSafeInteger(seq) || seq < 1) return {};
+    const { stem, pending, unsure, signal } = places(owner.thread, id, round, seq);
     // Look at the inbox first, so a claim happening now cannot look like an unsent draft.
-    if (await read(waitingFile(owner.thread, id, round, seq))) return 'waiting';
-    for (const state of ['recorded', 'steered', 'queued', 'sent', 'unconfirmed']) if (await read(`${stem}.${state}.json`)) return state;
-    // A server that stopped halfway leaves its claim behind. The message may have gone, so never resend it.
-    const pending = await read(stem + '.pending').catch(() => null);
-    return pending && Date.now() - Date.parse(pending.at) > STALE ? 'unconfirmed' : null;
+    const kept = await read(signal);
+    if (kept) return { delivery: 'waiting', detail: ['closed', 'held', 'problem'].find(why => kept[why]) };
+    for (const delivery of ['recorded', 'steered', 'queued', 'sent']) if (await read(`${stem}.${delivery}.json`)) return { delivery };
+    const claimed = await stat(pending).catch(() => null);
+    if (claimed && Date.now() - claimed.mtimeMs <= STALE) return { delivery: 'waiting' };
+    // A server that stopped halfway leaves its claim behind. The message may have gone.
+    if (claimed) await claim(pending, unsure);
+    const note = await read(unsure);
+    if (!note) return {};
+    // It can still turn up.
+    if (owner.app === 'claude' && Date.now() - (looked.get(stem) ?? 0) > 3000) {
+      looked.set(stem, Date.now());
+      if (await claudeReceived(owner.thread, note.message, note.from) && await claim(unsure, stem + '.sent.json')) return { delivery: 'sent' };
+    }
+    return { delivery: 'unconfirmed' };
   }
   async function requestInfo(id, set, seq) {
     const round = set.round ?? 1, owner = await ownerOf(id, round);
-    return owner && { name: owner.name, threadId: owner.thread, app: owner.app, delivery: await stateOf(owner, id, round, seq) };
+    return owner && { name: owner.name, threadId: owner.thread, app: owner.app, ...await stateOf(owner, id, round, seq) };
   }
   const destination = async (id, set, seq) => (set.done || set.parked ? null : requestInfo(id, set, seq));
 
@@ -82,46 +101,87 @@ export function deliveryFor(project) {
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the metamodern-run-picks skill. `
       + 'Check every choice, typed note and picture comment, and open the marked pictures. '
       + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} . `
-      + 'Do not apply a newer draft. Leave unanswered questions open. Confirm what you received, with the number of notes and picture comments.';
+      + 'Do not apply a newer draft. Leave unanswered questions open. '
+      + `Then tell ${project.person} in this conversation what you received, with the number of notes and picture comments. The Picks page sent this and cannot read a reply.`;
   }
 
   async function deliver(id, set, saved, mode) {
     const round = set.round ?? 1, { seq } = saved;
     const recipient = await destination(id, set, seq);
-    if (!recipient || !['steer', 'queue'].includes(mode)) throw Error('Invalid delivery');
-    const { threadId, delivery } = recipient;
-    if (delivery && delivery !== 'waiting') return delivery;
-    const stem = path.join(folder(id, round), String(seq)), pending = stem + '.pending';
-    const signal = waitingFile(threadId, id, round, seq), message = messageFor(id, round, seq);
-    if (delivery === 'waiting') {
-      if (!await claim(signal, pending)) return (await destination(id, set, seq)).delivery;
+    if (!recipient || !['steer', 'queue', 'again'].includes(mode)) throw Error('Invalid delivery');
+    const { threadId, app, delivery } = recipient, files = places(threadId, id, round, seq), { stem, pending } = files;
+    // Only a tap on Resend repeats what may already be there. A repeat of the first tap never does.
+    const again = delivery === 'unconfirmed' && mode === 'again';
+    if (delivery && delivery !== 'waiting' && !again) return delivery;
+    if (delivery) {
+      if (!await claim(again ? files.unsure : files.signal, pending)) return (await destination(id, set, seq)).delivery;
     } else {
       const touched = item => ['picks', 'explore', 'more', 'no', 'marks', 'notes'].some(k => saved[k]?.[item.id]) || saved.none?.includes(item.id);
       const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard };
-      await writeFile(pending, JSON.stringify({ at: new Date(), message }), { flag: 'wx', mode: 0o600 });
+      const note = { at: new Date(), message: messageFor(id, round, seq), from: await historyLength(app, threadId) };
+      await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
       try { await writeFile(stem + '.json', JSON.stringify(snapshot, null, 2), { mode: 0o600 }); }
       catch (error) { await unlink(pending); throw error; }
     }
-    let result;
-    try { result = await dispatch(recipient.app, threadId, message, mode, project.name); }
-    catch (error) {
-      // No acknowledgement may still mean the message is on its way. Never replay it.
-      if (error.uncertain || error.killed) { await rename(pending, stem + '.unconfirmed.json'); return 'unconfirmed'; }
-      if (delivery === 'waiting') await rename(pending, signal); else await unlink(pending);
-      throw error;
-    }
-    if (result === 'waiting') {
+    return hand(app, threadId, files, mode === 'again' ? 'steer' : mode, { first: !delivery, now: !!delivery, look: again });
+  }
+
+  /** Takes a claimed submission to its conversation, then leaves one receipt or puts it back in the inbox. */
+  async function hand(app, thread, { stem, pending, unsure, signal }, mode, { first, look, quiet, now }) {
+    await utimes(pending, new Date(), new Date());
+    const { at, message, from, tries = 0, held } = await read(pending);
+    const put = async (file, more) => { await writeFile(pending, JSON.stringify({ at, message, from, ...more }), { mode: 0o600 }); await rename(pending, file); };
+    const keep = async why => {
+      if (await read(stem + '.recorded.json')) { await rename(pending, stem + '.steered.json'); return 'recorded'; }
       await mkdir(inbox(), { recursive: true, mode: 0o700 });
-      await rename(pending, signal);
-    } else await rename(pending, `${stem}.${result}.json`);
-    if (result === 'queued') confirmLater(threadId, message, stem);
+      await put(signal, { ...why, tries: first ? 0 : tries + 1 });
+      return 'waiting';
+    };
+    let result;
+    try {
+      // Look before a second send. A held message may have been let through, and an unconfirmed one may have been there all along.
+      const there = (look || held) && await (app === 'claude' ? claudeReceived(thread, message, from) : codexReceived(thread, message).catch(() => false));
+      result = there ? 'sent' : held && quiet ? 'held' : await dispatch(app, thread, message, mode, project.name, { now, quiet, from });
+    } catch (error) {
+      console.error(new Date().toISOString(), 'delivery', path.relative(project.state, stem), error.message);
+      if (error.uncertain) { await put(unsure, { problem: error.message }); return 'unconfirmed'; }
+      if (error.final) { if (first) await unlink(pending); else await keep({ problem: error.message }); throw error; }
+      return keep({ problem: error.message }); // Nothing was sent, so trying again is safe.
+    }
+    if (result === 'waiting') return keep();
+    // The hook ignores a hold, so the next step or prompt there still brings these in.
+    if (result === 'closed' || result === 'held') return keep({ [result]: true });
+    await rename(pending, `${stem}.${result}.json`);
+    if (result === 'queued') confirmLater(thread, message, stem);
     return result;
   }
 
-  const markRecorded = (id, round, seq) =>
-    writeFile(path.join(folder(id, round), seq + '.recorded.json'), JSON.stringify({ at: new Date() }), { mode: 0o600 });
+  /** A hook runs only while a turn does, and a background task keeps a finished conversation busy.
+   * So whatever is still in the inbox after a few seconds goes to its conversation directly. */
+  let sweeping = false;
+  async function sweep(clock = Date.now()) {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      for (const file of await readdir(inbox()).catch(() => [])) {
+        const [, thread, owner, round, seq, id] = SIGNAL.exec(file) ?? [];
+        if (owner !== key) continue;
+        const files = places(thread, id, Number(round), Number(seq)), { app, thread: asked } = await ownerOf(id, Number(round)) ?? {};
+        const kept = await stat(files.signal).catch(() => null), note = kept && await read(files.signal);
+        if (asked !== thread || !note || clock - kept.mtimeMs < pause(note.tries ?? 0) || !await claim(files.signal, files.pending)) continue;
+        await hand(app, thread, files, 'steer', { now: true, quiet: true }).catch(() => {}); // Already logged and kept.
+      }
+    } finally { sweeping = false; }
+  }
 
-  return { register, draftFile, withDraft, requestInfo, destination, deliver, markRecorded };
+  /** Recording also takes the revision out of the inbox, so the hook never brings it twice. */
+  async function markRecorded(id, round, seq) {
+    const { stem, signal } = places((await ownerOf(id, round)).thread, id, round, seq);
+    await writeFile(stem + '.recorded.json', JSON.stringify({ at: new Date() }), { mode: 0o600 });
+    await claim(signal, stem + '.steered.json');
+  }
+
+  return { register, draftFile, withDraft, requestInfo, destination, deliver, sweep, markRecorded };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */
@@ -137,7 +197,7 @@ export async function receive(thread) {
   if (!uuid.test(thread)) return [];
   const messages = [];
   for (const file of await readdir(inbox()).catch(() => [])) {
-    const [, owner, key, round, seq, id] = /^([\da-f-]{36})\.([a-z0-9-]+)\.(\d+)\.(\d+)\.([A-Za-z0-9][A-Za-z0-9._-]*)$/i.exec(file) ?? [];
+    const [, owner, key, round, seq, id] = SIGNAL.exec(file) ?? [];
     if (owner !== thread) continue;
     const signal = path.join(inbox(), file), receipt = path.join(stateHome(), 'projects', key, 'requests', id, round, seq + '.steered.json');
     const { message } = await read(signal) ?? {};
