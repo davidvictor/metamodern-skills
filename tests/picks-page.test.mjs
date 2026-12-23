@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
+import http from "node:http"
 import path from "node:path"
 import test, { after, before } from "node:test"
 import { launch } from "../metamodern-run-picks/scripts/lib/browser.mjs"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
-import { startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
-import { ME, makeHome, run } from "./picks-fixture.mjs"
+import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
+import { fontData, ME, makeHome, run } from "./picks-fixture.mjs"
 
 // The real home folder holds the browser, so these tests keep it. Private state still goes to the throwaway one.
 let sandbox, root, env, browser
@@ -77,4 +78,56 @@ test("PG-04 on a phone, a tap opens a comment ready to type, and the list names 
     await run(env, root, "stop")
     if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME
   }
+})
+
+test("PG-05 a project's own font loads on the computer page and the phone page, and other sources stay blocked", async t => {
+  if (!need(t)) return
+  const shop = path.join(sandbox.home, "branded"), brand = path.join(shop, "brand"), font = await fontData(), { PICKS_HOME } = process.env
+  await fs.mkdir(brand, { recursive: true })
+  await run(env, shop, "init", "--person", "Sam")
+  await run(env, shop, "example")
+  await fs.writeFile(path.join(brand, "Shop-Variable.woff2"), font)
+  const css = `@font-face { font-family: "Shop"; src: url("_fonts/Shop-Variable.woff2"); font-weight: 400 600; font-display: swap; }
+:root { --font-display: "Shop", sans-serif; --font-body: "Shop", sans-serif; }\n`
+  const blocked = `@font-face { font-family: "Embedded"; src: url(data:font/woff2;base64,${font.toString("base64")}); }
+@font-face { font-family: "Elsewhere"; src: url(https://fonts.example/shop.woff2); }\n`
+  await fs.writeFile(path.join(brand, "picks.css"), css + blocked)
+  const file = path.join(shop, "picks.config.json"), config = JSON.parse(await fs.readFile(file, "utf8"))
+  await fs.writeFile(file, JSON.stringify({ ...config, theme: { css: "brand/picks.css", fonts: ["brand/Shop-Variable.woff2"] } }))
+  process.env.PICKS_HOME = env.PICKS_HOME
+  const server = await startServer(loadProject(shop), { quiet: true, port: 0 }), here = await launch(shop), phone = http.createServer()
+  try {
+    await new Promise(done => phone.listen(0, "127.0.0.1", done))
+    const at = phone.address().port, login = "sam@example.com"
+    // Tailscale ends the HTTPS connection in front of this page. Here the browser uses plain HTTP, so its origin is put right on the way in.
+    const answer = phonePage({ host: "127.0.0.1", login, https: at }, server.pages)
+    phone.on("request", (req, res) => { if (req.headers.origin === `http://127.0.0.1:${at}`) req.headers.origin = `https://127.0.0.1:${at}`; return answer(req, res) })
+    for (const [where, origin, extraHTTPHeaders] of [["computer", `http://localhost:${server.port}`, {}], ["phone", `http://127.0.0.1:${at}`, { "tailscale-user-login": login }]]) for (const width of [360, 1280]) {
+      const page = await here.newPage({ viewport: { width, height: 800 }, extraHTTPHeaders })
+      await page.addInitScript(() => { window.refused = []; addEventListener("securitypolicyviolation", e => window.refused.push(e.blockedURI)) })
+      await page.goto(origin + "/picks/homepage-hero", { waitUntil: "networkidle" })
+      const seen = await page.evaluate(async () => {
+        const status = () => Object.fromEntries([...document.fonts].map(f => [f.family.replaceAll('"', ""), f.status]))
+        await document.fonts.ready
+        // Read before asking for anything: a font is loaded here only when the page's own words use it.
+        const drawn = status().Shop
+        for (const name of ["Embedded", "Elsewhere"]) await document.fonts.load(`16px "${name}"`).catch(() => {})
+        const { Embedded, Elsewhere } = status()
+        return { drawn, Embedded, Elsewhere, refused: window.refused.sort(), uses: ["h1", "h2", ".lede", "button"].map(s => getComputedStyle(document.querySelector(s)).fontFamily.split(",")[0].replaceAll('"', "")) }
+      })
+      assert.deepEqual(seen, { drawn: "loaded", Embedded: "error", Elsewhere: "error", refused: ["data", "https://fonts.example/shop.woff2"], uses: ["Shop", "Shop", "Shop", "Shop"] }, `${where} at ${width}`)
+      await page.close()
+    }
+  } finally {
+    await here.close(); server.close(); phone.close(); phone.closeAllConnections()
+    if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME
+  }
+  // The check, with the font there and in a copy of the project without it.
+  await fs.writeFile(path.join(brand, "picks.css"), css)
+  const bare = path.join(sandbox.home, "bare")
+  await fs.cp(shop, bare, { recursive: true, filter: from => !from.endsWith(".woff2") })
+  const [fine, gone] = await Promise.all([shop, bare].map(project => run(env, project, "check", "launch-plan")))
+  assert.equal(fine.code, 0, fine.stdout + fine.stderr)
+  assert.equal(gone.code, 1)
+  assert.match(gone.stdout, /theme\.fonts: brand\/Shop-Variable\.woff2 doesn't exist\./)
 })

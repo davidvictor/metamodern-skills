@@ -1,6 +1,8 @@
 /** Turns the project's accent into the page's colors. One accent is enough: words on it, tinted words
  * and the comment color are worked out here so they stay readable on Light and Dark. */
 import { readFileSync } from 'node:fs';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { accentPair } from './project.mjs';
 
 const PAPER = { light: '#F7F7F5', dark: '#141517' }, INK = { light: '#17181A', dark: '#F2F1EE' };
@@ -46,4 +48,20 @@ export function brandCSS(project) {
   let own = '';
   if (project.css) try { own = '\n/* ' + project.theme.css + ' */\n' + readFileSync(project.css, 'utf8'); } catch { own = '\n/* theme.css could not be read. */\n'; }
   return rules.join('\n') + `\n@media (prefers-contrast: more) { ${more.join(' ')} }\n` + own;
+}
+
+/** The first four bytes of WOFF2, WOFF, OpenType and TrueType files. */
+const FONT_STARTS = new Set(['774f4632', '774f4646', '4f54544f', '00010000', '74727565']);
+/** A font the project names, as { data } or as { problem } in words. It follows a link only to a font inside the project,
+ * and reads the file the link led to, so nothing else in the project or on the computer can be given out. */
+export async function readFont(project, name) {
+  const file = project.fonts.get(name);
+  if (!file) return { problem: `${name} is not in the list.` };
+  const shown = path.relative(project.root, file);
+  try {
+    const [real, root] = await Promise.all([realpath(file), realpath(project.root)]);
+    if (!real.startsWith(root + path.sep)) return { problem: `${shown} is a link that leads out of the project.` };
+    const data = (await stat(real)).isFile() && await readFile(real);
+    return data && FONT_STARTS.has(data.toString('hex', 0, 4)) ? { data } : { problem: `${shown} is not a font file.` };
+  } catch (error) { return { problem: error.code === 'ENOENT' ? `${shown} doesn't exist.` : `${shown} could not be read.` }; }
 }

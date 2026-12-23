@@ -14,6 +14,7 @@ export const VERSION = readFileSync(path.join(SKILL, 'PACKAGE_VERSION'), 'utf8')
 export const CLI = path.join(SKILL, 'scripts/picks.mjs');
 export const TOPIC_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const HEX = /^#[0-9a-f]{6}$/i;
+const FONT = /^[^.].*\.(woff2?|ttf|otf)$/i;
 const SKIP = new Set(['node_modules', 'working', 'dist', 'build', 'history', 'records', 'img']);
 
 /** Private drafts, receipts and phone settings stay on this computer, outside every repository. */
@@ -50,6 +51,19 @@ export function accentPair(accent) {
   return pair;
 }
 
+/** The font files a project names, by file name. The page asks for them by that name, so it can only be used once. */
+function fontFiles(root, list = []) {
+  if (!Array.isArray(list)) throw Error(`${CONFIG}: theme.fonts is a list of font files, such as ["brand/Harbor-Regular.woff2"].`);
+  const fonts = new Map();
+  for (const value of list) {
+    const file = insideOf(root, value, 'theme.fonts'), name = path.basename(file);
+    if (!FONT.test(name)) throw Error(`${CONFIG}: theme.fonts takes WOFF2, WOFF, TTF and OTF files, not ${value}.`);
+    if (fonts.has(name)) throw Error(`${CONFIG}: theme.fonts names two files called ${name}. Rename one.`);
+    fonts.set(name, file);
+  }
+  return fonts;
+}
+
 export function readConfig(root) {
   let raw;
   try { raw = JSON.parse(readFileSync(path.join(root, CONFIG), 'utf8')); }
@@ -71,6 +85,7 @@ export function readConfig(root) {
     root, name: raw.name.trim(), person: raw.person.trim(), port, theme,
     topics: topics.map(folder => insideOf(root, folder, 'topics')),
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
+    fonts: fontFiles(root, theme.fonts),
     log: raw.log === false ? null : insideOf(root, raw.log ?? path.join(topics[0], 'decisions.md'), 'log'),
     state: path.join(stateHome(), 'projects', stateKey(root)),
   };

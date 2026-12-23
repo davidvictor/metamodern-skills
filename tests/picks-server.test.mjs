@@ -5,7 +5,7 @@ import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
-import { makeHome, post, request, run } from "./picks-fixture.mjs"
+import { fontData, makeHome, post, request, run } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic
 beforeEach(async () => {
@@ -117,4 +117,46 @@ test("PS-09 start, status and stop manage only this project's server", async () 
     assert.match((await run(sandbox.env, root, "stop")).stdout, /Stopped/)
     assert.match((await run(sandbox.env, other, "status")).stdout, new RegExp(`localhost:${second}/picks`))
   } finally { await run(sandbox.env, root, "stop"); await run(sandbox.env, other, "stop") }
+})
+
+test("PS-10 gives out only the fonts the project names, on the computer and on the phone", async () => {
+  const font = await fontData(), brand = path.join(root, "brand"), outside = path.join(sandbox.home, "elsewhere.woff2")
+  await fs.mkdir(path.join(brand, "folder.woff2"), { recursive: true })
+  for (const [name, data] of [["Shop.woff2", font], ["Shop Bold.OTF", "OTTO rest"], ["Neighbor.woff2", font], ["words.woff2", "private words"], ["empty.woff2", ""], ["notes.txt", "private words"]]) await fs.writeFile(path.join(brand, name), data)
+  await fs.writeFile(outside, font)
+  await fs.symlink(outside, path.join(brand, "out.woff2"))
+  await fs.symlink(sandbox.home, path.join(brand, "up"))
+  await fs.symlink("notes.txt", path.join(brand, "disguised.woff2"))
+  await fs.symlink("Shop.woff2", path.join(brand, "latest.woff2"))
+  const named = ["Shop.woff2", "Shop Bold.OTF", "words.woff2", "empty.woff2", "out.woff2", "up/elsewhere.woff2", "disguised.woff2", "latest.woff2", "folder.woff2", "missing.woff2"]
+  // The server started without fonts, so this also shows that it follows the config.
+  assert.equal((await get("/picks/_fonts/Shop.woff2")).status, 404)
+  const file = path.join(root, "picks.config.json"), config = JSON.parse(await fs.readFile(file, "utf8"))
+  await fs.writeFile(file, JSON.stringify({ ...config, theme: { ...config.theme, fonts: named.map(name => "brand/" + name) } }))
+
+  const phone = http.createServer(phonePage({ host: "mac.tail1.ts.net", login: "sam@example.com", https: 8443 }, server.pages))
+  await new Promise(done => phone.listen(0, "127.0.0.1", done))
+  const good = { host: "mac.tail1.ts.net:8443", "tailscale-user-login": "sam@example.com" }
+  const onPhone = (route, headers = good) => request(phone.address().port, route, { headers })
+  try {
+    for (const ask of [get, onPhone]) {
+      const sent = await ask("/picks/_fonts/Shop.woff2")
+      assert.deepEqual([sent.status, sent.headers["content-type"], sent.headers["x-content-type-options"], sent.text], [200, "font/woff2", "nosniff", font.toString()])
+      assert.equal((await ask("/picks/_fonts/Shop%20Bold.OTF")).headers["content-type"], "font/otf")
+      assert.equal((await ask("/picks/_fonts/latest.woff2")).status, 200, "a link to a font inside the project is fine")
+      for (const [name, why] of [["Neighbor.woff2", "not named"], ["notes.txt", "not a font"], ["words.woff2", "text under a font's name"], ["empty.woff2", "nothing in it"], ["out.woff2", "a link out of the project"],
+        ["elsewhere.woff2", "through a linked folder"], ["disguised.woff2", "a link to a file that is not a font"], ["folder.woff2", "a folder"], ["missing.woff2", "not there"], ["", "no name"], ["constructor", "no name of ours"],
+        ["Shop.woff2/more", "past the file"], ["brand/Shop.woff2", "a path"], ["..%2fbrand%2fShop.woff2", "a hidden path"], ["%2e%2e/picks.config.json", "a climb"]]) {
+        const refused = await ask("/picks/_fonts/" + name)
+        assert.ok([400, 404].includes(refused.status), `${name}: ${why}`)
+        assert.doesNotMatch(refused.text, /private words/)
+      }
+      const policy = (await ask("/picks/homepage-hero")).headers["content-security-policy"]
+      assert.match(policy, /default-src 'self'/)
+      assert.doesNotMatch(policy, /https?:|\*|font-src[^;]*data:/, "no other site, and no embedded font")
+    }
+    assert.equal((await onPhone("/picks/_fonts/Shop.woff2", { host: good.host })).status, 403, "the phone page still needs the login")
+    assert.equal((await get("/picks/_fonts/Shop.woff2", { host: "evil.example" })).status, 403)
+    assert.equal((await post(port, "/picks/_fonts/Shop.woff2", {})).status, 404)
+  } finally { phone.close(); phone.closeAllConnections() }
 })

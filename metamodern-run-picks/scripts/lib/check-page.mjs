@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { readFont } from './brand.mjs';
 import { launch, NO_BROWSER } from './browser.mjs';
 import { answered, opts } from './rules.mjs';
 import { startServer } from './server.mjs';
@@ -12,8 +13,9 @@ const wait = ms => new Promise(done => setTimeout(done, ms));
 export async function checkPage(project, topic, { set: Q, answers: A }) {
   const problems = [], notes = [], bad = m => problems.push(m), warn = m => notes.push(m);
   const { id, home, dir } = topic, R = Q.round ?? 1, qs = Q.questions;
+  for (const name of project.fonts.keys()) { const { problem } = await readFont(project, name); if (problem) bad('theme.fonts: ' + problem); }
   const browser = await launch(project.root);
-  if (!browser) return { problems: [NO_BROWSER + ' Or check the file alone with --file.'], notes };
+  if (!browser) return { problems: [...problems, NO_BROWSER + ' Or check the file alone with --file.'], notes };
 
   const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'picks-check-')));
   const copy = path.join(tmp, 'topics', id), copyDir = path.join(copy, path.relative(home, dir));
