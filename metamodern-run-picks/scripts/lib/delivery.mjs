@@ -86,7 +86,7 @@ export function deliveryFor(project) {
     // It can still turn up.
     if (owner.app === 'claude' && Date.now() - (looked.get(stem) ?? 0) > 3000) {
       looked.set(stem, Date.now());
-      if (await claudeReceived(owner.thread, note.message, note.from) && await claim(unsure, stem + '.sent.json')) return { delivery: 'sent' };
+      if (await claudeReceived(owner.thread, note.message, note.from).catch(() => false) && await claim(unsure, stem + '.sent.json')) return { delivery: 'sent' };
     }
     return { delivery: 'unconfirmed' };
   }
@@ -129,21 +129,25 @@ export function deliveryFor(project) {
   /** Takes a claimed submission to its conversation, then leaves one receipt or puts it back in the inbox. */
   async function hand(app, thread, { stem, pending, unsure, signal }, mode, { first, look, quiet, now }) {
     await utimes(pending, new Date(), new Date());
-    const { at, message, from, tries = 0, held } = await read(pending);
+    const { at, message, from, tries = 0, held, look: doubt } = await read(pending), check = look || doubt;
     const put = async (file, more) => { await writeFile(pending, JSON.stringify({ at, message, from, ...more }), { mode: 0o600 }); await rename(pending, file); };
     const keep = async why => {
       if (await read(stem + '.recorded.json')) { await rename(pending, stem + '.steered.json'); return 'recorded'; }
       await mkdir(inbox(), { recursive: true, mode: 0o700 });
-      await put(signal, { ...why, tries: first ? 0 : tries + 1 });
+      // A held message, or one that may be there already, stays marked, so no later try repeats it without looking.
+      await put(signal, { held, look: check, ...why, tries: first ? 0 : tries + 1 });
       return 'waiting';
     };
-    let result;
+    const log = error => console.error(new Date().toISOString(), 'delivery', path.relative(project.state, stem), error.message);
+    let there, result;
+    // Look before a second send. A held message may have been let through, and an unconfirmed one may have been there all along.
+    try { there = (check || held) && await (app === 'claude' ? claudeReceived(thread, message, from) : codexReceived(thread, message)); }
+    catch (error) { log(error); return keep({ problem: error.message }); }
+    if (await read(stem + '.recorded.json')) return keep(); // Recorded while this was on its way.
     try {
-      // Look before a second send. A held message may have been let through, and an unconfirmed one may have been there all along.
-      const there = (look || held) && await (app === 'claude' ? claudeReceived(thread, message, from) : codexReceived(thread, message).catch(() => false));
       result = there ? 'sent' : held && quiet ? 'held' : await dispatch(app, thread, message, mode, project.name, { now, quiet, from });
     } catch (error) {
-      console.error(new Date().toISOString(), 'delivery', path.relative(project.state, stem), error.message);
+      log(error);
       if (error.uncertain) { await put(unsure, { problem: error.message }); return 'unconfirmed'; }
       if (error.final) { if (first) await unlink(pending); else await keep({ problem: error.message }); throw error; }
       return keep({ problem: error.message }); // Nothing was sent, so trying again is safe.

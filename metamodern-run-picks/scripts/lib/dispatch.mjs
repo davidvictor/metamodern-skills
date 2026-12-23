@@ -116,9 +116,11 @@ async function tellClaude(thread, session, message, project, { now, from }) {
   try { if (await messageClaude(thread, session, message, project, now) === 'waiting') return 'waiting'; }
   catch (error) { if (!error.uncertain) throw error; problem = error; }
   // Claude Code reports success even when the conversation holds or refuses the message. Only its history shows an arrival.
-  const arrived = await claudeReceived(thread, message, from, 2500);
-  if (arrived || (arrived === null && !problem)) return 'sent';
+  const arrived = await claudeReceived(thread, message, from, 2500).catch(() => null);
+  if (arrived) return 'sent';
   if (problem) throw problem;
+  // With no history to read, the message may be there or may be held. Neither "sent" nor another try would be right.
+  if (arrived === null) throw uncertain('The conversation has no history Picks can read');
   return 'held';
 }
 
