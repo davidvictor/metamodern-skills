@@ -20,11 +20,12 @@ What the page shows, and what it means:
 
 | On the page | Meaning |
 | --- | --- |
-| Waiting | The conversation is busy. Its hook takes the picks at the next step or at the end of the turn. |
-| Sent, Queued | Claude Code or Codex accepted the message. |
+| Submitted | The picks are saved and on their way. A working conversation's hook takes them at its next step. If none has after a few seconds, the server sends them itself and keeps trying. The page says when the conversation is closed, can't be reached, or is holding the message for the person's OK. |
+| Sent | The message is in the conversation. For Claude Code, Picks looks for it in the conversation's own history. |
+| Queued | Codex accepted the message. |
 | Delivered | The hook handed the picks to the working conversation. |
 | Recorded | `picks record` ran for that revision. |
-| Check conversation | The send could not be confirmed. The picks may have arrived. Nothing is sent twice by itself. |
+| Check conversation | The send could not be confirmed. The picks may have arrived. Nothing is sent twice by itself. Resend looks for them first. |
 
 An idle Claude Code or Codex conversation is told at once. A closed one resumes in its own history. A resumed conversation runs without anyone at the keyboard, so it cannot ask for permissions. If it stops for that reason, say so and let the person open it.
 

@@ -42,7 +42,7 @@ export async function record(project, topic, { seq, log = true } = {}) {
   const Q = readQuestions(dir), A = readAnswers(dir), R = Q.round ?? 1, rd = A.rounds?.[R];
   const request = await delivery.requestInfo(id, Q, rd?.seq);
   if (request) {
-    if (!rd || !request.delivery || request.delivery === 'waiting') throw Error('This round has not been submitted to this conversation. Draft picks are still private.');
+    if (!rd || !request.delivery) throw Error('This round has not been submitted to this conversation. Draft picks are still private.');
     if (request.threadId !== caller()?.thread) throw Error(`Only the conversation that asked (${request.name}) can record this submission.`);
     if (seq === undefined) throw Error('A connected round needs --seq=<the delivered revision>. Read that submission first.');
   }

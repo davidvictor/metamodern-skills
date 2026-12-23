@@ -49,7 +49,7 @@ test("PP-02 init refuses broken settings before it writes anything", async () =>
 test("PP-03 the hook line stays silent, and starts nothing, when no submission waits", async () => {
   await run(env, root, "init", "--person", "Sam")
   const { command } = JSON.parse(await read(".claude/settings.json")).hooks.Stop[0].hooks[0]
-  assert.equal(execFileSync("/bin/sh", ["-c", command], { env: { ...env, PATH: "/nowhere" }, encoding: "utf8" }).trim(), "{}")
+  assert.equal(execFileSync("/bin/sh", ["-c", command], { env: { ...env, PATH: "/nowhere" }, encoding: "utf8", input: "x".repeat(300_000) }).trim(), "{}", "even after a large tool result")
 })
 
 test("PP-04 finds nested topics, names clashes and refuses folders outside the project", async () => {

@@ -116,9 +116,11 @@ export async function startServer(project, { quiet = false, port: wanted } = {})
     mkdirSync(project.state, { recursive: true, mode: 0o700 });
     writeFileSync(serverFile(project), JSON.stringify({ port: actual, pid: process.pid, version: VERSION }), { mode: 0o600 });
   }
+  // Only the project's own server delivers. The page check starts a short-lived one beside it.
+  const beat = wanted === undefined && setInterval(() => pages.delivery.sweep().catch(error => console.error(new Date().toISOString(), 'delivery', error.message)), 1500);
   const { size } = pages.topics();
   if (!quiet) console.log(`Picks for ${project.name}: http://localhost:${actual}/picks (${size} topic${size === 1 ? '' : 's'})`);
-  return { port: actual, pages, close: () => { for (const s of [server, ...others]) { s.close(); s.closeAllConnections?.(); } } };
+  return { port: actual, pages, close: () => { clearInterval(beat); for (const s of [server, ...others]) { s.close(); s.closeAllConnections?.(); } } };
 }
 
 /** Tailscale Serve ends the HTTPS connection and adds the verified login. Only this page faces it, and it takes one login.
