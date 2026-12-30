@@ -22,6 +22,8 @@ export function finishedFor(project) {
       if (item.link && !/^https?:\/\//.test(item.link)) throw Error('--link starts with http:// or https://.');
       all.items[id] = { ...item, at: new Date(item.at).toISOString() }; await writeJSON(file, all);
     },
+    /** Its work was taken out of main again. If it goes back in, it gets a new line with the new day. */
+    async forget(id) { const all = await read(); if (all.items[id]) { delete all.items[id]; await writeJSON(file, all); } },
     async drop(id) { const all = await read(); if (!all.items[id]) throw Error(`There is no finished line named ${id}.`); all.items[id] = null; await writeJSON(file, all); },
   };
 }

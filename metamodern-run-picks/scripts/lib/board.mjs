@@ -9,10 +9,11 @@
  * went into main and was taken out again: main still has its commits, and only a person knows it isn't there. They count for the
  * commit they were said about, so a branch that moves again is moving again, and nobody has to remember to say it. */
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { finishedFor } from './finished.mjs';
+import { readJSON } from './home.mjs';
 import { insideOf } from './project.mjs';
 import { promisify } from 'node:util';
 
@@ -114,6 +115,7 @@ export function boardFor(project) {
   async function note(cards, chain) {
     const known = await finished.read(), titled = cards.filter(c => c.said.title && c.said.area), found = [];
     for (const c of titled.filter(c => c.joined && !(c.name in known.items) && c.said.area !== joins)) {
+      if ((await named()).get(c.name)?.state === 'out ' + c.hash) continue; // Said while this was being read.
       if (c.fresh && !known.open.includes(c.name)) continue;
       const at = await landedAt(c.hash, chain);
       found.push({ id: c.name, title: c.said.title, area: c.said.area, at: at ?? new Date(Number(chain[0][1]) * 1000).toISOString(), ...(at && { commit: c.hash }) });
@@ -152,6 +154,7 @@ export function boardFor(project) {
     for (const [key, value] of Object.entries(values)) if (value !== undefined) {
       if (value) await git('config', '--local', `branch.${branch}.picks${key}`, value); else await git('config', '--local', '--unset', `branch.${branch}.picks${key}`).catch(() => {});
     }
+    if (values.state?.startsWith('out ')) await finished.forget(branch);
   }
   /** Names something finished that has no branch any more, or corrects a line. The day comes from the commit when it is not said. */
   async function done(id, values) {
@@ -161,10 +164,14 @@ export function boardFor(project) {
     if (values.picture) insideOf(project.root, values.picture, 'A picture');
     await finished.put(id, { ...values, ...(commit && { commit }), ...(at && { at }) });
   }
-  /** The picture of a finished line, as a file inside the project. */
+  /** The picture of a finished line, as the file it really is. A link can lead only to somewhere else in the project, or into the folder the
+   * person moved pictures to. */
   async function picture(id) {
-    const item = (await finished.read()).items[id];
-    return item?.picture ? insideOf(project.root, item.picture, 'A picture') : null;
+    const { items } = await finished.read(), shown = Object.hasOwn(items, id) && items[id]?.picture;
+    if (!shown) return null;
+    const { pictures } = await readJSON(path.join(project.state, 'phone.json'), {}), real = await realpath(insideOf(project.root, shown, 'A picture')).catch(() => null);
+    for (const folder of [project.root, pictures]) if (real && folder && real.startsWith(await realpath(folder).catch(() => folder) + path.sep)) return real;
+    return null;
   }
   return { board, name, done, picture, drop: finished.drop, settled: () => reading };
 }
