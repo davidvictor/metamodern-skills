@@ -33,6 +33,8 @@ After `init`, restart open Claude Code and Codex conversations. Codex asks the p
 | `name`, `person` | Shown on the page, in the record and in messages. |
 | `topics` | Folders to look in, up to four levels deep. A topic is `<folder>/<topic>/questions.json` or `<folder>/**/<topic>/picks/questions.json`. Topic names are unique in a project. |
 | `log` | The decision log's path, or `false` for none. |
+| `exploreFirst` | `true` when design questions explore until the person narrows them. |
+| `board` | `true` to show this repository's branches, or `{"repo": "folder", "main": "main", "small": 15, "quiet": 4}`. `repo` is a folder in the project. `small` is how many files a small piece changes at most. `quiet` is how many days until a branch counts as still. |
 | `port` | The page's port. Each project gets its own by default. |
 | `theme.accent` | One color, or one each for Light and Dark. It marks only what acts: the main button, a pick, the count. |
 | `theme.onAccent` | The color of words on the accent. Worked out when left out. |
@@ -82,7 +84,7 @@ This uses Tailscale, so the page stays private to the person's own devices.
 3. The person runs that command, or approves it. It changes how Tailscale serves this computer, so never run it unasked.
 4. Open the printed address on the phone. `picks link` gives that address from then on, for the computer too.
 
-The phone page takes one login on one address. It can read topics, answer and send. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
+The phone page takes one login on one address. It can read topics and the three tabs, answer, send, put things off, hold or put back, and turn rules on or off. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
 
 ## The browser for checks
 

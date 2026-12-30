@@ -131,3 +131,45 @@ test("PG-05 a project's own font loads on the computer page and the phone page, 
   assert.equal(gone.code, 1)
   assert.match(gone.stdout, /theme\.fonts: brand\/Shop-Variable\.woff2 doesn't exist\./)
 })
+
+test("PG-06 exploring: ideas go further with a comment each, a pick settles it, and a lost reply loses nothing", async t => {
+  if (!need(t)) return
+  const topic = path.join(root, "picks/ideas"), file = path.join(topic, "questions.json"), { PICKS_HOME } = process.env
+  const settings = path.join(root, "picks.config.json"), { theme, ...plain } = JSON.parse(await fs.readFile(settings, "utf8"))
+  await fs.writeFile(settings, JSON.stringify(plain)) // PG-02 leaves its broken CSS behind
+  await fs.cp(path.join(root, "picks/homepage-hero"), topic, { recursive: true, filter: from => !from.includes("working") })
+  const set = JSON.parse(await fs.readFile(file, "utf8")), first = set.questions.find(q => q.id === "opening")
+  set.questions = [{ ...first, id: "ways", kind: "several", exploring: true, options: first.options.map(({ rec, ...o }) => o) }]
+  set.waiting = []
+  await fs.writeFile(file, JSON.stringify(set))
+  const checked = await run(env, root, "check", "ideas")
+  assert.equal(checked.code, 0, checked.stdout + checked.stderr)
+  await fs.writeFile(file, JSON.stringify({ ...set, waiting: ["ways"], questions: set.questions.map(q => ({ ...q, options: q.options.map((o, i) => ({ ...o, rec: !i })) })) }))
+  const wrong = await run(env, root, "check", "ideas", "--file")
+  assert.match(wrong.stdout + wrong.stderr, /recommends nothing/)
+  assert.match(wrong.stdout + wrong.stderr, /never holds up the work/)
+  await fs.writeFile(file, JSON.stringify(set))
+  process.env.PICKS_HOME = env.PICKS_HOME
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root)
+  try {
+    const page = await (await here.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
+    const saved = async () => JSON.parse(await fs.readFile(path.join(topic, "answers.json"), "utf8")).rounds[1]
+    const quiet = async () => { await page.waitForTimeout(120); await page.waitForFunction(() => document.querySelector("[data-status]").dataset.status !== "busy") }
+    const tap = (v, stance) => page.click(`[data-opt="${v}"] [data-stance="${stance}"]`)
+    await page.goto(`http://localhost:${server.port}/picks/ideas`, { waitUntil: "networkidle" })
+    assert.equal(await page.locator('[data-stance="more"]').count(), 0, "Keep going would mean the same as Take further")
+    await tap("a", "further"); await tap("b", "further")
+    await page.fill('[data-note="ways:b"]', "Warmer light")
+    await page.waitForTimeout(800); await quiet()
+    assert.deepEqual([(await saved()).picks.ways, (await saved()).decided, (await saved()).notes], [["a", "b"], [], { "ways:b": "Warmer light" }])
+    await tap("c", "pick"); await quiet()
+    assert.deepEqual([(await saved()).picks.ways, (await saved()).decided], [["c"], ["ways"]])
+    assert.match(await page.locator("[data-state-for=ways]").innerText(), /done exploring/)
+    let drop = 1
+    await page.route("**/answers", async route => { if (!drop) return route.continue(); drop--; await route.fetch(); await route.abort("connectionreset") })
+    await tap("a", "further"); await page.waitForTimeout(500)
+    await tap("b", "further"); await quiet()
+    assert.equal(await page.locator("[data-conflict]").count(), 0)
+    assert.deepEqual([(await saved()).picks.ways, (await saved()).decided], [["c", "a", "b"], []], "Take further opens it again")
+  } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
+})

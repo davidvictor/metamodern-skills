@@ -1,0 +1,184 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import fs from "node:fs/promises"
+import path from "node:path"
+import test, { afterEach, beforeEach } from "node:test"
+import { boardFor } from "../metamodern-run-picks/scripts/lib/board.mjs"
+import { offers, putOff } from "../metamodern-run-picks/scripts/lib/home.mjs"
+import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
+import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
+import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
+
+let sandbox, root, server, port, mine, saved
+const git = (...args) => execFileSync("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" })
+const config = async more => { const file = path.join(root, "picks.config.json"); await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await fs.readFile(file, "utf8")), ...more })) }
+const open = async () => { server?.close(); server = await startServer(loadProject(root), { quiet: true, port: 0 }); port = server.port }
+beforeEach(async () => {
+  sandbox = await makeHome(); saved = { ...process.env }
+  root = path.join(sandbox.home, "shop"); mine = { ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }
+  await fs.mkdir(root)
+  await run(sandbox.env, root, "init", "--person", "Sam", "--name", "Shop")
+  Object.assign(process.env, sandbox.env)
+  await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  await open()
+})
+afterEach(async () => {
+  server.close(); server = null
+  await run(sandbox.env, root, "stop")
+  for (const key of Object.keys(sandbox.env)) if (saved[key] === undefined) delete process.env[key]
+  Object.assign(process.env, saved)
+  await fs.rm(sandbox.home, { recursive: true, force: true })
+})
+const get = async route => (await request(port, route, { headers: { host: `localhost:${port}` } }))
+const row = async id => (await get("/picks/_home")).data.rows.find(r => r.id === id)
+const read = async id => JSON.parse(await fs.readFile(path.join(root, "picks", id, "questions.json"), "utf8"))
+const edit = async (id, change) => fs.writeFile(path.join(root, "picks", id, "questions.json"), JSON.stringify({ ...await read(id), ...change }))
+const ask = async (id, kind, change = {}) => {
+  assert.equal((await run(mine, root, "new", id, "--ask", kind, "--area", "Checkout", "--title", "The cart opens in a sheet")).code, 0)
+  if (kind === "finished") { await fs.writeFile(path.join(root, "picks", id, "img/cart.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'); const set = await read(id); set.questions[0].pictures = [{ img: "img/cart.svg" }]; await edit(id, { questions: set.questions }) }
+  if (kind === "told") { const set = await read(id); set.questions[0].items = ["The bar no longer flashes"]; await edit(id, { questions: set.questions }) }
+  await edit(id, change)
+}
+const connect = id => run(mine, root, "connect", id, "Checkout")
+const answer = async (id, picks, seq = 10) => { await post(port, `/picks/${id}/answers`, { round: 1, expectedSeq: 0, seq, picks }); return (await post(port, `/picks/${id}/send`, { round: 1, seq, mode: "steer", stamp: (await get(`/picks/${id}/stamp`)).data.stamp })).data }
+
+test("PH-01 an ask is checked, needs the person, and leaves when it is answered", async () => {
+  await ask("cart", "finished")
+  assert.match((await run(mine, root, "check", "cart", "--file")).stdout, /The file is fine/)
+  await connect("cart")
+  assert.deepEqual((({ ask, area, needs, picture, yes }) => ({ ask, area, needs, picture, yes }))(await row("cart")), { ask: "finished", area: "Checkout", needs: 1, picture: "img/cart.svg", yes: null })
+  assert.deepEqual(await answer("cart", { ask: "go" }), { delivery: "waiting" })
+  const after = await row("cart")
+  assert.deepEqual([after.needs, after.yes, after.delivery], [0, "go", "waiting"])
+})
+
+test("PH-02 the check names what an ask is missing", async () => {
+  await ask("note", "words")
+  const words = await run(mine, root, "check", "note", "--file")
+  assert.match(words.stdout, /exact words that will go out/)
+  await run(mine, root, "new", "bare", "--ask", "finished", "--area", "Checkout")
+  assert.match((await run(mine, root, "check", "bare", "--file")).stdout, /shows its pictures/)
+  assert.match((await run(mine, root, "new", "odd", "--ask", "maybe", "--area", "Checkout")).stderr, /--ask is one of/)
+})
+
+test("PH-03 only what holds up work needs the person, and the rest is for when there is time", async () => {
+  await run(sandbox.env, root, "example")
+  const before = await row("homepage-hero")
+  assert.ok(before.open > 0)
+  const set = await read("homepage-hero")
+  await edit("homepage-hero", { waiting: [] })
+  assert.equal((await row("homepage-hero")).needs, 0)
+  await edit("homepage-hero", { waiting: [set.questions[0].id] })
+  assert.equal((await row("homepage-hero")).needs, 1)
+})
+
+test("PH-04 what happened since is listed, and putting it back asks the conversation that did it", async () => {
+  await ask("cart", "finished"); await connect("cart")
+  await answer("cart", { ask: "go" })
+  assert.equal((await run(mine, root, "progress", "cart", "On main", "--done")).code, 0)
+  assert.deepEqual([(await row("cart")).progress.text, (await row("cart")).done], ["On main", true])
+  const back = await post(port, "/picks/cart/change", { to: "back" })
+  assert.deepEqual(back.data, { delivery: "waiting", name: "Checkout" })
+  const set = await read("cart")
+  assert.deepEqual([set.round, set.done, set.questions.at(-1).kind, set.progress.at(-1).text], [2, undefined, "go", "Being put back"])
+  const recorded = await run(mine, root, "record", "cart", "--seq=" + JSON.parse(await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8")).rounds[2].seq)
+  assert.match(recorded.stdout, /Put it back: Go: put this back the way it was/, recorded.stderr)
+  assert.equal((await post(port, "/picks/cart/change", { to: "publish" })).status, 409, "nothing but hold, on and back")
+})
+
+test("PH-05 a hold stops the next step until the person lets it go on", async () => {
+  await ask("cart", "finished"); await connect("cart")
+  await answer("cart", { ask: "go" })
+  await post(port, "/picks/cart/change", { to: "hold" })
+  assert.match((await run(mine, root, "progress", "cart", "On main", "--done")).stderr, /Sam put this on hold/)
+  await post(port, "/picks/cart/change", { to: "on" })
+  assert.equal((await run(mine, root, "progress", "cart", "On main", "--done")).code, 0)
+})
+
+test("PH-06 something nobody is linked to, or an ordinary round, cannot be held or put back", async () => {
+  await ask("bar", "told", { progress: [{ at: new Date().toISOString(), text: "On main", state: "done" }], done: true })
+  assert.equal((await post(port, "/picks/bar/change", { to: "back" })).status, 409)
+  assert.equal((await read("bar")).round, 1, "and nothing changed")
+  await run(sandbox.env, root, "example")
+  assert.equal((await post(port, "/picks/homepage-hero/change", { to: "back" })).status, 409)
+})
+
+test("PH-07 later puts something off without answering it, and a new round brings it back", async () => {
+  await ask("cart", "finished"); await connect("cart")
+  assert.equal((await post(port, "/picks/_later", { id: "cart", until: "tomorrow" })).status, 200)
+  assert.ok((await row("cart")).later)
+  assert.equal((await row("cart")).needs, 1, "it still has no answer")
+  await edit("cart", { round: 2 })
+  assert.equal((await row("cart")).later, null)
+  assert.equal((await post(port, "/picks/_later", { id: "../x", until: "tomorrow" })).status, 400)
+  assert.equal((await post(port, "/picks/_later", { id: "cart", until: "never" })).status, 400)
+  const now = Date.now(), soon = { round: 1, until: new Date(now + 1000).toISOString() }
+  assert.deepEqual([putOff(soon, { round: 1 }, now), putOff(soon, { round: 1 }, now + 2000)], [true, false])
+  assert.deepEqual([putOff({ round: 1, until: "needed" }, { round: 1 }), putOff({ round: 1, until: "needed" }, { round: 1, blocking: true })], [true, false])
+})
+
+test("PH-08 decisions are the person's own words, and an unsent draft is not one", async () => {
+  await ask("cart", "finished"); await connect("cart")
+  await post(port, "/picks/cart/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { ask: "notyet" }, notes: { ask: "The total is too far from the button" } })
+  assert.equal((await get("/picks/_decisions")).data.decisions.length, 0)
+  await post(port, "/picks/cart/send", { round: 1, seq: 10, mode: "steer", stamp: (await get("/picks/cart/stamp")).data.stamp })
+  const [decision] = (await get("/picks/_decisions")).data.decisions
+  assert.deepEqual([decision.yes, decision.lines[0].words, decision.area], [false, ["The total is too far from the button"], "Checkout"])
+})
+
+test("PH-09 a rule is offered only after five yeses in a row, once, and the person turns it on and off", async () => {
+  const habit = { id: "short-notes", rule: "Short notes go out without asking" }, yes = n => Array.from({ length: n }, (_, i) => ({ habit, yes: "go", at: new Date(i * 1000).toISOString() }))
+  assert.equal(offers(yes(4), []).length, 0)
+  assert.deepEqual(offers(yes(5), []), [{ id: "short-notes", text: habit.rule, count: 5 }])
+  assert.equal(offers([...yes(6), { habit, yes: "notyet", at: new Date(9e6).toISOString() }], []).length, 0, "a recent no starts it over")
+  assert.equal(offers(yes(9), [{ id: "short-notes", on: false }]).length, 0, "nor again after a no")
+  assert.equal((await post(port, "/picks/_rules", { id: "short-notes", text: habit.rule, on: true })).status, 200)
+  assert.match((await run(mine, root, "rules")).stdout, /On {3}Short notes/)
+  await post(port, "/picks/_rules", { id: "short-notes", on: false })
+  assert.match((await run(mine, root, "rules")).stdout, /Off {2}Short notes/)
+  assert.equal((await post(port, "/picks/_rules", { id: "new-one", on: true })).status, 400, "a rule needs its words")
+})
+
+test("PH-10 the board reads stages, sizes and waits from Git, and never writes to a branch", async () => {
+  const commit = async (file, message) => { await fs.writeFile(path.join(root, file), message); git("add", file); git("commit", "-qm", message) }
+  git("init", "-q", "-b", "main"); await commit("a.txt", "start")
+  git("checkout", "-qb", "bar"); await commit("bar.txt", "bar one")
+  git("checkout", "-qb", "skies"); await commit("sky.txt", "skies")
+  git("checkout", "-q", "bar"); await commit("bar2.txt", "bar two")
+  git("checkout", "-q", "main"); git("branch", "flash"); git("checkout", "-qb", "store"); await commit("s.txt", "store"); git("merge", "-q", "--no-edit", "bar")
+  git("checkout", "-q", "main"); await commit("b.txt", "more")
+  await config({ board: { small: 1 } })
+  const it = boardFor(loadProject(root)), heads = () => git("for-each-ref", "refs/heads"), was = heads()
+  const card = async name => (await it.board()).cards.find(c => c.branch === name)
+  assert.deepEqual([(await card("flash")).joined, (await card("bar")).joined, (await card("bar")).small], [true, false, false])
+  assert.deepEqual((await card("store")).waits, ["bar"])
+  assert.deepEqual((await card("skies")).waits, [], "they share one commit, and Git cannot say which comes first")
+  await run(mine, root, "branch", "skies", "--title", "Painted skies", "--area", "Navigation", "--waits", "bar")
+  await it.board(); await it.settled()
+  assert.deepEqual((({ title, area, waits }) => [title, area, waits])(await card("skies")), ["Painted skies", "Navigation", ["bar"]])
+  git("merge", "-q", "--no-edit", "bar"); await it.board(); await it.settled()
+  assert.deepEqual([(await card("skies")).waits, (await card("store")).waits], [[], []], "the wait ends by itself")
+  assert.equal(was.split("\n").filter(l => !heads().includes(l)).length, 1, "only the merge made here moved a branch")
+  await open()
+  assert.equal((await get("/picks/_board")).data.stale, false)
+  await fs.rename(path.join(root, ".git"), path.join(root, "gone"))
+  const broken = (await get("/picks/_board")).data
+  assert.deepEqual([broken.stale, broken.cards.length], [true, 4], "the last good reading stays, and says so")
+  assert.equal((await get("/picks/_home")).status, 200, "and the inbox still works")
+})
+
+test("PH-11 the phone page takes the same answers from its one login, and nothing else", async () => {
+  await ask("cart", "finished"); await connect("cart")
+  const http = await import("node:http"), who = { host: "mac.tail.ts.net", login: "sam@example.com", https: 443 }, phone = http.createServer(phonePage(who, server.pages))
+  await new Promise(done => phone.listen(0, "127.0.0.1", done))
+  const at = phone.address().port, headers = { host: who.host, "tailscale-user-login": who.login, origin: "https://" + who.host, "content-type": "application/json" }
+  const say = (route, data, more = {}) => request(at, route, { method: "POST", headers: { ...headers, ...more }, body: JSON.stringify(data) }).then(r => r.status)
+  try {
+    for (const route of ["_home", "_decisions"]) assert.equal((await request(at, "/picks/" + route, { headers })).status, 200)
+    assert.equal(await say("/picks/_later", { id: "cart", until: "tomorrow" }), 200)
+    assert.equal(await say("/picks/cart/change", { to: "hold" }), 200)
+    assert.equal(await say("/picks/_rules", { id: "x", text: "x", on: true }, { "tailscale-user-login": "other@example.com" }), 403)
+    assert.equal(await say("/picks/_rules", { id: "x", text: "x", on: true }, { origin: "https://elsewhere.example" }), 403)
+    assert.equal(await say("/picks/cart/park", { to: "parked" }), 403)
+  } finally { phone.close(); phone.closeAllConnections() }
+})

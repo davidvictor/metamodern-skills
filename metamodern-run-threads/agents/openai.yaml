@@ -1,0 +1,4 @@
+interface:
+  display_name: "Metamodern: Threads"
+  short_description: "Give each piece of work one manager, and keep messages few"
+  default_prompt: "Use $metamodern-run-threads to set up who looks after what in this project, with a page for each manager and one short set of rules."

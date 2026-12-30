@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.34.0 — 2026-12-29
+
+- `metamodern-run-picks` 0.3.0 makes the home page an inbox. What needs the person opens in place, a sidebar pops out, and a tap can be taken back for five seconds. Below it are what can wait, answers never sent, and what was done, with Hold and Put back. The old list is in Decisions, by topic.
+  - **Asks** put one finished design, question or text to send in the inbox without a page of its own.
+  - **The board** reads each branch's stage, size and what it waits for from Git, by area. It never writes to a branch. When Git cannot be read, the last good version stays and says when it is from.
+  - **Exploring questions** take ideas further with a comment on each, and a pick settles them. `exploreFirst` makes that a project's default for design. Two options can both be kept.
+  - **Delivery** gives a busy computer more time. A send that was cut off is looked for after a minute and sent once more if it never arrived. One slow send no longer holds up the others.
+  - Tests: PD-17, PD-18, PR-08 to PR-10, PG-06, PH-01 to PH-11 and PV-01 to PV-08.
+- `metamodern-run-threads` 0.1.0 is new. It gives each piece of work one manager conversation. The base rules stay in the skill, and a project holds its managers' pages and its own rules, which win. A conversation claims its page by its own id, and a hook gives the page back when the conversation starts or is shortened. Tests: TH-01 to TH-05.
+
 ## 1.33.0 — 2026-12-22
 
 - `metamodern-run-picks` 0.2.0 lets a project use its own font files. Before, `references/install.md` said to use `theme.css` for a font, but no font file could load. The page's policy blocks fonts embedded in the CSS and fonts from other sites, and the server had no address for a file in the project. A brand font showed only on a computer that had it installed, and never on a phone without it. Now `theme.fonts` in `picks.config.json` names the files, and `theme.css` loads each one from `_fonts/<file name>`.

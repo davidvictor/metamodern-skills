@@ -1,6 +1,6 @@
 ---
 name: metamodern-run-picks
-description: Use when someone needs to choose between options, look at finished work, comment on a spot in a picture, or give a go for one named step, and when a project should get a picks page (also called pick pages or a decision page). Also use to add Picks to a new or existing project, to read, record or act on submitted picks, and when a message says picks were submitted. Covers the page, its questions, rounds, delivery back to the Claude Code or Codex conversation that asked, the decision record, phone access and the project's colors.
+description: Use when someone needs to choose between options, look at finished work, comment on a spot in a picture, or give a go for one named step, and when a project should get a picks page (also called pick pages or a decision page). Also use to add Picks to a new or existing project, to read, record or act on submitted picks, and when a message says picks were submitted. Also use to tell someone what was done for them, to show where every branch stands, and for the inbox and the board. Covers the page, its questions, rounds, delivery back to the Claude Code or Codex conversation that asked, the decision record, phone access and the project's colors.
 ---
 
 # Metamodern Run Picks
@@ -27,11 +27,36 @@ Make a page when seeing options side by side changes the answer, when finished w
 
 Read the project's decision log first. Do not ask what is already settled.
 
+## The home page
+
+The link without a topic opens three tabs. `picks link` prints it.
+
+- **Inbox.** What needs the person comes first and opens in place. Then what can wait, answers they never sent, and what was done for them. An ordinary topic needs them only while one of its questions is in `waiting`.
+- **Board.** Every branch by area, read from Git: drawing, with the person, joining or on main, and what it waits for. It shows only when `picks.config.json` has `board`. Nobody moves a card.
+- **Decisions.** What they decided, in their own words, and the rules they set.
+
+For one thing that needs no page of its own, use an ask: `picks new <topic> --ask <kind> --area "<whose work>"`.
+
+| Kind | Use it for | Fill in |
+| --- | --- | --- |
+| `finished` | A design or piece of work that is ready | `pictures`, `for` with the step a yes allows, `branch`, new names in `ask.names` |
+| `question` | One short choice | Two or three options. Pictures are optional |
+| `words` | Text that leaves the project | The exact text in `ask.quote`, and `for` |
+| `told` | Something done or under way that needs no answer | `items` or `pictures`, then `picks progress` |
+
+Then `check` and `connect` it like any topic. After a yes, keep `picks progress <topic> "Checks running"` true, and finish with `--done`. If it is on hold, `progress` refuses. Take no further step until the person lets it go on.
+
+Hold, Go on and Put back reach you as a submitted round with a `go`. Do what its `for` says, then say with `progress` what happened. When a check changes how a finished thing looks after a yes, raise the round and ask again with both pictures.
+
+Give each branch its title and area once, when it starts: `picks branch <name> --title "Title" --area "Checkout"`. Git supplies the rest. Add `--waits <branch>` only when the order cannot be read from Git.
+
+`picks rules` prints the rules the person set. A rule that is on counts as their yes for what it names, and nothing beyond it.
+
 ## Make a round
 
 1. **Find the topic.** One topic is one subject, with one page and one link through every round. `picks open` lists what is waiting. Reuse a topic when the subject is the same. Use `picks new <topic>` when it is not. One conversation owns a round.
 2. **Read the last submission first.** Record it (below) before you raise `round`. Keep every earlier question, option meaning and picture as it was.
-3. **Make real choices.** Use real renders at the same size, with the same content, so only the decision differs. Every option should be one you would build. Recommend one and say why in its words.
+3. **Make real choices.** Use real renders at the same size, with the same content, so only the decision differs. Every option should be one you would build. Recommend one and say why in its words, except while exploring.
 4. **Write `questions.json`.** Follow [Questions](references/questions.md). One decision per question. Raise `round` by one and append. A question whose meaning changed gets a new id, and the old one gets `replacedBy`.
 5. **Check it.** Run `picks check <topic>`. It checks the file, then uses a copy of the page in a real browser at five sizes, in Light and Dark. Then open the pictures in the topic's `working/check/` and look at each one yourself. A passing check does not say the pictures are right.
 6. **Connect it.** Run `picks connect <topic> "<short conversation name>"` from the conversation that is asking. It starts the page and prints the link.
@@ -53,7 +78,10 @@ What each answer means:
 | Answer | Do this |
 | --- | --- |
 | Pick | Go this way. It sets direction. It does not approve a release. |
+| Take further | On an exploring question: develop this idea. Nothing is settled. |
+| Picked, done exploring | That question is settled. Do not explore it again unless the person reopens it. |
 | Keep going | Develop this option further. It is not chosen yet. |
+| Keep both | Carry both on, whole. Do not ask them to choose between the two again. |
 | No | Drop this option. Do not bring it back. |
 | None of these | Make new options from the notes. |
 | Explore both, Explore options | Make a matching first version of each named path, then bring them back to compare. |
@@ -67,7 +95,7 @@ What each answer means:
 - Never edit `answers.json`, `history/` or a submission. Never delete an answered question. Never move a topic back a round.
 - Never connect or record another conversation's round to get its link.
 - Record a decision once. If the person says it in the conversation, write it in the decision log with the date and their words, and close the matching question with a new round.
-- Never report that picks were sent, received or recorded without seeing it. "Check conversation" on the page means a send could not be confirmed. Look in that conversation before asking anyone to send again.
+- Never report that picks were sent, received or recorded without seeing it. "Check conversation" on the page means a send could not be confirmed. For Claude Code, Picks looks again after a minute and sends it once more if it is not there. If the page still says it, look in that conversation before asking anyone to send again.
 - Starting the next round, open with `heard`: one line for each picture comment, with the person's words and what changed.
 - Do not change the page's design per topic. A project sets its accent, its comment color and, if needed, one CSS file with its fonts.
 

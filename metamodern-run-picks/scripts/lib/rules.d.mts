@@ -5,6 +5,10 @@ export type Opt = { v: string; name: string; words?: string; img?: string; capti
 export type Pic = { img: string; caption?: string; alt?: string; maxWidth?: number };
 export type Question = {
   id: string; round?: number; kind: Kind; title: string; why?: string; layout?: string; options?: Opt[]; calls?: string; for?: string;
+  /** Finds out what's worth pushing further. It never waits and recommends nothing. */
+  exploring?: boolean;
+  /** The person's words that narrowed this part, when the project explores first. */
+  narrowed?: string;
   replacedBy?: string; items?: string[]; goLabel?: string; notYetLabel?: string; pictures?: Pic[]; source?: Source;
 };
 export type Block = { tag?: string; tone?: string; title?: string; items?: string[]; quotes?: { text: string; who?: string }[] };
@@ -25,6 +29,8 @@ export type Mark = {
 export type Round = {
   explore?: Record<string, string[]>;
   picks?: Record<string, PickValue>; notes?: Record<string, string>; more?: Record<string, string[]>; no?: Record<string, string[]>;
+  /** Exploring questions a pick has settled. On any other exploring question a pick means take further. */
+  decided?: string[];
   none?: string[]; marks?: Record<string, Mark[]>; notWhatIMeant?: string[]; seq?: number; savedAt?: string;
 };
 export type Answers = { rounds?: Record<string, Round>; set?: string };
@@ -42,7 +48,13 @@ export function markPlace(q: Question, m: Mark): string;
 export function answered(q: Question, rd: Rd): boolean;
 export function hasFeedback(rd: Rd): boolean;
 export function comparison(q: Question, rd: Round | Cur): string;
-export function answerText(q: Question, v: PickValue): string;
+export function noteKey(q: Question, v: string): string;
+export function optionNotes(q: Question, rd: Rd): { v: string; text: string }[];
+export function noted(q: Question, rd: Rd): boolean;
+export function goesFurther(q: Question, rd: Rd): boolean;
+export function keptBoth(q: Question, rd: Rd): boolean;
+export function canKeepBoth(set: QuestionSet, q: Question): boolean;
+export function answerText(q: Question, v: PickValue, rd?: Rd): string;
 export function step(q: Question): string;
 export function describe(q: Question, rd: Round | Cur): string;
 export function openQuestions(set: QuestionSet, answers: Answers | undefined): Question[];

@@ -16,6 +16,12 @@ export const letter = (q, v) => (isLetter(v) ? v.toUpperCase() : nameOf(q, v));
 /** Picture comments with words, on one question. */
 export const marksOf = (rd, id) => (rd?.marks?.[id] ?? []).filter(m => typeof m?.text === 'string' && m.text.trim() !== '');
 
+/** A comment on one option is saved with the notes, under "question:option". Ids never hold a colon. */
+export const noteKey = (q, v) => q.id + ':' + v;
+export const optionNotes = (q, rd) => (q.options ?? []).map(o => ({ v: o.v, text: String(rd?.notes?.[noteKey(q, o.v)] ?? '').trim() })).filter(n => n.text);
+/** Words typed on a question or on any of its options. */
+export const noted = (q, rd) => (typeof rd?.notes?.[q.id] === 'string' && rd.notes[q.id].trim() !== '') || optionNotes(q, rd).length > 0;
+
 const pct = n => Math.round(n * 100) + '%';
 /** Which picture a mark is on: the option's letter or name, or "picture 2" for a picture above the options. */
 export function whereOf(q, m) {
@@ -36,35 +42,42 @@ export function answered(q, rd) {
   const id = q.id;
   return has(rd.picks?.[id]) || (rd.explore?.[id]?.length ?? 0) >= 2 || has(rd.more?.[id]) || has(rd.no?.[id])
     || (Array.isArray(rd.none) && rd.none.includes(id))
-    || (typeof rd.notes?.[id] === 'string' && rd.notes[id].trim() !== '') || marksOf(rd, id).length > 0;
+    || noted(q, rd) || marksOf(rd, id).length > 0;
 }
 
-export const hasFeedback = rd => ['picks', 'explore', 'notes', 'more', 'no', 'none', 'marks', 'notWhatIMeant']
+export const hasFeedback = rd => ['picks', 'explore', 'notes', 'more', 'no', 'none', 'decided', 'marks', 'notWhatIMeant']
   .some(key => Object.keys(rd?.[key] ?? {}).length > 0);
 
 export const comparison = (q, rd) => (rd.explore?.[q.id] ?? []).map(v => letter(q, v)).join(' + ');
 
-export function answerText(q, v) {
-  if (Array.isArray(v)) return v.map(x => nameOf(q, x)).join(', ');
+/** While a question is exploring, a pick settles it. Without that, what was picked goes further and stays open to change. */
+export const goesFurther = (q, rd) => !!q.exploring && !rd?.decided?.includes(q.id);
+/** Keeping both options with no favorite: a decision to carry the two, not a request to choose again. */
+export const keptBoth = (q, rd) => q.kind === 'one' && opts(q).length === 2 && !has(rd?.picks?.[q.id]) && (rd?.more?.[q.id]?.length ?? 0) === 2;
+export const canKeepBoth = (set, q) => q.kind === 'one' && opts(q).length === 2 && !canExplore(set, q);
+
+export function answerText(q, v, rd) {
+  if (Array.isArray(v)) return (!q.exploring ? '' : goesFurther(q, rd) ? 'take further: ' : 'picked, done exploring: ') + v.map(x => nameOf(q, x)).join(', ');
   return (q.kind === 'one' ? v.toUpperCase() + ' · ' : '') + nameOf(q, v);
 }
-/** "B · The pass; keep going with A; no to C", "none of these", "no pick, a note", or "". */
 /** The one step a go allows, ready to end a sentence. */
 export const step = q => (q.for ?? '').trim().replace(/\.$/, '');
 
+/** "B · The pass; keep going with A; no to C", "none of these", "no pick, a note", or "". */
 export function describe(q, rd) {
   if ((rd.none ?? []).includes(q.id)) return 'none of these';
   const parts = [];
   const v = rd.picks?.[q.id];
   // A go is only as good as the step it names, so the step travels with the answer.
-  if (has(v)) parts.push(answerText(q, v) + (q.kind === 'go' && q.for?.trim() ? ': ' + step(q) : ''));
+  if (has(v)) parts.push(answerText(q, v, rd) + (q.kind === 'go' && q.for?.trim() ? ': ' + step(q) : ''));
   const paths = comparison(q, rd);
   if (paths) parts.push((has(v) ? '' : 'no preference, ') + 'explore ' + paths);
   const more = rd.more?.[q.id] ?? [], no = rd.no?.[q.id] ?? [];
-  if (more.length) parts.push('keep going with ' + more.map(x => letter(q, x)).join(', '));
+  if (keptBoth(q, rd)) parts.push('keep both, ' + more.map(x => letter(q, x)).join(' + '));
+  else if (more.length) parts.push('keep going with ' + more.map(x => letter(q, x)).join(', '));
   if (no.length) parts.push('no to ' + no.map(x => letter(q, x)).join(', '));
   if (parts.length) return parts.join('; ');
-  if (rd.notes?.[q.id]?.trim()) return 'no pick, a note';
+  if (noted(q, rd)) return 'no pick, a note';
   return marksOf(rd, q.id).length ? 'no pick, notes on the pictures' : '';
 }
 
@@ -126,7 +139,7 @@ export function clean(set, body) {
       if (list.length) picks[id] = list;
     } else if (typeof v === 'string' && ok.includes(v)) picks[id] = v;
   }
-  const noteIds = new Set([...byId.keys(), ...(set.noteFields ?? []).map(n => n.id)]);
+  const noteIds = new Set([...byId.keys(), ...(set.noteFields ?? []).map(n => n.id), ...[...byId.values()].flatMap(q => (q.options ?? []).map(o => noteKey(q, o.v)))]);
   for (const [id, v] of Object.entries(object(body.notes))) {
     if (noteIds.has(id) && typeof v === 'string' && v.trim()) notes[id] = v.trim().slice(0, 4000);
   }
@@ -167,6 +180,7 @@ export function clean(set, body) {
   const heard = new Set((Array.isArray(set.heard) ? set.heard : []).map(h => h?.id).filter(Boolean));
   return {
     picks, notes, more: stances(body.more), no: stances(body.no), marks,
+    decided: [...new Set((Array.isArray(body.decided) ? body.decided : []).filter(id => byId.get(id)?.exploring && picks[id]))],
     none: [...new Set((Array.isArray(body.none) ? body.none : []).filter(id => choosy(byId.get(id))))],
     notWhatIMeant: [...new Set((Array.isArray(body.notWhatIMeant) ? body.notWhatIMeant : []).filter(id => heard.has(id)))],
   };

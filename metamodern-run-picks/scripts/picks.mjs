@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** The one command for picks pages. Run it from anywhere inside a project that has picks.config.json. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { findTopics, loadProject, slug, TOPIC_ID, VERSION } from './lib/project.mjs';
@@ -19,8 +19,17 @@ A round
   check <topic> [--file]                   the questions, then the page itself
   connect <topic> "Conversation name"      answers from this round come back to this conversation
   link [topic]                             the address to share
+  new <topic> --ask finished|question|words|told --area "Checkout"
+                                           one thing to answer in place, on the home page
+  progress <topic> "On main" [--done | --stuck]
+                                           what happened to it since, under Done for you
   open [topic]                             what is still open
   record <topic> [--seq=N] [--no-log]      write down what was answered
+
+The board
+  board                                    where every branch is, read from Git
+  branch <name> --title "Title" --area "Checkout" [--waits <branch>] [--part <branch>]
+  rules                                    the rules the person set, on or off
 
 Keep it tidy
   park <topic> | unpark <topic>
@@ -28,7 +37,7 @@ Keep it tidy
   start | stop | status | serve            the page's server`;
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
-  person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, in: { type: 'string' },
+  person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
   'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
@@ -66,9 +75,48 @@ const commands = {
     mkdirSync(path.join(dir, 'img'), { recursive: true });
     const date = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     const title = flags.title ?? id.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
+    if (flags.ask) {
+      const { ASKS } = await import('./lib/home.mjs');
+      if (!ASKS.includes(flags.ask) || !flags.area) throw Error(`--ask is one of ${ASKS.join(', ')}, with --area for whose work it is.`);
+      const question = { finished: { kind: 'go', for: 'join this to main', goLabel: 'Looks right', pictures: [] }, question: { kind: 'one', options: [{ v: 'a', name: '' }, { v: 'b', name: '' }] },
+        words: { kind: 'go', for: 'send these words', goLabel: 'Send it', notYetLabel: 'Change it' }, told: { kind: 'look', items: [] } }[flags.ask];
+      writeFileSync(path.join(dir, 'questions.json'), JSON.stringify({ title, area: flags.area, ask: { kind: flags.ask, ...(flags.ask === 'words' && { quote: '' }) }, round: 1, date,
+        questions: [{ id: 'ask', round: 1, title, ...question }], waiting: flags.ask === 'told' ? [] : ['ask'], meanwhile: 'the rest of the work', ...(flags.ask === 'told' && { progress: [] }) }, null, 2) + '\n');
+      return console.log(`Made ${path.relative(project.root, dir)}/. Fill it in, then run: picks.mjs check ${id}`);
+    }
     writeFileSync(path.join(dir, 'questions.json'), JSON.stringify({ title, kind: flags.plan ? 'plan' : 'design', round: 1, date, heading: '', lede: '', questions: [],
       noteFields: [{ id: 'else', label: 'Anything else?', short: 'Anything else' }], waiting: [], meanwhile: '' }, null, 2) + '\n');
     console.log(`Made ${path.relative(project.root, dir)}/. Put pictures in img/, write questions.json, then run: picks.mjs check ${id}`);
+  },
+  async progress() {
+    const project = loadProject(), { dir } = topicIn(project), text = rest.join(' ').trim(), { exclusive } = await import('./lib/history.mjs');
+    if (!text) throw Error('Say what happened, in a few words: progress <topic> "On main" --done');
+    await exclusive(dir, () => {
+      const file = path.join(dir, 'questions.json'), set = JSON.parse(readFileSync(file, 'utf8'));
+      if (set.progress?.at(-1)?.state === 'held' && !flags.stuck) throw Error(`${project.person} put this on hold. Take no further step until they let it go on.`);
+      set.progress = [...(set.progress ?? []), { at: new Date().toISOString(), text, state: flags.stuck ? 'stuck' : flags.done ? 'done' : 'doing' }];
+      if (flags.done) set.done = true;
+      writeFileSync(file + '.tmp', JSON.stringify(set, null, 2) + '\n'); renameSync(file + '.tmp', file);
+    });
+    console.log(`${id}: ${text}`);
+  },
+  async board() {
+    const project = loadProject(), { boardFor } = await import('./lib/board.mjs'), it = boardFor(project);
+    if (!it) throw Error('This project has no board. Add "board": true to picks.config.json, or {"repo": "folder", "main": "main"}.');
+    const { cards } = await it.board();
+    for (const c of cards.filter(c => !c.joined).sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed))) console.log(`${c.title}${c.named ? '' : ' (no title yet)'} · ${c.area ?? 'no area'} · ${c.branch} · ${c.files} file${c.files === 1 ? '' : 's'}${c.waits.length ? ' · waits for ' + c.waits.join(', ') : ''}`);
+    console.log(`${cards.filter(c => !c.joined).length} open, ${cards.filter(c => c.joined).length} on ${project.board.main}.`);
+  },
+  async branch() {
+    const project = loadProject(), { boardFor } = await import('./lib/board.mjs'), it = boardFor(project);
+    if (!it || !id) throw Error('Name a branch, in a project that has a board.');
+    await it.name(id, { title: flags.title, area: flags.area, waits: flags.waits, part: flags.part });
+    console.log('Saved with the branch.');
+  },
+  async rules() {
+    const project = loadProject(), { rulesFor } = await import('./lib/home.mjs'), list = await rulesFor(project).read();
+    for (const r of list) console.log(`${r.on ? 'On ' : 'Off'}  ${r.text}`);
+    if (!list.length) console.log(`${project.person} has set no rules.`);
   },
   async example() {
     const project = loadProject(), { cpSync, readdirSync } = await import('node:fs'), { SKILL } = await import('./lib/project.mjs'), from = path.join(SKILL, 'assets/example');
@@ -80,7 +128,7 @@ const commands = {
   },
   async check() {
     const project = loadProject(), topic = topicIn(project), { checkFile } = await import('./lib/check-file.mjs');
-    const file = checkFile(topic), { set } = file;
+    const file = checkFile(topic, project), { set } = file;
     console.log(`${set.title ?? id} · round ${set.round ?? 1} · ${set.questions?.length ?? 0} question${set.questions?.length === 1 ? '' : 's'}, ${file.asked} new to pick`);
     show(file);
     if (file.problems.length) { process.exitCode = 1; return; }
@@ -93,7 +141,8 @@ const commands = {
   },
   async connect() {
     const project = loadProject(), topic = topicIn(project), set = JSON.parse(readFileSync(path.join(topic.dir, 'questions.json'), 'utf8')), round = set.round ?? 1;
-    if (set.done || set.parked) throw Error('This topic is closed.');
+    // Something already done can still be put back, so it needs someone to ask.
+    if ((set.done && !set.ask) || set.parked) throw Error('This topic is closed.');
     const { deliveryFor } = await import('./lib/delivery.mjs'), { ensureRunning, linkTo } = await import('./lib/server.mjs');
     const name = await deliveryFor(project).register(id, round, rest.join(' '));
     const { port } = await ensureRunning(project);
