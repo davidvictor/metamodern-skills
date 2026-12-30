@@ -72,9 +72,9 @@ export function Home({ archive, theme }: { archive: (query: string) => ReactNode
     document.title = project.name || "Picks";
     void refresh();
     const beat = setInterval(() => { if (!document.hidden && !pending.current) void refresh(); }, 5000);
-    const shown = () => { if (!document.hidden) void refresh(); }, hash = () => setTab(location.hash.slice(1) || "inbox");
-    // Closing the page sends what was tapped. Undo is only for the person looking at it.
-    const leave = () => { void pending.current?.send(true); };
+    const shown = () => { if (document.hidden) leave(); else void refresh(); }, hash = () => setTab(location.hash.slice(1) || "inbox");
+    // Leaving the page sends what was tapped, and so does locking a phone, which pauses the page. Undo is only for the person looking at it.
+    const leave = () => { const p = pending.current; if (!p) return; pending.current = null; setToast(null); void p.send(true); };
     document.addEventListener("visibilitychange", shown); addEventListener("hashchange", hash); addEventListener("pagehide", leave);
     return () => { clearInterval(beat); document.removeEventListener("visibilitychange", shown); removeEventListener("hashchange", hash); removeEventListener("pagehide", leave); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

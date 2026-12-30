@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.35.1 — 2026-12-29
+
+- `metamodern-run-picks` 0.4.1 suits a phone better. Locking the phone or switching apps right after a tap sends the answer, where it used to wait until the page was open again. The home page no longer slides sideways in Safari on an iPhone. Test: PV-09.
+
 ## 1.35.0 — 2026-12-29
 
 - `metamodern-run-picks` 0.4.0 lets a project that has its own Picks move in.

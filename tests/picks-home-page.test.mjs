@@ -179,3 +179,19 @@ test("PV-08 decisions keep the person's words, by day and by topic", async t => 
   await p.locator(".set-row", { hasText: "Homepage hero" }).waitFor()
   await p.context().close()
 })
+
+test("PV-09 locking the phone or switching apps right after a tap still sends it", async t => {
+  if (!need(t)) return
+  await ask("door", "finished", "Homepage", "A door that says open", { pictures: [{ img: "img/hero-a.svg" }] })
+  const p = await page({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  if (await p.locator('button[data-set="door"]').count()) await p.locator('button[data-set="door"]').tap()
+  await p.locator('article[data-set="door"]').getByRole("button", { name: "Looks right" }).tap()
+  await p.getByRole("button", { name: "Undo" }).waitFor()
+  // The phone pauses a hidden page, so nothing may wait for a timer.
+  await p.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")) })
+  await p.waitForTimeout(900)
+  assert.deepEqual((await read("door", "answers.json")).rounds[1].picks, { ask: "go" }, "sent before the five seconds are up")
+  assert.equal(await p.getByRole("button", { name: "Undo" }).count(), 0, "and no Undo is offered for something already sent")
+  await p.context().close()
+})
+
