@@ -256,6 +256,9 @@ import { spawn, execFileSync } from "node:child_process"; import fs from "node:f
 const [verb, where, file] = process.argv.slice(2), log = ${JSON.stringify(jobs)}, pids = log + ".pids"
 fs.appendFileSync(log, verb + " " + where + "\\n")
 if (process.env.LAUNCHD_BROKEN) process.exit(5)
+if (verb === "print") process.exit(fs.existsSync(pids) ? 0 : 113)
+if (process.env.LAUNCHD_STUCK && verb === "bootout") process.exit(5)
+if (verb === "bootstrap" && fs.existsSync(pids)) process.exit(5)
 if (verb === "bootstrap") {
   const text = fs.readFileSync(file, "utf8"), part = (key, tag) => new RegExp("<key>" + key + "</key>\\\\s*<" + tag + ">([\\\\s\\\\S]*?)</" + tag + ">").exec(text)[1], strings = s => [...s.matchAll(/<string>([\\s\\S]*?)<\\/string>/g)].map(m => m[1])
   const env = Object.fromEntries([...part("EnvironmentVariables", "dict").matchAll(/<key>(.*?)<\\/key>\\s*<string>([\\s\\S]*?)<\\/string>/g)].map(m => [m[1], m[2]])), [node, ...args] = strings(part("ProgramArguments", "array"))
@@ -264,7 +267,7 @@ if (verb === "bootstrap") {
 `, { mode: 0o755 })
   // Where the server finds T3's command, its data and the browser that draws cut-outs. The one before inherited these.
   const places = { T3CODE_CLI_PATH: "/opt/t3 code/t3", T3CODE_HOME: "/opt/t3-home", XDG_CACHE_HOME: "/opt/cache", PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers" }
-  const env = { ...sandbox.env, PICKS_LAUNCHCTL: tool, SECRET_TOKEN: "not for a file", T3CODE_THREAD_ID: "not-this-thread", ...places, CLAUDE_CODE_SESSION_ID: "11111111-2222-4333-8444-555555555555" }, said = async () => (await fs.readFile(jobs, "utf8").catch(() => "")).trim().split("\n").map(l => l.split(" ")[0])
+  const env = { ...sandbox.env, PICKS_LAUNCHCTL: tool, SECRET_TOKEN: "not for a file", T3CODE_THREAD_ID: "not-this-thread", ...places, CLAUDE_CODE_SESSION_ID: "11111111-2222-4333-8444-555555555555" }, said = async () => (await fs.readFile(jobs, "utf8").catch(() => "")).trim().split("\n").map(l => l.split(" ")[0]).filter(v => v !== "print")
   const state = loadProject(root).state, job = path.join(state, "server.plist")
   assert.match((await run(env, root, "start")).stdout, /^Started: /)
   assert.deepEqual(await said(), ["bootstrap"])
@@ -279,6 +282,19 @@ if (verb === "bootstrap") {
   assert.match((await run(env, root, "status")).stdout, /Server: {2}stopped/)
   assert.deepEqual(await said(), ["bootstrap", "bootout"])
   await assert.rejects(fs.stat(job), { code: "ENOENT" })
+  // Two conversations at once make one job, and it is still on record, so stop can end it.
+  await fs.rm(jobs, { force: true })
+  const two = await Promise.all([run(env, root, "start"), run(env, root, "start")])
+  assert.deepEqual(two.map(r => r.stdout.split(":")[0]).sort(), ["Already running", "Started"])
+  assert.deepEqual(await said(), ["bootstrap"])
+  // When macOS keeps the job, Picks says so and still knows about it.
+  const stuck = await run({ ...env, LAUNCHD_STUCK: "1" }, root, "stop")
+  assert.notEqual(stuck.code, 0)
+  assert.match(stuck.stderr, /macOS did not let go/)
+  assert.ok((await fs.stat(job)).isFile())
+  assert.match((await run(env, root, "stop")).stdout, /^Stopped\./)
+  await assert.rejects(fs.stat(job), { code: "ENOENT" })
+  await fs.rm(jobs, { force: true })
   // Where macOS won't take it, such as over SSH, it starts the way it always did.
   assert.match((await run({ ...env, LAUNCHD_BROKEN: "1" }, root, "start")).stdout, /^Started: /)
   await run(env, root, "stop")

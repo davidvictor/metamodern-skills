@@ -438,6 +438,12 @@ test("PH-24 a second topic with the same name is named, not left out in silence"
   const { rows, complete, missed } = (await get("/picks/_home")).data
   assert.deepEqual([rows.map(r => r.id), complete, missed], [["cart"], false, [{ title: "picks/spring/cart (another topic has this name)" }]])
   await fs.rename(path.join(root, "picks/spring/cart"), path.join(root, "picks/spring/basket"))
+  // A folder listed on its own and inside another is found twice, and it is still one topic.
+  const config = path.join(root, "picks.config.json"), own = await fs.readFile(config, "utf8")
+  await fs.writeFile(config, JSON.stringify({ ...JSON.parse(own), topics: ["picks", "picks/spring"] }))
+  const twice = (await get("/picks/_home")).data
+  await fs.writeFile(config, own)
+  assert.deepEqual([twice.rows.length, twice.complete, twice.missed], [2, true, []])
   const after = (await get("/picks/_home")).data
   assert.deepEqual([after.rows.length, after.complete], [2, true])
 })

@@ -151,14 +151,17 @@ export function site(project) {
     const file = path.join(dir, 'answers.json'), set = await readJSON(path.join(dir, 'questions.json'));
     const was = await delivery.withDraft(id, set, await savedAnswers(dir));
     const next = await change(was, set, () => saveFile(file, was));
-    if (next === was) return;
+    if (next === was) return null;
     const round = set.round ?? 1, draft = await delivery.draftFile(id, round);
     // Answering again takes back what was let go. A draft is private, so that part is saved on its own.
     const canceled = Object.fromEntries(Object.entries(next.canceled ?? {}).filter(([key]) => key !== roundKey(round) && !answered({ id: key, options: set.questions.find(q => q.id === key)?.options }, next.rounds[round])));
     const back = Object.keys(canceled).length !== Object.keys(next.canceled ?? {}).length;
-    if (!draft) return saveFile(file, withCanceled(next, canceled));
-    await saveFile(draft, next.rounds[round]);
-    if (back) await saveFile(file, withCanceled(await savedAnswers(dir), canceled));
+    if (!draft) await saveFile(file, withCanceled(next, canceled));
+    else {
+      await saveFile(draft, next.rounds[round]);
+      if (back) await saveFile(file, withCanceled(await savedAnswers(dir), canceled));
+    }
+    return { canceled };
   });
   const withCanceled = ({ canceled: _, ...answers }, canceled) => (Object.keys(canceled).length ? { ...answers, canceled } : answers);
 
@@ -399,7 +402,7 @@ export function site(project) {
       if (what === 'answers' && post) {
         const body = await readBody(req), { seq } = body;
         let round, refused;
-        await writeAnswers(id, dir, (was, set) => {
+        const wrote = await writeAnswers(id, dir, (was, set) => {
           round = set.round ?? 1;
           const before = was.rounds?.[round], current = before?.seq ?? 0;
           const refuse = message => { refused = { saved: false, round, seq: current, canceled: canceledStamp(was), message }; return was; };
@@ -419,8 +422,8 @@ export function site(project) {
           return { ...was, set: id, rounds: { ...was.rounds, [round]: { ...next, seq, savedAt: new Date().toISOString() } } };
         });
         if (refused) return json(res, 409, refused);
-        // Answering takes a cancel back, so a page that keeps track needs to know what is still canceled for its next save.
-        return json(res, 200, { saved: true, round, seq, ...(body.expectedCanceled !== undefined && { canceled: canceledStamp(await savedAnswers(dir)) }) });
+        // Answering takes a cancel back, so a page that keeps track needs to know what is still canceled for its next save. This is as of this save. A later cancel is news to it.
+        return json(res, 200, { saved: true, round, seq, ...(body.expectedCanceled !== undefined && { canceled: canceledStamp(wrote) }) });
       }
       return send(res, 404, 'Not found');
     } catch (error) {

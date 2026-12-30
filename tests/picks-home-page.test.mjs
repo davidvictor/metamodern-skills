@@ -308,7 +308,8 @@ test("PV-16 the inbox never says all is done when something could not be opened"
   if (!need(t)) return
   const p = await page(), warned = p.getByText("Some questions couldn’t be opened")
   assert.equal(await warned.count(), 0)
-  await fs.writeFile(file("cart"), JSON.stringify(await read("cart"))); await fs.chmod(file("cart"), 0)
+  // Its date changes last, so a look at it in between can't count as the newest one.
+  await fs.chmod(file("cart"), 0); await fs.utimes(file("cart"), new Date(), new Date())
   await warned.waitFor({ timeout: 9000 })
   assert.match(await warned.textContent(), /^Some questions couldn’t be opened: The cart opens in a sheet\. Everything else is here\.$/)
   await snap(p, "missed")

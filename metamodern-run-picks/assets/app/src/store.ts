@@ -1,6 +1,6 @@
 /* Each save replaces a whole round. Only send it against the version we actually read or last saved.
    Keep an unsent draft on this device until Picks confirms it or the user chooses the saved picks. */
-import { putBack } from "./Cancel";
+import { cancelIt, putBack } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { useSyncExternalStore } from "react";
 import { SetView, answered, canceledStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
@@ -51,12 +51,19 @@ export const S = {
 };
 
 export function askCancel(what: Canceling | null) { S.canceling = what; emit(); }
-export async function canceled(at: string, text: string) { S.canceling = null; S.justCanceled = { at, text }; emit(); await hearCanceled(); await load(false).catch(() => {}); }
-/** This page's own cancel. Someone still typing isn't reloaded, and their next save must not be taken for an old one. */
+export async function canceled(at: string, text: string) { S.canceling = null; S.justCanceled = { at, text }; emit(); await load(false).catch(() => {}); }
+/** This page's own cancel, or taking one back. A save already on its way lands first, and new ones wait here until the page has heard,
+ * so its next save isn't taken for one that never saw the cancel. */
+async function holding<T>(work: () => Promise<T>): Promise<T> {
+  held++;
+  try { await flight; const done = await work(); await hearCanceled(); return done; }
+  finally { held--; if (!held && dirty && !writing) { dirty = false; save(); } }
+}
+export const cancelHere = (what: Canceling) => holding(() => cancelIt(what));
 const hearCanceled = () => fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { canceled?: string }) => { canceledNow = d.canceled; }, () => {});
 export async function bringBack(what: { at: string } | { questions: string[] }) {
   S.parkError = "";
-  try { await putBack(SET!, what); S.justCanceled = null; await hearCanceled(); await load(false).catch(() => {}); } catch { S.parkError = "Couldn’t put it back. Reload the page and try again."; }
+  try { await holding(() => putBack(SET!, what)); S.justCanceled = null; await load(false).catch(() => {}); } catch { S.parkError = "Couldn’t put it back. Reload the page and try again."; }
   emit();
 }
 /** Parking pauses the topic. Its questions stop counting until it is put back. */
@@ -78,7 +85,8 @@ export async function standPicks(to: "parked" | "back"): Promise<boolean> {
     return false;
   }
 }
-let lastSeq = 0, savedSeq = 0, writing = false, dirty = false;
+let lastSeq = 0, savedSeq = 0, writing = false, dirty = false, held = 0;
+let flight: Promise<unknown> = Promise.resolve();
 /** What was canceled when this page last heard, so a save never takes back a cancel it hasn't seen. */
 let canceledNow: string | undefined;
 let sendAfterSave: { seq: number; mode: SendMode } | null = null;
@@ -118,12 +126,12 @@ function changed(debounce = false) {
 
 function save() {
   if (S.stale || S.conflict || lastSeq === savedSeq) return;
-  if (writing) { dirty = true; return; }
+  if (writing || held) { dirty = true; return; }
   writing = true;
   const seq = lastSeq;
   sent.add(seq);
   if (draft()?.seq === seq) saveLocal(); // so a reload knows this save was ours too
-  fetch(base + "/answers", {
+  flight = fetch(base + "/answers", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, expectedCanceled: canceledNow, seq, ...S.cur }),
   })
@@ -158,7 +166,7 @@ function save() {
     .then(() => {
       writing = false;
       if (dirty) { dirty = false; save(); }
-      if (!writing && sendAfterSave) {
+      if (!writing && !dirty && sendAfterSave) {
         const { seq, mode } = sendAfterSave;
         sendAfterSave = null;
         if (savedSeq === seq && !S.conflict && !S.stale) void sendSaved(seq, mode);

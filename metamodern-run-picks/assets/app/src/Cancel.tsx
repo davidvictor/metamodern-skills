@@ -39,13 +39,13 @@ export function RowMenu({ label, children, items }: { label: string; children?: 
 }
 
 /** Asks first. The safe answer has the focus, and nothing is lost either way. */
-export function ConfirmCancel({ what, onClose, onDone }: { what: Canceling; onClose: () => void; onDone: (at: string) => void }) {
+export function ConfirmCancel({ what, send = cancelIt, onClose, onDone }: { what: Canceling; send?: typeof cancelIt; onClose: () => void; onDone: (at: string) => void }) {
   const box = useRef<HTMLDialogElement>(null), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   useEffect(() => { box.current?.showModal(); }, []);
   const many = what.unsent || what.count > 1, it = many ? "them" : "it", who = what.who || "";
   const go = async () => {
     setBusy(true); setFailed(false);
-    try { const { at } = await cancelIt(what); onDone(at); } catch { setBusy(false); setFailed(true); }
+    try { const { at } = await send(what); onDone(at); } catch { setBusy(false); setFailed(true); }
   };
   return <dialog ref={box} className="explore-dialog confirm" data-confirm aria-labelledby="confirm-t" onClose={onClose} onKeyDown={e => e.stopPropagation()} onClick={e => { if (e.target === box.current) box.current?.close(); }}>
     <h3 id="confirm-t">{what.unsent ? "Cancel these answers?" : what.count > 1 ? `Cancel these ${what.count} questions?` : "Cancel this question?"}</h3>

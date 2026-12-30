@@ -212,7 +212,7 @@ test("PG-09 calls given as a list read as sentences, and a page never takes back
   const topic = path.join(root, "picks/calls"), file = path.join(topic, "questions.json"), { PICKS_HOME } = process.env
   await fs.cp(path.join(root, "picks/homepage-hero"), topic, { recursive: true, filter: from => !from.includes("working") })
   const set = JSON.parse(await fs.readFile(file, "utf8")), one = set.questions.find(q => q.kind === "one"), other = set.questions.find(q => q !== one && q.kind !== "look")
-  one.calls = ["It opens on this page.", "The logo stays", "Nothing moves."]; other.calls = "One line, as before"
+  one.calls = ["It opens on **this page.**", "See [the plan.](https://example.com/plan)", "The logo stays", "Nothing moves."]; other.calls = "One line, as before"
   await fs.writeFile(file, JSON.stringify(set))
   process.env.PICKS_HOME = env.PICKS_HOME
   const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root), at = `http://localhost:${server.port}/picks/calls`
@@ -221,7 +221,7 @@ test("PG-09 calls given as a list read as sentences, and a page never takes back
     // No regular look, so the page can only learn of the cancel from its own save.
     await page.route("**/stamp", r => r.abort())
     await page.goto(at, { waitUntil: "networkidle" })
-    assert.equal(await page.locator(`#q-${one.id} .q-calls`).textContent(), "My calls, not yours: It opens on this page. The logo stays; Nothing moves.")
+    assert.equal(await page.locator(`#q-${one.id} .q-calls`).textContent(), "My calls, not yours: It opens on this page. See the plan. The logo stays; Nothing moves.")
     assert.equal(await page.locator(`#q-${other.id} .q-calls`).textContent(), "My calls, not yours: One line, as before")
     const canceled = async () => JSON.parse(await fs.readFile(path.join(topic, "answers.json"), "utf8")).canceled ?? {}, status = page.locator("[data-status]")
     const cancel = to => fetch(at + "/cancel", { method: "POST", headers: { "content-type": "application/json", origin: new URL(at).origin }, body: JSON.stringify(to) })
@@ -235,5 +235,16 @@ test("PG-09 calls given as a list read as sentences, and a page never takes back
     await cancel({ to: "back", questions: [one.id] }); await page.reload({ waitUntil: "networkidle" })
     for (const o of one.options.slice(0, 2)) { await pick(o.v); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor() }
     assert.deepEqual(await canceled(), {})
+    // The page's own cancel, on a slow line: a save still on its way, and a pick made before the page has heard, both land.
+    const slow = async r => { await new Promise(done => setTimeout(done, 900)); await r.continue().catch(() => {}) }, replies = []
+    await page.unroute("**/stamp"); await page.route("**/stamp", slow)
+    await page.route("**/answers", async r => { const reply = await r.fetch(); replies.push(reply.status()); await new Promise(done => setTimeout(done, 900)); await r.fulfill({ response: reply }).catch(() => {}) })
+    await page.locator(`#q-${one.id} [data-opt="${one.options[0].v}"] [data-stance="pick"]`).click()
+    await page.locator(`#q-${other.id} [data-dots]`).click(); await page.locator(`#q-${other.id} [role=menuitem]`, { hasText: /Cancel/ }).click()
+    await page.locator("[data-confirm-yes]").click(); await page.locator("[data-confirm]").waitFor({ state: "detached" })
+    await pick(one.options[1].v)
+    await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    await page.waitForTimeout(1200)
+    assert.deepEqual([[...new Set(replies)], Object.keys(await canceled()), await status.textContent()], [[200], [other.id], "Saved"])
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })

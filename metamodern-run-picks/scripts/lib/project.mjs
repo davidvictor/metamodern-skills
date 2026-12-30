@@ -144,7 +144,8 @@ export function findTopics(project) {
   const add = (home, dir) => {
     const id = path.basename(home);
     if (!TOPIC_ID.test(id)) return;
-    if (topics.has(id)) clashes.push(path.relative(project.root, home));
+    // The same folder, reached through two of the listed ones, is one topic.
+    if (topics.has(id)) { if (realpathSync(topics.get(id).dir) !== realpathSync(dir)) clashes.push(path.relative(project.root, home)); }
     else topics.set(id, { id, home, dir });
   };
   const walk = (folder, depth) => {

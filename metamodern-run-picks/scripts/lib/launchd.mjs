@@ -15,7 +15,11 @@ const KEEP = /^(HOME|USER|LOGNAME|PATH|SHELL|TMPDIR|LANG|LC_\w+|CLAUDE_CONFIG_DI
 
 const xml = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const string = text => `<string>${xml(text)}</string>`;
-const launchctl = (...args) => new Promise(done => execFile(tool(), args, { timeout: 15_000 }, error => done(!error)));
+const code = (...args) => new Promise(done => execFile(tool(), args, { timeout: 15_000 }, error => done(error ? error.code : 0)));
+const launchctl = async (...args) => await code(...args) === 0;
+/** Whether macOS has the job: true, false, or undefined when it can't say. 113 means it knows no such job. */
+const loaded = async project => ({ 0: true, 113: false })[await code('print', `${domain()}/${label(project)}`)];
+const pause = ms => new Promise(done => setTimeout(done, ms));
 
 const plist = (project, command, log, env) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -41,16 +45,22 @@ export async function handOver(project, command, log, env) {
   // macOS can still be letting go of the one before.
   for (let tries = 0; tries < 4; tries++) {
     if (await launchctl('bootstrap', domain(), jobFile(project))) return true;
-    if (tries < 3) await new Promise(done => setTimeout(done, 250));
+    if (tries < 3) await pause(250);
   }
+  if (await loaded(project)) return true;
   rmSync(jobFile(project), { force: true });
   return false;
 }
 
-/** Ends the job, and with it the server it runs. Without a job there is nothing to do. */
+/** Ends the job, and with it the server it runs. Without a job there is nothing to do.
+ * The file is the only record of it, so it stays until macOS says the job is gone. */
 export async function takeBack(project) {
   if (tool() === 'off' || !hasJob(project)) return false;
   const ended = await launchctl('bootout', `${domain()}/${label(project)}`);
+  for (let tries = 0; await loaded(project) !== false; tries++) {
+    if (tries === 12) throw Error('macOS did not let go of the server. Try again in a moment.');
+    await pause(250);
+  }
   rmSync(jobFile(project), { force: true });
   return ended;
 }

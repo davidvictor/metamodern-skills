@@ -5,7 +5,7 @@ import { mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync 
 import { realpath, readFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import path from 'node:path';
-import { readQuestions } from './history.mjs';
+import { exclusive, readQuestions } from './history.mjs';
 import { handOver, takeBack } from './launchd.mjs';
 import { CLI, VERSION } from './project.mjs';
 import { pictureFile, site } from './routes.mjs';
@@ -178,13 +178,29 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
   };
 }
 
+/** Two conversations can start or stop the same server at once. Each waits for the other, so there is one server and one job. */
+async function oneAtATime(project, work) {
+  const dir = path.join(project.state, 'starting');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (let tries = 0; ; tries++) {
+    let mine = false;
+    try { return await exclusive(dir, () => { mine = true; return work(); }); }
+    catch (error) {
+      if (mine) throw error;
+      if (tries === 300) throw Error('Another command is still starting or stopping this server. Try again in a moment.');
+      await wait(100);
+    }
+  }
+}
+
 /** Starts the server in the background, or finds the one already running. An older version is replaced.
  * On a Mac it runs as macOS's own job, so it outlives the conversation that asked for it. */
-export async function ensureRunning(project) {
+export const ensureRunning = project => oneAtATime(project, () => startIt(project));
+async function startIt(project) {
   const there = await running(project);
   // One too busy to say who it is gets left alone, and nothing starts beside it.
   if (there && (there.version === VERSION || there.unsure)) return { ...there, started: false };
-  if (there) await stop(project);
+  if (there) await stopIt(project);
   mkdirSync(project.state, { recursive: true, mode: 0o700 });
   const file = path.join(project.state, 'server.log'), log = openSync(file, 'a', 0o600);
   const env = { ...process.env };
@@ -209,7 +225,8 @@ export async function ensureRunning(project) {
 }
 
 /** Stops only this project's own server, after it has said who it is. */
-export async function stop(project) {
+export const stop = project => oneAtATime(project, () => stopIt(project));
+async function stopIt(project) {
   const there = await running(project);
   // A job whose server is down for a moment would bring it back.
   if (!there?.pid) return takeBack(project);

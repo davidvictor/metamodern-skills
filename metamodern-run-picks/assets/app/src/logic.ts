@@ -25,7 +25,8 @@ export function esc(s: unknown): string {
 }
 /** Plain text with **bold** and [words](https://link). Nothing else is read as markup. */
 /** A list of short sentences as one line. One without an ending gets a semicolon before the next. */
-export const inLine = (list: unknown) => [list].flat().map(s => String(s ?? "").trim()).filter(Boolean).reduce((all, s) => (all ? all + (/[.!?…:;]$/.test(all) ? " " : "; ") + s : s), "");
+const ends = (s: string) => /[.!?…:;]["”’)]*$/.test(s.replace(/\*+$/, "").replace(/\[([^\]]+)\]\([^)]*\)$/, "$1").replace(/\*+$/, ""));
+export const inLine = (list: unknown) => [list].flat().map(s => String(s ?? "").trim()).filter(Boolean).reduce((all, s) => (all ? all + (ends(all) ? " " : "; ") + s : s), "");
 export function fmt(s: unknown): string {
   return esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, url: string) => {
