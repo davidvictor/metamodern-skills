@@ -235,6 +235,13 @@ test("PH-13 letting go of a question answers nothing, tells nobody, and can be t
   assert.equal((await let_go({ to: "back", at: gone.data.at })).status, 200)
   assert.deepEqual([(await row(id)).open, (await saved()).canceled], [2, undefined])
   assert.equal((await let_go({ to: "back", at: gone.data.at })).status, 409)
+  // Tidying a long topic never moves a canceled question where it can't be put back.
+  const again = await let_go({ to: "canceled", round: 2, questions: ["ask"] }), full = await read(id)
+  await edit(id, { questions: full.questions.map(q => ({ ...q, why: "A long account. ".repeat(9000) })) })
+  await run(mine, root, "rotate", id, "--write")
+  assert.equal((await row(id)).open, 1)
+  assert.equal((await let_go({ to: "back", at: again.data.at })).status, 200)
+  assert.equal((await row(id)).open, 2)
 })
 
 test("PH-14 answers nobody sent are kept, never sent while canceled, and come back as they were", async () => {

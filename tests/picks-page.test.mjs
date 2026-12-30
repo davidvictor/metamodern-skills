@@ -195,3 +195,14 @@ test("PG-07 a picture says what it was made from, and an old link to this comput
     assert.equal(await card.getByRole("link", { name: "everything" }).getAttribute("href"), "/picks")
   } finally { server.close(); await here.close(); await fs.writeFile(settings, JSON.stringify(plain)) }
 })
+
+test("PG-08 a topic with a canceled question still passes the check, so its next round can go up", async t => {
+  const sandbox = await makeHome(), root = path.join(sandbox.home, "shop"), env = { ...sandbox.env, HOME: process.env.HOME }
+  await fs.mkdir(root); await run(env, root, "init", "--person", "Sam"); await run(env, root, "example")
+  const file = name => path.join(root, "picks/homepage-hero", name), set = JSON.parse(await fs.readFile(file("questions.json"), "utf8"))
+  await fs.writeFile(file("answers.json"), JSON.stringify({ rounds: {}, canceled: { [set.questions[0].id]: new Date().toISOString() } }))
+  const { code, stdout, stderr } = await run(env, root, "check", "homepage-hero")
+  await fs.rm(sandbox.home, { recursive: true, force: true })
+  if (/install-browser|no Chromium|browser/i.test(stderr) && process.env.CANVAS_BROWSER_TESTS !== "required") return t.skip("no Chromium here")
+  assert.equal(code, 0, stdout + stderr)
+})

@@ -27,6 +27,8 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
   if (home !== dir) link(home, copy, name => name === path.basename(dir));
   const before = structuredClone(A);
   if (before.rounds) delete before.rounds[R];
+  // The page is tried as if nothing was answered or canceled yet.
+  delete before.canceled;
   // A finished or parked topic is still checked as an open page.
   writeFileSync(path.join(copyDir, 'questions.json'), JSON.stringify({ ...Q, done: undefined, parked: undefined }));
   writeFileSync(path.join(copyDir, 'answers.json'), JSON.stringify(before));
