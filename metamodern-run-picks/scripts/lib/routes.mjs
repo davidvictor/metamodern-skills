@@ -241,7 +241,7 @@ export function site(project) {
       }
       if (id === '_list' && get) return json(res, 200, await listAll());
       if (id === '_home' && get) return json(res, 200, await homeData());
-      if (id === '_decisions' && get) return json(res, 200, { decisions: (await decided()).slice(0, 400).map(({ habit, ...d }) => d), rules: await rules.read() });
+      if (id === '_decisions' && get) return json(res, 200, { decisions: (await decided()).map(({ habit, ...d }) => d), rules: await rules.read() });
       if (id === '_board' && get) return board ? json(res, 200, await board.board()) : send(res, 404, 'No board');
       if (['_later', '_rules'].includes(id) && post) {
         if (req.headers['content-type']?.split(';')[0] !== 'application/json' || !req.headers.origin) return send(res, 403, 'Not here');

@@ -10,7 +10,7 @@
 - Fixed in Picks:
   - "Stop asking about this?" counts what each round said. Earlier noes could count as yeses when a topic ended in one. Hold and Put back count as a no.
   - The exact words someone approves are kept with their yes.
-  - Decisions includes the settled rounds a long topic has moved to its history.
+  - Decisions includes the settled rounds a long topic has moved to its history, and no longer stops at 400.
   - Tests: PG-07, PH-12, PP-10, PS-11 and PS-12, and additions to PH-08, PH-09 and PR-06.
 
 ## 1.34.0 — 2026-12-29
