@@ -5,9 +5,12 @@ import { mkdir, readFile, readdir, rename, stat, unlink, utimes, writeFile } fro
 import path from 'node:path';
 import { claudeReceived, codexReceived, dispatch, historyLength } from './dispatch.mjs';
 import { CLI, TOPIC_ID, stateHome } from './project.mjs';
+import { optionNotes } from './rules.mjs';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const STALE = 120_000;
+const STALE = 180_000;
+/** How long to leave a send that may have arrived before looking again, and how long it's still worth it. */
+const DOUBT = 60_000, DAY = 86_400_000;
 const inbox = () => path.join(stateHome(), 'inbox');
 const SIGNAL = /^([\da-f-]{36})\.([a-z0-9-]+)\.(\d+)\.(\d+)\.([A-Za-z0-9][A-Za-z0-9._-]*)$/i;
 /** A running turn's hook gets the first few seconds. Each try after that waits longer, up to half a minute. */
@@ -99,7 +102,7 @@ export function deliveryFor(project) {
   function messageFor(id, round, seq) {
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the metamodern-run-picks skill. `
-      + 'Check every choice, typed note and picture comment, and open the marked pictures. '
+      + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
       + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} . `
       + 'Do not apply a newer draft. Leave unanswered questions open. '
       + `Then tell ${project.person} in this conversation what you received, with the number of notes and picture comments. The Picks page sent this and cannot read a reply.`;
@@ -116,7 +119,7 @@ export function deliveryFor(project) {
     if (delivery) {
       if (!await claim(again ? files.unsure : files.signal, pending)) return (await destination(id, set, seq)).delivery;
     } else {
-      const touched = item => ['picks', 'explore', 'more', 'no', 'marks', 'notes'].some(k => saved[k]?.[item.id]) || saved.none?.includes(item.id);
+      const touched = item => ['picks', 'explore', 'more', 'no', 'marks', 'notes'].some(k => saved[k]?.[item.id]) || saved.none?.includes(item.id) || optionNotes(item, saved).length > 0;
       const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard };
       const note = { at: new Date(), message: messageFor(id, round, seq), from: await historyLength(app, threadId) };
       await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
@@ -129,8 +132,8 @@ export function deliveryFor(project) {
   /** Takes a claimed submission to its conversation, then leaves one receipt or puts it back in the inbox. */
   async function hand(app, thread, { stem, pending, unsure, signal }, mode, { first, look, quiet, now }) {
     await utimes(pending, new Date(), new Date());
-    const { at, message, from, tries = 0, held, look: doubt } = await read(pending), check = look || doubt;
-    const put = async (file, more) => { await writeFile(pending, JSON.stringify({ at, message, from, ...more }), { mode: 0o600 }); await rename(pending, file); };
+    const { at, message, from, tries = 0, held, look: doubt, retried } = await read(pending), check = look || doubt;
+    const put = async (file, more) => { await writeFile(pending, JSON.stringify({ at, message, from, retried, ...more }), { mode: 0o600 }); await rename(pending, file); };
     const keep = async why => {
       if (await read(stem + '.recorded.json')) { await rename(pending, stem + '.steered.json'); return 'recorded'; }
       await mkdir(inbox(), { recursive: true, mode: 0o700 });
@@ -162,20 +165,52 @@ export function deliveryFor(project) {
 
   /** A hook runs only while a turn does, and a background task keeps a finished conversation busy.
    * So whatever is still in the inbox after a few seconds goes to its conversation directly. */
-  let sweeping = false;
+  let sweeping = false, lookedAt = 0;
+  const going = new Set(); // A slow one never holds up the rest. Each starts Claude Code, so only a few go at once.
   async function sweep(clock = Date.now()) {
     if (sweeping) return;
     sweeping = true;
     try {
+      if (clock - lookedAt >= 30_000) { lookedAt = clock; await lookAgain(clock); }
       for (const file of await readdir(inbox()).catch(() => [])) {
         const [, thread, owner, round, seq, id] = SIGNAL.exec(file) ?? [];
+        if (going.size >= 3) break;
         if (owner !== key) continue;
         const files = places(thread, id, Number(round), Number(seq)), { app, thread: asked } = await ownerOf(id, Number(round)) ?? {};
         const kept = await stat(files.signal).catch(() => null), note = kept && await read(files.signal);
         if (asked !== thread || !note || clock - kept.mtimeMs < pause(note.tries ?? 0) || !await claim(files.signal, files.pending)) continue;
-        await hand(app, thread, files, 'steer', { now: true, quiet: true }).catch(() => {}); // Already logged and kept.
+        const job = hand(app, thread, files, 'steer', { now: true, quiet: true }).catch(() => {}).finally(() => going.delete(job)); // Already logged and kept.
+        going.add(job);
       }
     } finally { sweeping = false; }
+  }
+  /** Everything a sweep started has finished. */
+  const settled = () => Promise.all(going);
+
+  /** A send that was cut off may have arrived. Nobody should have to notice and tap Resend, so look in the conversation's history.
+   * If it isn't there, it goes back in the inbox, once. The recorder takes a revision only once, so a late copy changes nothing. */
+  async function lookAgain(clock) {
+    const requests = path.join(project.state, 'requests'), kept = await readdir(requests, { recursive: true }).catch(() => []);
+    for (const file of kept) {
+      const [, id, round, seq] = /^([^/\\]+)[/\\](\d+)[/\\](\d+)\.unconfirmed\.json$/.exec(file) ?? [];
+      if (!id) continue;
+      try {
+        const owner = await ownerOf(id, Number(round));
+        if (owner?.app !== 'claude') continue;
+        const { stem, pending, unsure, signal } = places(owner.thread, id, Number(round), Number(seq));
+        const age = clock - (await stat(unsure)).mtimeMs, note = await read(unsure);
+        if (!note?.message || note.retried || age < DOUBT || age > DAY) continue;
+        if (await read(stem + '.recorded.json')) { await claim(unsure, stem + '.steered.json'); continue; }
+        const newer = other => path.dirname(other) === path.dirname(file) && Number(/^(\d+)\.json$/.exec(path.basename(other))?.[1]) > Number(seq);
+        if (kept.some(newer)) continue; // The person has sent a newer one.
+        const there = await claudeReceived(owner.thread, note.message, note.from);
+        if (there) await claim(unsure, stem + '.sent.json');
+        if (there !== false || !await claim(unsure, pending)) continue;
+        await mkdir(inbox(), { recursive: true, mode: 0o700 });
+        await writeFile(pending, JSON.stringify({ ...note, look: true, retried: true }), { mode: 0o600 });
+        await rename(pending, signal);
+      } catch (error) { console.error(new Date().toISOString(), 'delivery', file, error.message); }
+    }
   }
 
   /** Recording also takes the revision out of the inbox, so the hook never brings it twice. */
@@ -185,7 +220,7 @@ export function deliveryFor(project) {
     await claim(signal, stem + '.steered.json');
   }
 
-  return { register, draftFile, withDraft, requestInfo, destination, deliver, sweep, markRecorded };
+  return { register, draftFile, withDraft, requestInfo, destination, deliver, sweep, settled, markRecorded };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */

@@ -15,6 +15,9 @@ const codex = () => command('PICKS_CODEX', 'codex', ['/Applications/ChatGPT.app/
 const claude = () => command('PICKS_CLAUDE', 'claude', [path.join(homedir(), '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude']);
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const clientInfo = { name: 'metamodern_picks', version: '1' };
+/** Listing conversations takes a second, or over eight on a busy computer. A send starts Claude Code and lists them again.
+ * Both together must stay under STALE in delivery.mjs, or a send still on its way looks abandoned. */
+const LISTING = 30_000, SENDING = 60_000;
 const wait = ms => new Promise(done => setTimeout(done, ms));
 // Three ways to fail. Uncertain: the message may have left, so only the call that carries it says this.
 // Final: trying again cannot help. Anything else sent nothing and is safe to try again.
@@ -23,11 +26,11 @@ const final = why => Object.assign(Error(why), { final: true });
 
 // Both official local servers take JSON-RPC, one message a line, over stdio.
 // Ignore notifications and never keep a conversation's history.
-async function rpc(bin, args, work) {
+async function rpc(bin, args, work, patience = 12_000) {
   const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let gone = 'The local session service closed';
-  const timeout = setTimeout(() => { gone = 'The local session service took over 12 seconds'; child.kill(); }, 12000);
+  const timeout = setTimeout(() => { gone = `The local session service took over ${patience / 1000} seconds`; child.kill(); }, patience);
   child.on('error', error => { gone = error.message; child.stdout.destroy(); });
   child.stdin.on('error', () => child.kill());
   let serial = 0;
@@ -73,8 +76,8 @@ async function codexState(thread, confirmation) {
 const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude');
 
 async function claudeSession(thread) {
-  const { stdout } = await run(claude(), ['agents', '--json'], { timeout: 8000 })
-    .catch(error => { throw Error(error.killed ? 'Claude Code took over 8 seconds to list its conversations' : error.message); });
+  const { stdout } = await run(claude(), ['agents', '--json'], { timeout: Number(process.env.PICKS_LISTING) || LISTING })
+    .catch(error => { throw Error(error.killed ? 'Claude Code took too long to list its conversations' : error.message); });
   const sessions = JSON.parse(stdout), live = sessions.find(s => s.sessionId === thread);
   return live && { ...live, alone: !!live.name && sessions.filter(s => s.name === live.name).length === 1 };
 }
@@ -108,7 +111,7 @@ async function messageClaude(thread, session, message, project, now) {
     if (response.success === false) throw Error(response.message || 'Claude Code declined the message');
     if (!response.success && !response.delivered) throw uncertain('Claude Code did not say whether it sent the message');
     return 'sent';
-  });
+  }, SENDING);
 }
 
 async function tellClaude(thread, session, message, project, { now, from }) {

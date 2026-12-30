@@ -36,7 +36,7 @@ const hook = (session, event = "PostToolUse", more = {}) => {
 const installSkill = async () => { await fs.mkdir(path.join(sandbox.home, ".agents/skills"), { recursive: true }); await fs.symlink(SKILL, path.join(sandbox.home, ".agents/skills/metamodern-run-picks")) }
 /** Connect, then stop the project's own server, so only the test decides when a waiting submission is tried again. */
 const connect = async (env = mine) => { await run(env, root, "connect", "homepage-hero", "Shop homepage"); await run(env, root, "stop") }
-const sweep = (later = 0) => server.pages.delivery.sweep(Date.now() + later)
+const sweep = async (later = 0) => { await server.pages.delivery.sweep(Date.now() + later); await server.pages.delivery.settled() }
 const state = async () => { const { delivery, detail } = (await get("/picks/homepage-hero/stamp")).data.recipient; return detail ? [delivery, detail] : delivery }
 const told = async () => (await sandbox.calls()).filter(call => call.told)
 const shop = { sessionId: ME, name: "shop", pid: 1 }
@@ -193,10 +193,12 @@ test("PD-09 the project's own server sends a waiting submission without a tap", 
 
 test("PD-10 a lookup that takes too long has sent nothing, so it waits and goes on the next try", async () => {
   await connect()
+  process.env.PICKS_LISTING = "1500"
   await sandbox.live({ slow: true })
   await save(10, 0, { picks: { opening: "a" } })
   assert.deepEqual((await send(10)).data, { delivery: "waiting" })
   assert.deepEqual(await state(), ["waiting", "problem"])
+  delete process.env.PICKS_LISTING
   await sandbox.live({ claude: [{ ...shop, status: "idle" }], history: await history(), decline: true })
   await sweep(4000)
   assert.deepEqual(await state(), ["waiting", "problem"], "a refused message waits too")
@@ -207,7 +209,7 @@ test("PD-10 a lookup that takes too long has sent nothing, so it waits and goes 
   assert.equal(await state(), "sent")
 })
 
-test("PD-11 a message cut off on its way is looked for, and only Resend repeats it", async () => {
+test("PD-11 a message cut off on its way is looked for, and Resend can repeat it at once", async () => {
   await connect()
   const file = await history(), idle = { claude: [{ ...shop, status: "idle" }], history: file }
   await sandbox.live({ ...idle, mute: true })
@@ -215,7 +217,7 @@ test("PD-11 a message cut off on its way is looked for, and only Resend repeats 
   assert.deepEqual((await send(10)).data, { delivery: "unconfirmed" })
   await sandbox.live(idle)
   assert.deepEqual((await send(10)).data, { delivery: "unconfirmed" }, "a repeat of the first tap sends nothing")
-  await sweep(60_000)
+  await sweep(30_000)
   assert.equal((await told()).length, 1)
   assert.deepEqual((await send(10, "again")).data, { delivery: "sent" })
   assert.equal((await told()).length, 2)
@@ -320,4 +322,43 @@ test("PD-16 a revision recorded while it was on its way is not sent", async () =
   await fs.writeFile(path.join(requests, key, "requests/homepage-hero/1/10.recorded.json"), "{}")
   await sweep(60_000)
   assert.deepEqual([await state(), await told()], ["recorded", []])
+})
+
+test("PD-17 a message that never arrived goes again by itself after a minute, once", async () => {
+  await connect()
+  const idle = { claude: [{ ...shop, status: "idle" }], history: await history() }
+  await sandbox.live({ ...idle, mute: true })
+  await save(10, 0, { picks: { opening: "a" } })
+  assert.deepEqual((await send(10)).data, { delivery: "unconfirmed" })
+  await sandbox.live(idle)
+  await sweep(70_000)
+  await sweep(80_000)
+  assert.equal(await state(), "sent", "nobody had to tap Resend")
+  assert.equal((await told()).length, 2)
+  await sandbox.live({ ...idle, mute: true })
+  await save(11, 10, { picks: { opening: "b" } })
+  await send(11)
+  for (const later of [70, 80, 150, 160, 230]) await sweep(later * 1000)
+  assert.equal(await state(), "unconfirmed", "after one more try, Resend is the person's")
+  assert.equal((await told()).length, 4)
+})
+
+test("PD-18 a message that shows up late is found and not repeated, and a newer one stops the older", async () => {
+  await connect()
+  const file = await history(), cut = { claude: [{ ...shop, status: "idle" }], history: file, mute: true }
+  await sandbox.live(cut)
+  await save(10, 0, { picks: { opening: "a" } })
+  await send(10)
+  await fs.appendFile(file, JSON.stringify({ content: (await told()).at(-1).message }) + "\n")
+  await sweep(70_000)
+  assert.equal(await state(), "sent")
+  assert.equal((await told()).length, 1)
+  await save(11, 10, { picks: { opening: "b" } })
+  await send(11)
+  await save(12, 11, { picks: { opening: "c" } })
+  await send(12)
+  await sandbox.live({ ...cut, mute: false })
+  await sweep(70_000 * 2)
+  await sweep(70_000 * 2 + 4000)
+  assert.deepEqual((await told()).map(call => /revision (\d+)/.exec(call.message)[1]), ["10", "11", "12", "12"])
 })

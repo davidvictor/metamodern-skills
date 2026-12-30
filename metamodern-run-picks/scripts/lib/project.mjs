@@ -86,6 +86,7 @@ export function readConfig(root) {
     topics: topics.map(folder => insideOf(root, folder, 'topics')),
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
     fonts: fontFiles(root, theme.fonts),
+    exploreFirst: raw.exploreFirst === true,
     log: raw.log === false ? null : insideOf(root, raw.log ?? path.join(topics[0], 'decisions.md'), 'log'),
     state: path.join(stateHome(), 'projects', stateKey(root)),
   };

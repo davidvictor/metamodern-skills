@@ -4,8 +4,8 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
-import { S, SET, keep, setExplore, setGo, setNone, setNote, setStance } from "./store";
-import { canExplore, comparison, describe, fmt, goWord, isLetter, letter, marksOf, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
+import { S, SET, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance } from "./store";
+import { canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, isLetter, keptBoth, letter, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
 import type { Band, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
 import { MarkLayer } from "./Viewer";
 import type { Gallery, Shot } from "./Viewer";
@@ -38,7 +38,7 @@ const St = ({ icon, children, tone }: { icon: React.ReactNode; children: React.R
 /** Where a question stands, in words, at the right of its title. */
 function State({ q }: { q: Question }) {
   const c = S.cur, id = q.id;
-  const note = !!c.notes[id]?.trim() || marksOf(c, id).length > 0;
+  const note = noted(q, c) || marksOf(c, id).length > 0;
   if (q.kind === "look") return note ? <St icon={<MessageSquare {...I} />}>Answered with a note</St> : null;
   if (c.none.includes(id)) return <St icon={<CircleSlash {...I} />}>None of these</St>;
   const p = c.picks[id];
@@ -50,9 +50,11 @@ function State({ q }: { q: Question }) {
   const picked = q.kind === "go" ? [] : ([] as string[]).concat((p as string | string[] | undefined) ?? []);
   const more = c.more[id] ?? [], no = c.no[id] ?? [];
   const out = [];
-  if (picked.length) out.push(<St key="p" tone="pick" icon={<Check {...I} />}>Picked {L(picked)}</St>);
+  if (picked.length) out.push(goesFurther(q, c) ? <St key="p" icon={<ArrowRight {...I} />}>Take further: {L(picked)}</St>
+    : <St key="p" tone="pick" icon={<Check {...I} />}>Picked {L(picked)}{q.exploring && ", done exploring"}</St>);
   if (c.explore[id]?.length) out.push(<St key="e" icon={<Columns2 {...I} />}>Explore {comparison(q, c)}</St>);
-  if (more.length) out.push(<St key="m" icon={<ArrowRight {...I} />}>Keep going with {L(more)}</St>);
+  if (keptBoth(q, c)) out.push(<St key="m" tone="pick" icon={<Columns2 {...I} />}>Keep both, {more.map(x => letter(q, x)).join(" + ")}</St>);
+  else if (more.length) out.push(<St key="m" icon={<ArrowRight {...I} />}>Keep going with {L(more)}</St>);
   if (no.length) out.push(<St key="n" icon={<X {...I} />}>No to {L(no)}</St>);
   if (out.length) return <>{out}</>;
   if (note) return <St icon={<MessageSquare {...I} />}>Answered with a note</St>;
@@ -105,6 +107,16 @@ function Explore({ q, list }: { q: Question; list: Opt[] }) {
   </div>;
 }
 
+/** For two options that should both go on. It answers the question, and the next round shows both. */
+function KeepBoth({ q }: { q: Question }) {
+  const on = keptBoth(q, S.cur);
+  return <div className="explore">
+    <Button type="button" size="sm" variant="secondary" data-keep-both="" aria-pressed={on} aria-describedby={"keep-hint-" + q.id}
+      onClick={() => setKeepBoth(q, !on)}>{on ? <Check {...I} /> : <Columns2 {...I} />}Keep both</Button>
+    <span className="muted small" role="status" id={"keep-hint-" + q.id}>{on ? "Both go on. You won’t be asked to choose." : "Both go on, and you don’t have to choose."}</span>
+  </div>;
+}
+
 function Figure({ pic, label, onOpen, wide, marks }: { pic: Pic; label: string; onOpen: (trigger: HTMLButtonElement) => void; wide?: boolean; marks?: Mark[] }) {
   const src = fileSrc(pic.img);
   const size = S.sizes[pic.img];
@@ -143,7 +155,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
         <Html as="h2" text={q.title} />
         <span className="q-state" data-state-for={q.id}><State q={q} /></span>
       </div>
-      <p className="q-meta"><span>{KIND[q.kind]}</span><span aria-hidden>·</span><span className={tag === "New" ? "new" : undefined}>{tag}</span></p>
+      <p className="q-meta"><span>{q.exploring ? "Pick, or take further" : KIND[q.kind]}</span><span aria-hidden>·</span><span className={tag === "New" ? "new" : undefined}>{tag}</span></p>
       {q.why && <Html as="p" className="q-why" text={q.why} />}
       <SourceLine source={q.source} />
     </header>
@@ -156,6 +168,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
       {list.map(o => <OptionCard key={o.v} q={q} o={o} marks={o.img ? marks.filter(m => m.option === o.v) : []} stance={q.kind === "go" ? (goV === o.v ? "pick" : undefined) : stanceOf(q, c, o.v)} dimAll={c.none.includes(q.id)} onOpen={trigger => open(trigger, "o" + o.v)} />)}
     </div>}
     {canExplore(v.Q, q) && <Explore q={q} list={list} />}
+    {canKeepBoth(v.Q, q) && <KeepBoth q={q} />}
     {q.kind === "go" && step(q) && <p className="go-for" data-go-for={q.id}><b>{goWord(q, "go")}</b> means I will {step(q)}.</p>}
     {q.kind === "go" && <div className="ctl go">
       <ToggleGroup type="multiple" size="md" label="Your answer" value={goV ? [goV] : []} onValueChange={next => setGo(q, next.find(x => x !== goV) as "go" | "notyet" | undefined)}>
@@ -173,7 +186,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
     {q.calls && <p className="q-calls"><span className="calls-k">My calls, not yours:</span> <span dangerouslySetInnerHTML={{ __html: fmt(q.calls) }} /></p>}
     {e && <p className="was small"><span className="muted">Picked in round {e.round}: {describe(q, e.rd) || "a note"}.</span> <button type="button" className="linkish" onClick={() => keep(q.id)} data-keep={q.id}>Keep it as it was</button></p>}
     <div className="answer">
-      <NoteBox id={q.id} label="Add a note" side={(q.kind === "one" || q.kind === "several") && <div className="none">
+      <NoteBox id={q.id} label={q.exploring ? "Add a note on all of them" : "Add a note"} side={(q.kind === "one" || q.kind === "several") && <div className="none">
         <ToggleGroup type="multiple" size="sm" label="None of these" value={c.none.includes(q.id) ? ["none"] : []} onValueChange={next => setNone(q, next.includes("none"))}>
           <ToggleGroupItem value="none" data-none={q.id} disabled={!!c.explore[q.id]?.length}
             title={c.explore[q.id]?.length ? "Clear the comparison first." : undefined}><CircleSlash {...I} />None of these</ToggleGroupItem>
@@ -197,20 +210,23 @@ function OptionCard({ q, o, stance, dimAll, onOpen, marks }: { q: Question; o: O
   const ctl = q.kind === "go" ? null : <div className="ctl">
     <ToggleGroup type="multiple" size="sm" label={"Your answer on " + (L || o.name)} value={stance ? [stance] : []} onValueChange={next => setStance(q, o.v, next.find(x => x !== stance) as Stance | undefined)}>
       <ToggleGroupItem value="pick" className="pickItem" data-stance="pick"><Check {...I} />{L ? "Pick " + L : "Pick"}</ToggleGroupItem>
-      <ToggleGroupItem value="more" data-stance="more"><ArrowRight {...I} />Keep going</ToggleGroupItem>
+      {/* While exploring, Keep going would mean the same thing as Take further. */}
+      {q.exploring ? <ToggleGroupItem value="further" data-stance="further"><ArrowRight {...I} />Take further</ToggleGroupItem>
+        : <ToggleGroupItem value="more" data-stance="more"><ArrowRight {...I} />Keep going</ToggleGroupItem>}
       <ToggleGroupItem value="no" data-stance="no" disabled={S.cur.explore[q.id]?.includes(o.v)}
         title={S.cur.explore[q.id]?.includes(o.v) ? "Remove this option from the comparison first." : undefined}><X {...I} />No</ToggleGroupItem>
     </ToggleGroup>
   </div>;
   const dim = stance === "no" || dimAll;
+  const comment = !!q.exploring && <div className="opt-note"><NoteBox id={noteKey(q, o.v)} label={"Your comment on " + (L || o.name)} placeholder="Add a comment" rows={1} /></div>;
   if (q.layout === "rows") return <div className="opt" data-opt={o.v} data-on={stance === "pick" ? 1 : 0} data-dim={dim ? 1 : 0}>
-    <div className="opt-words">{words}{ctl}</div>{fig}
+    <div className="opt-words">{words}{ctl}{comment}</div>{fig}
   </div>;
-  return <div className="opt" data-opt={o.v} data-on={stance === "pick" ? 1 : 0} data-dim={dim ? 1 : 0}>{fig}{words}{ctl}</div>;
+  return <div className="opt" data-opt={o.v} data-on={stance === "pick" ? 1 : 0} data-dim={dim ? 1 : 0}>{comment ? <><div className="opt-top">{fig}{words}</div>{ctl}{comment}</> : <>{fig}{words}{ctl}</>}</div>;
 }
 
 /** The message box: wraps, grows with what's in it, keeps line breaks, Return starts a new line, saves as you type. */
-export function NoteBox({ id, label, side }: { id: string; label: string; side?: React.ReactNode }) {
+export function NoteBox({ id, label, side, rows = 2, placeholder = "What’s working, what isn’t, or what you’d rather see." }: { id: string; label: string; side?: React.ReactNode; rows?: number; placeholder?: string }) {
   const saved = S.cur.notes[id] || "";
   const [text, setText] = useState(saved);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -222,7 +238,7 @@ export function NoteBox({ id, label, side }: { id: string; label: string; side?:
     if (!el || CSS.supports("field-sizing", "content")) return;
     el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px";
   }, [text]);
-  return <div className={"note" + (side ? " has-side" : "")}>{side}<Textarea ref={ref} label={label.replace(/\*\*/g, "")} rows={2} maxLength={4000} value={text} data-note={id}
+  return <div className={"note" + (side ? " has-side" : "")}>{side}<Textarea ref={ref} label={label.replace(/\*\*/g, "")} rows={rows} maxLength={4000} value={text} data-note={id}
     onChange={ev => { setText(ev.target.value); setNote(id, ev.target.value); }}
-    placeholder="What’s working, what isn’t, or what you’d rather see." /></div>;
+    placeholder={placeholder} /></div>;
 }

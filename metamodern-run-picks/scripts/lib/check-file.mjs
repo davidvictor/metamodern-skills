@@ -9,7 +9,7 @@ const KINDS = ['one', 'several', 'go', 'look'];
 const ID = /^[a-z0-9][a-z0-9-]*$/i;
 const filled = text => typeof text === 'string' && text.trim() !== '';
 
-export function checkFile({ home, dir }) {
+export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
   const problems = [], notes = [], bad = m => problems.push(m), warn = m => notes.push(m);
   const Q = readQuestions(dir), A = readAnswers(dir), R = Q.round ?? 1, all = Array.isArray(Q.questions) ? Q.questions : [], ids = new Map();
   const design = (Q.kind ?? 'design') === 'design';
@@ -66,6 +66,13 @@ export function checkFile({ home, dir }) {
       if (q.kind === 'one' && options.filter(o => o.rec).length > 1) bad(`${where}: more than one option is Recommended.`);
     }
     for (const img of picturesOf(q).keys()) picture(img, where);
+    if (q.exploring !== undefined && typeof q.exploring !== 'boolean') bad(`${where}: exploring is true or false.`);
+    if (q.exploring && q.narrowed) bad(`${where}: it is exploring or narrowed, not both.`);
+    if (q.exploring && q.kind !== 'several') bad(`${where}: an exploring question is "several", so any number of ideas can go further.`);
+    if (q.exploring && q.options?.some(o => o.rec)) bad(`${where}: an exploring question recommends nothing. Take off "rec".`);
+    if (q.exploring && Array.isArray(Q.waiting) && Q.waiting.includes(q.id)) bad(`${where}: exploring never holds up the work, so it can't be in "waiting".`);
+    // A project that explores first lets nothing settle a design until the person has narrowed it.
+    if (exploreFirst && design && (q.round ?? 1) === R && !q.replacedBy && ['one', 'several'].includes(q.kind) && !q.exploring && !filled(q.narrowed)) bad(`${where}: this project explores first. Ask with "several" and "exploring": true, or put the person's words that narrowed it in "narrowed".`);
   }
   for (const q of all) if (q.replacedBy && !ids.has(q.replacedBy)) bad(`Question "${q.id}": replacedBy names "${q.replacedBy}", which isn't in the file.`);
   for (const field of Q.noteFields ?? []) if (!ID.test(field?.id ?? '') || ids.has(field.id)) bad(`Note field "${field?.id ?? '?'}": needs its own id.`);

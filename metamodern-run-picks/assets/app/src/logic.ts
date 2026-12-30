@@ -1,8 +1,8 @@
 /* What the page works out for itself. What counts as an answer, and how one reads, comes from the server's own rules. */
-import { answered, comparison, describe, has, isLetter, letter, markPlace, marksOf, opts } from "../../../scripts/lib/rules.mjs";
+import { answered, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
-export { answered, canExplore, comparison, describe, hasFeedback, isLetter, letter, marksOf, nameOf, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
+export { answered, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
 export type { Answers, Cur, Heard, Mark, Opt, Pic, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
 
 /** Whose picks these are, and the project's colors. The server fills this in from picks.config.json. */
@@ -10,12 +10,12 @@ type Project = { name: string; person: string; accent: { light: string; dark: st
 export const project: Project = (window as { picksProject?: Project }).picksProject
   ?? { name: "", person: "", accent: { light: "#1C1D20", dark: "#ECEAE5" }, onAccent: { light: "#FFFFFF", dark: "#17181A" } };
 
-export type Stance = "pick" | "more" | "no";
+export type Stance = "pick" | "further" | "more" | "no";
 export type Band = "open" | "changing" | "settled" | "gone";
 
-export const emptyCur = (): Cur => ({ picks: {}, explore: {}, notes: {}, more: {}, no: {}, none: [], marks: {}, notWhatIMeant: [] });
+export const emptyCur = (): Cur => ({ picks: {}, explore: {}, notes: {}, more: {}, no: {}, none: [], decided: [], marks: {}, notWhatIMeant: [] });
 export const fromRound = (r: Round | undefined): Cur => JSON.parse(JSON.stringify({
-  picks: r?.picks ?? {}, explore: r?.explore ?? {}, notes: r?.notes ?? {}, more: r?.more ?? {}, no: r?.no ?? {}, none: r?.none ?? [],
+  picks: r?.picks ?? {}, explore: r?.explore ?? {}, notes: r?.notes ?? {}, more: r?.more ?? {}, no: r?.no ?? {}, none: r?.none ?? [], decided: r?.decided ?? [],
   marks: r?.marks ?? {}, notWhatIMeant: r?.notWhatIMeant ?? [],
 }));
 export function esc(s: unknown): string {
@@ -33,7 +33,7 @@ export const goWord = (q: Question, v: "go" | "notyet") =>
 /** The stance a round's answers hold on one option. */
 export function stanceOf(q: Question, c: Cur, v: string): Stance | undefined {
   const p = c.picks[q.id];
-  if (q.kind === "several" ? Array.isArray(p) && p.includes(v) : p === v) return "pick";
+  if (q.kind === "several" ? Array.isArray(p) && p.includes(v) : p === v) return goesFurther(q, c) ? "further" : "pick";
   if ((c.more[q.id] ?? []).includes(v)) return "more";
   if ((c.no[q.id] ?? []).includes(v)) return "no";
   return undefined;
@@ -47,12 +47,12 @@ export function glance(q: Question, c: Cur): { glyph: Glyph; label: string } {
   if (q.kind === "go" && typeof p === "string") return { glyph: p === "go" ? "picked" : "notyet", label: goWord(q, p as "go" | "notyet").split(",")[0] };
   const paths = comparison(q, c);
   if (paths) return { glyph: has(p) ? "picked" : "more", label: "Explore " + paths };
-  if (p && has(p)) return { glyph: "picked", label: [].concat(p as never).map((x: string) => letter(q, x)).join(", ") };
+  if (p && has(p)) return { glyph: goesFurther(q, c) ? "more" : "picked", label: [].concat(p as never).map((x: string) => letter(q, x)).join(", ") };
   const more = c.more[q.id] ?? [];
   if (more.length) return { glyph: "more", label: more.map(x => letter(q, x)).join(", ") };
   const no = c.no[q.id] ?? [];
   if (no.length) return { glyph: "no", label: no.map(x => letter(q, x)).join(", ") };
-  if (c.notes[q.id]?.trim() || marksOf(c, q.id).length) return { glyph: "note", label: "Note" };
+  if (noted(q, c) || marksOf(c, q.id).length) return { glyph: "note", label: "Note" };
   return { glyph: "open", label: "" };
 }
 
@@ -98,6 +98,7 @@ export class SetView {
         const label = opts(q).find(o => o.v === v)?.name ?? v;
         lines.push("  - " + (isLetter(v) ? v.toUpperCase() : v) + " · " + label);
       }
+      for (const n of optionNotes(q, this.cur)) lines.push("  Note on " + letter(q, n.v) + ": " + ind(n.text, "    "));
       if (note) lines.push("  Note: " + ind(note, "  "));
       lines.push(...marks);
     }

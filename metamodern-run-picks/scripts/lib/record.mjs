@@ -11,7 +11,7 @@ import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { logDecision } from './log.mjs';
 import { drawCuts } from './marks.mjs';
 import { pictureStamp } from './routes.mjs';
-import { answered, comparisonProblem, describe, isLetter, markPlace, marksOf, nameOf, openQuestions } from './rules.mjs';
+import { answered, comparisonProblem, describe, isLetter, letter, markPlace, marksOf, nameOf, openQuestions, optionNotes } from './rules.mjs';
 
 const LIMIT = 128 * 1024;
 const indent = (text, pad) => String(text).replace(/\n/g, '\n' + pad);
@@ -62,6 +62,7 @@ export async function record(project, topic, { seq, log = true } = {}) {
     if (!answered(q, rd)) continue;
     console.log(`- ${q.title}: ${q.kind === 'look' ? 'feedback on what was shown' : describe(q, rd)}`);
     if (rd.notes?.[q.id]) console.log(`  Note: ${indent(rd.notes[q.id], '    ')}`);
+    for (const c of optionNotes(q, rd)) console.log(`  Note on ${letter(q, c.v)}: ${indent(c.text, '    ')}`);
     for (const m of marksOf(rd, q.id)) {
       const whole = `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}`, base = `${whole}-${m.kind}${m.n}`;
       const px = m.kind === 'area' ? `pixels ${m.px.slice(0, 2).join(', ')} to ${m.px.slice(2).join(', ')}` : `pixel ${m.px.join(', ')}`;
@@ -73,7 +74,7 @@ export async function record(project, topic, { seq, log = true } = {}) {
       cuts.push({ picture: m.picture, whole: whole + '-all', base, mark: m });
     }
   }
-  for (const [key, note] of Object.entries(rd.notes ?? {})) if (!byId.has(key)) console.log(`- ${fieldName(key)}: ${indent(note, '  ')}`);
+  for (const [key, note] of Object.entries(rd.notes ?? {})) if (!byId.has(key.split(':')[0])) console.log(`- ${fieldName(key)}: ${indent(note, '  ')}`);
   for (const h of Q.heard ?? []) if (rd.notWhatIMeant?.includes(h.id)) console.log(`- NOT WHAT I MEANT, ${h.id}. Read this first.\n  Said: ${indent(h.said, '    ')}\n  What changed: ${indent(h.did, '    ')}`);
   const waiting = openQuestions(Q, A);
   if (waiting.length) console.log('Still open: ' + waiting.map(q => q.title).join(' · '));
@@ -87,12 +88,13 @@ export async function record(project, topic, { seq, log = true } = {}) {
       const d = q.kind === 'look' ? '' : describe(q, saved), marks = marksOf(saved, q.id), note = saved.notes?.[q.id];
       if (d) out.push(`- **${q.title}:** ${d}${(q.round ?? 1) < r ? ' (changed from an earlier round)' : ''}`);
       else if ((q.round ?? 1) === r && q.kind !== 'look' && !q.replacedBy) out.push(`- **${q.title}:** not answered`);
-      else if (note || marks.length) out.push(`- **${q.title}:**`);
+      else if (note || marks.length || optionNotes(q, saved).length) out.push(`- **${q.title}:**`);
       for (const v of saved.explore?.[q.id] ?? []) out.push(`  - ${isLetter(v) ? v.toUpperCase() : v} · ${nameOf(q, v)}`);
       if (note) out.push(`  - Note: ${indent(note, '    ')}`);
+      for (const c of optionNotes(q, saved)) out.push(`  - Note on ${letter(q, c.v)}: ${indent(c.text, '    ')}`);
       for (const m of marks) out.push(`  - ${markPlace(q, m)}: ${indent(m.text, '    ')}`);
     }
-    for (const [key, note] of Object.entries(saved.notes ?? {})) if (!byId.has(key)) out.push(`- **${fieldName(key)}:** ${indent(note, '  ')}`);
+    for (const [key, note] of Object.entries(saved.notes ?? {})) if (!byId.has(key.split(':')[0])) out.push(`- **${fieldName(key)}:** ${indent(note, '  ')}`);
     if (r === R) for (const h of Q.heard ?? []) if (saved.notWhatIMeant?.includes(h.id)) out.push(`- **Not what I meant:** ${h.said} (${h.id})`);
     return out.join('\n').trimEnd();
   };

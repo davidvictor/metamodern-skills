@@ -5,7 +5,7 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { S, SET, canSend, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, useStore, view } from "./store";
 import type { SetEntry } from "./store";
-import { describe, fmt, glance, marksOf, meanwhile, project, sourceLink, whereOf, yours } from "./logic";
+import { describe, fmt, glance, letter, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
 import { Html, NoteBox, QuestionCard, SourceLine, fileSrc, openIn } from "./Question";
 import { Viewer } from "./Viewer";
@@ -423,6 +423,7 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
     <Html as="span" className="done-q" text={q.title} />
     {q.kind === "look" ? <span className="done-a quiet">Looked at</span>
       : answer && <span className="done-a">{describeShort(q, answer)}</span>}
+    {answer && optionNotes(q, answer).map(n => <span className="done-n" key={n.v}>{letter(q, n.v)}: {n.text}</span>)}
     {note && <span className="done-n">{note}</span>}
     {!!marks.length && <div className="marknotes" aria-label="Earlier picture comments">{marks.map((m, i) => {
       const stamp = S.PICS[m.picture];

@@ -90,7 +90,7 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
     await page.waitForSelector('[data-q], #settled');
     const tappable = qs.filter(q => !q.replacedBy && q.kind !== 'look' && (q.round ?? 1) === R && opts(q).length >= 2);
     const vals = q => opts(q).map(o => o.v);
-    const sel = (q, v) => q.kind === 'go' ? `[data-q="${q.id}"] [data-go="${v}"]` : `[data-q="${q.id}"] [data-opt="${v}"] [data-stance="pick"]`;
+    const sel = (q, v) => q.kind === 'go' ? `[data-q="${q.id}"] [data-go="${v}"]` : `[data-q="${q.id}"] [data-opt="${v}"] [data-stance="${q.exploring ? 'further' : 'pick'}"]`;
     const stance = (q, v, s) => `[data-q="${q.id}"] [data-opt="${v}"] [data-stance="${s}"]`;
     const saved = () => readCopy().rounds?.[R] ?? {};
     // The page marks itself busy from the first tap until the server has the answer.
@@ -99,7 +99,7 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
       await page.waitForFunction(() => document.querySelector('[data-status]')?.dataset.status !== 'busy', null, { timeout: 8000 }).catch(() => bad('A save took more than 8 seconds.'));
     };
     const name = (q, v) => opts(q).find(o => o.v === v)?.name;
-    const words = (q, v) => Array.isArray(v) ? v.map(x => name(q, x)).join(', ') : (q.kind === 'one' ? v.toUpperCase() + ' · ' : '') + name(q, v);
+    const words = (q, v) => Array.isArray(v) ? (q.exploring ? 'take further: ' : '') + v.map(x => name(q, x)).join(', ') : (q.kind === 'one' ? v.toUpperCase() + ' · ' : '') + name(q, v);
     const countOnPage = async () => { const t = await page.getAttribute('[data-count]', 'data-count'); const [a, b] = String(t).split('/').map(Number); return { done: a, total: b }; };
     const listOpen = async () => { const l = await (await fetch(`${origin}/picks/_list`)).json(); return l.find(x => x.id === id)?.open; };
     const agree = async when => {
@@ -207,19 +207,21 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
       // None of these, Keep going and No, on the first pick-one or pick-several question.
       const qc = tappable.find(q => q.kind === 'one' || q.kind === 'several');
       if (qc) {
-        const [c0v, c1v] = vals(qc);
+        // An exploring question has Take further, and no Keep going.
+        const [c0v, c1v] = vals(qc), on = qc.exploring ? 'further' : 'more', onWord = qc.exploring ? 'Take further' : 'Keep going';
         await page.click(sel(qc, c0v));
         await page.click(`[data-none="${qc.id}"]`);
         await settle();
         let s = saved();
         if (!(s.none ?? []).includes(qc.id)) bad(`None of these on "${qc.id}" wasn't saved.`);
         if (has(s.picks?.[qc.id])) bad(`None of these on "${qc.id}" didn't clear its pick.`);
-        await page.click(stance(qc, c0v, 'more'));
+        await page.click(stance(qc, c0v, on));
         await page.click(stance(qc, c1v, 'no'));
         await settle();
         s = saved();
-        if ((s.none ?? []).includes(qc.id)) bad(`Keep going on "${qc.id}" didn't take away None of these.`);
-        if (JSON.stringify(s.more?.[qc.id]) !== JSON.stringify([c0v])) bad(`Keep going on "${qc.id}" saved ${JSON.stringify(s.more?.[qc.id])}.`);
+        if ((s.none ?? []).includes(qc.id)) bad(`${onWord} on "${qc.id}" didn't take away None of these.`);
+        const kept = (qc.exploring ? s.picks : s.more)?.[qc.id];
+        if (JSON.stringify(kept) !== JSON.stringify([c0v])) bad(`${onWord} on "${qc.id}" saved ${JSON.stringify(kept)}.`);
         if (JSON.stringify(s.no?.[qc.id]) !== JSON.stringify([c1v])) bad(`No on "${qc.id}" saved ${JSON.stringify(s.no?.[qc.id])}.`);
         if (await page.getAttribute(`[data-q="${qc.id}"] [data-opt="${c1v}"]`, 'data-dim') !== '1') bad('An option with No isn\'t dimmed.');
         await agree('After Keep going and No');
@@ -228,7 +230,7 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
         if (has(saved().no?.[qc.id])) bad('A second tap on No didn\'t clear it.');
         await page.reload({ waitUntil: 'networkidle' });
         await page.waitForSelector('[data-q]');
-        if (await page.getAttribute(stance(qc, c0v, 'more'), 'aria-pressed') !== 'true') bad('After a reload Keep going isn\'t shown.');
+        if (await page.getAttribute(stance(qc, c0v, on), 'aria-pressed') !== 'true') bad(`After a reload ${onWord} isn't shown.`);
       } else warn('No pick-one or pick-several question this round, so None of these, Keep going and No weren\'t tapped.');
     } else warn('Nothing to tap in this round, so taps weren\'t tested.');
 

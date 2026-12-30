@@ -80,7 +80,7 @@ const commands = {
   },
   async check() {
     const project = loadProject(), topic = topicIn(project), { checkFile } = await import('./lib/check-file.mjs');
-    const file = checkFile(topic), { set } = file;
+    const file = checkFile(topic, project), { set } = file;
     console.log(`${set.title ?? id} · round ${set.round ?? 1} · ${set.questions?.length ?? 0} question${set.questions?.length === 1 ? '' : 's'}, ${file.asked} new to pick`);
     show(file);
     if (file.problems.length) { process.exitCode = 1; return; }

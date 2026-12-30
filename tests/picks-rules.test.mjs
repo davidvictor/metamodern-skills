@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { brand, brandCSS, contrast } from "../metamodern-run-picks/scripts/lib/brand.mjs"
-import { answered, clean, comparisonProblem, describe, openQuestions, sourceLink } from "../metamodern-run-picks/scripts/lib/rules.mjs"
+import { answered, canKeepBoth, clean, comparisonProblem, describe, openQuestions, optionNotes, sourceLink } from "../metamodern-run-picks/scripts/lib/rules.mjs"
 
 const one = { id: "a", round: 1, kind: "one", title: "One", options: [{ v: "a", name: "First", img: "img/a.png" }, { v: "b", name: "Second", img: "img/b.png" }] }
 const several = { id: "s", round: 1, kind: "several", title: "Several", options: [{ v: "x", name: "X" }, { v: "y", name: "Y" }, { v: "z", name: "Z" }] }
@@ -59,4 +59,27 @@ test("PR-07 any accent gives readable words in Light and Dark", () => {
     for (const mode of ["light", "dark"]) assert.ok(contrast(onAccent[mode], accent) >= 4.4, `words on ${accent}`)
   }
   assert.match(brandCSS({ theme: { accent: "#2F5BEA" } }), /:root:root \{ --accent: #2F5BEA/)
+})
+
+test("PR-08 while exploring, a pick settles the question and Take further does not", () => {
+  const open = { ...several, exploring: true }, exploring = { title: "T", round: 1, questions: [open] }
+  assert.equal(describe(open, { picks: { s: ["x", "y"] } }), "take further: X, Y")
+  assert.equal(describe(open, { picks: { s: ["x"] }, decided: ["s"] }), "picked, done exploring: X")
+  assert.deepEqual(clean(exploring, { picks: { s: ["x"] }, decided: ["s", "gone"] }).decided, ["s"])
+  assert.deepEqual(clean(exploring, { decided: ["s"] }).decided, [], "nothing is settled without a pick")
+  assert.deepEqual(clean({ ...exploring, questions: [several] }, { picks: { s: ["x"] }, decided: ["s"] }).decided, [], "nor on an ordinary question")
+})
+
+test("PR-09 a comment on one option is kept with it, and counts as an answer", () => {
+  const rd = { notes: clean(set, { notes: { "s:y": " Too busy ", "s:gone": "x", "l:x": "x" } }).notes }
+  assert.deepEqual(rd.notes, { "s:y": "Too busy" })
+  assert.deepEqual(optionNotes(several, rd), [{ v: "y", text: "Too busy" }])
+  assert.equal(answered(several, rd), true)
+  assert.equal(describe(several, rd), "no pick, a note")
+})
+
+test("PR-10 keeping both of two options is a decision to carry the two", () => {
+  assert.equal(canKeepBoth({ kind: "design" }, one), true)
+  assert.equal(canKeepBoth(set, one), false, "a plan topic has Explore both")
+  assert.equal(describe(one, { more: { a: ["a", "b"] } }), "keep both, A + B")
 })

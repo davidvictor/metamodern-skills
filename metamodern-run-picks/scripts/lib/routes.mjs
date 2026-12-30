@@ -84,7 +84,7 @@ function revisitsHistory(set, current) {
   if (!set.questionHistory?.length || !current) return false;
   const visible = new Set([...set.questions, ...(set.noteFields ?? [])].map(item => item.id));
   return (current.none ?? []).some(id => !visible.has(id))
-    || ['picks', 'explore', 'more', 'no', 'notes', 'marks'].some(k => Object.keys(current[k] ?? {}).some(id => !visible.has(id)));
+    || ['picks', 'explore', 'more', 'no', 'notes', 'marks'].some(k => Object.keys(current[k] ?? {}).some(id => !visible.has(id.split(':')[0])));
 }
 
 function pageData(dir, set, answers, full) {

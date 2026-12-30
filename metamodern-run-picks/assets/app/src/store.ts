@@ -1,7 +1,7 @@
 /* Each save replaces a whole round. Only send it against the version we actually read or last saved.
    Keep an unsent draft on this device until Picks confirms it or the user chooses the saved picks. */
 import { useSyncExternalStore } from "react";
-import { SetView, answered, canExplore, emptyCur, fromRound, hasFeedback as answersIn, opts, project, stanceOf } from "./logic";
+import { SetView, answered, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
 import type { Answers, Cur, Mark, Question, QuestionSet, Round, Stance } from "./logic";
 
 type SendMode = "steer" | "queue" | "again";
@@ -69,13 +69,15 @@ export async function standPicks(to: "parked" | "back"): Promise<boolean> {
 let lastSeq = 0, savedSeq = 0, writing = false, dirty = false;
 let sendAfterSave: { seq: number; mode: SendMode } | null = null;
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
+/** Every save this page has sent. A phone can lose the reply to one that did land. */
+const sent = new Set<number>();
 const KEY = () => "picks:" + project.name + ":" + SET + ":r" + S.R;
-type Draft = Round & { seq: number; expectedSeq?: number };
+type Draft = Round & { seq: number; expectedSeq?: number; sent?: number[] };
 function draft(): Draft | null {
   try { return JSON.parse(localStorage.getItem(KEY()) || "null"); } catch { return null; }
 }
 function saveLocal() {
-  try { localStorage.setItem(KEY(), JSON.stringify({ seq: lastSeq, expectedSeq: S.conflict ? -1 : savedSeq, ...S.cur })); } catch { /* private window */ }
+  try { localStorage.setItem(KEY(), JSON.stringify({ seq: lastSeq, expectedSeq: S.conflict ? -1 : savedSeq, sent: [...sent].slice(-20), ...S.cur })); } catch { /* private window */ }
 }
 function clearDraft(seq: number) {
   try { if (draft()?.seq === seq) localStorage.removeItem(KEY()); } catch { /* private window */ }
@@ -105,12 +107,24 @@ function save() {
   if (writing) { dirty = true; return; }
   writing = true;
   const seq = lastSeq;
+  sent.add(seq);
+  if (draft()?.seq === seq) saveLocal(); // so a reload knows this save was ours too
   fetch(base + "/answers", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, seq, ...S.cur }),
   })
     .then(async r => {
-      if (r.status === 409) return showStale((await r.json()).round);
+      if (r.status === 409) {
+        const now = await r.json();
+        // The saved answers are this page's own, from a save whose reply got lost. Go on from there.
+        if (now.round === S.R && now.seq > savedSeq && sent.has(now.seq)) {
+          savedSeq = now.seq;
+          if (lastSeq !== savedSeq) { saveLocal(); dirty = true; }
+          else { clearDraft(savedSeq); setStatus("Saved", "ok"); }
+          return;
+        }
+        return showStale(now.round);
+      }
       if (!r.ok) throw new Error(String(r.status));
       const result = await r.json();
       if (result.saved !== true) return showStale(result.round ?? S.R);
@@ -158,22 +172,36 @@ export function setExplore(q: Question, values: string[]) {
   changed();
 }
 
-/** One option's answer: Pick, Keep going, No, or nothing. A second tap on the same one clears it. */
+/** Keep both saves Keep going on each option, so every reader of the answers already understands it. */
+export function setKeepBoth(q: Question, on: boolean) {
+  const c = S.cur, id = q.id;
+  if (!S.Q || !canKeepBoth(S.Q, q)) return;
+  put(c.more, id, on ? opts(q).map(o => o.v) : []);
+  if (on) { delete c.picks[id]; delete c.no[id]; c.none = c.none.filter(x => x !== id); }
+  changed();
+}
+
+/** One option's answer: Pick, Take further, Keep going, No, or nothing. A second tap on the same one clears it.
+    While exploring, Pick settles the question, so its Take further answers go. Take further on any option opens it again. */
 export function setStance(q: Question, v: string, next: Stance | undefined) {
   const c = S.cur, id = q.id;
   if (next === "no" && c.explore[id]?.includes(v)) return;
   if (stanceOf(q, c, v) === next) return;
+  const wasDecided = c.decided.includes(id);
   // Leave every stance this option holds, then take the new one.
   if (q.kind === "several") { const arr = without(c.picks[id] as string[] | undefined, v); if (arr.length) c.picks[id] = arr; else delete c.picks[id]; }
   else if (c.picks[id] === v) delete c.picks[id];
   put(c.more, id, without(c.more[id], v));
   put(c.no, id, without(c.no[id], v));
-  if (next === "pick") {
+  if (q.exploring && next === "pick" && !wasDecided) delete c.picks[id];
+  if (next === "pick" || next === "further") {
     if (q.kind === "several") c.picks[id] = [...((c.picks[id] as string[] | undefined) ?? []), v];
     else c.picks[id] = v; // pick one: picking another option moves the pick
   } else if (next === "more") put(c.more, id, [...(c.more[id] ?? []), v]);
   else if (next === "no") put(c.no, id, [...(c.no[id] ?? []), v]);
   if (next) c.none = c.none.filter(x => x !== id);
+  c.decided = c.decided.filter(x => x !== id);
+  if (q.exploring && c.picks[id] && (next === "pick" || (wasDecided && next !== "further"))) c.decided.push(id);
   changed();
 }
 /** Go or not yet: one of two, and a second tap clears it. */
@@ -186,7 +214,7 @@ export function setNone(q: Question, on: boolean) {
   const c = S.cur, id = q.id;
   if (on && c.explore[id]?.length) return;
   c.none = c.none.filter(x => x !== id);
-  if (on) { c.none.push(id); delete c.picks[id]; delete c.more[id]; delete c.no[id]; }
+  if (on) { c.decided = c.decided.filter(x => x !== id); c.none.push(id); delete c.picks[id]; delete c.more[id]; delete c.no[id]; }
   changed();
 }
 export function setNote(id: string, text: string) {
@@ -212,6 +240,9 @@ export function change(id: string) { S.reopened[id] = true; S.jump = id; emit();
 export function keep(id: string) {
   delete S.reopened[id];
   const c = S.cur;
+  const q = S.Q?.questions.find(x => x.id === id);
+  for (const o of q?.options ?? []) delete c.notes[noteKey(q!, o.v)];
+  c.decided = c.decided.filter(x => x !== id);
   delete c.picks[id]; delete c.explore[id]; delete c.notes[id]; delete c.more[id]; delete c.no[id]; delete c.marks[id]; c.none = c.none.filter(x => x !== id);
   changed();
 }
@@ -328,7 +359,8 @@ export function load(first: boolean): Promise<void> {
         S.cur = pending;
         lastSeq = local.seq;
         // Older local copies had no base version. Keep them available to copy, never replay them blindly.
-        S.conflict = local.expectedSeq !== savedSeq || lastSeq <= savedSeq;
+        for (const n of local.sent ?? []) sent.add(n);
+        S.conflict = (local.expectedSeq !== savedSeq && !sent.has(savedSeq)) || lastSeq <= savedSeq;
         // A recovered local draft can include a Change that never reached the server.
         // Include its original question even if the initial response omitted it.
         if (S.hiddenSettled) void loadHistory();

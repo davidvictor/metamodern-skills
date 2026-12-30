@@ -291,6 +291,14 @@ details.settled > p { padding-bottom: 14px; }
 .opts:not(.rows) .opt { display: flex; flex-direction: column; align-items: flex-start; }
 .opts:not(.rows) .opt .ctl { margin-top: auto; padding-top: 4px; }
 
+/* A comment box under each option's answer. Pictures, answers and boxes share rows, so a long comment moves only what's below it. */
+.opt-top { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; }
+.opts:not(.rows) .opt:has(> .opt-note) { display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 8px; align-content: normal; }
+.opts:not(.rows) .opt:has(> .opt-note) .ctl { margin-top: 0; }
+.opt-note { width: 100%; }
+.opt-note label { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.opt-note .note textarea { min-height: 44px; padding-block: 10px; }
+
 /* ---------- Pointing at a picture ----------
    Marks have their own color, never the accent: the accent means a pick. A point is a teardrop pin whose bottom-left tip
    sits on the spot; an area is a box with its number at the corner. Pins keep their size at any zoom. */
