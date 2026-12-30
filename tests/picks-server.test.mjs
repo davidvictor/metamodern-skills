@@ -170,8 +170,10 @@ test("PS-11 the phone shows a picture that moved to the person's own folder, and
   await fs.rename(other, path.join(drive, "elsewhere.svg")); await fs.symlink(path.join(drive, "elsewhere.svg"), other)
   assert.ok(JSON.stringify(set).includes("hero-b.svg"))
   const good = { host: "mac.tail1.ts.net", "tailscale-user-login": "sam@example.com" }
+  // Neither does a topics folder inside a topic widen what may be shown.
+  const folders = [path.join(topic, "img"), ...loadProject(root).topics]
   for (const [pictures, first] of [[drive, 200], [undefined, 404]]) {
-    const phone = http.createServer(phonePage({ host: good.host, login: good["tailscale-user-login"], https: 443, pictures }, server.pages, loadProject(root).topics))
+    const phone = http.createServer(phonePage({ host: good.host, login: good["tailscale-user-login"], https: 443, pictures }, server.pages, folders))
     await new Promise(done => phone.listen(0, "127.0.0.1", done))
     try {
       const ask = async name => (await request(phone.address().port, "/picks/homepage-hero/files/img/" + name, { headers: good })).status
@@ -190,6 +192,8 @@ test("PS-12 a server that answers late is still the running one, and a login ser
     assert.deepEqual([(await late)?.pid, (await late)?.port], [pid, Number(port)])
     await new Promise(done => setTimeout(done, 1500))
     assert.equal(keeper.exitCode, null, "the service waits while another one runs")
+    process.kill(pid, "SIGSTOP")
+    assert.match((await run(sandbox.env, root, "stop")).stderr, /too busy to answer/); process.kill(pid, 0); process.kill(pid, "SIGCONT")
     await run(sandbox.env, root, "stop")
     let now = null
     for (let i = 0; i < 60 && !now; i++) { await new Promise(done => setTimeout(done, 200)); now = await running(project) }

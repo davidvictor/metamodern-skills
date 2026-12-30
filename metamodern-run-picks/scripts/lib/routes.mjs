@@ -185,9 +185,13 @@ export function site(project) {
       if (!files[1]) return [];
       const key = files.map(f => `${f?.mtimeMs}:${f?.size}`).join();
       if (read.get(id)?.key !== key) {
-        const [set, answers] = await Promise.all([readJSON(path.join(dir, 'questions.json')), savedAnswers(dir)]).catch(() => [{}, {}]);
-        // Settled rounds of a long topic wait in its history. They are still decisions.
-        read.set(id, { key, rows: decisionsIn(id, set.questionHistory?.length ? readQuestions(dir, set) : set, answers.answerHistory ? readAnswers(dir, answers) : answers), habit: set.ask?.habit });
+        let [set, answers] = await Promise.all([readJSON(path.join(dir, 'questions.json')), savedAnswers(dir)]).catch(() => [{}, {}]);
+        // Settled rounds of a long topic wait in its history. They are still decisions. A damaged history costs only that topic's older rounds.
+        try {
+          const all = [set.questionHistory?.length ? readQuestions(dir, set) : set, answers.answerHistory ? readAnswers(dir, answers) : answers];
+          [set, answers] = all;
+        } catch (error) { console.warn('Could not read the history of', id, error.message); }
+        read.set(id, { key, rows: decisionsIn(id, set, answers), habit: set.ask?.habit });
       }
       return read.get(id).rows.map(row => ({ ...row, habit: read.get(id).habit }));
     })));

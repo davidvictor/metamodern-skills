@@ -27,8 +27,9 @@ export function fmt(s: unknown): string {
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, url: string) => {
       // A link to this page's own address also has to open on a phone. Anything else that address once served is gone.
       const own = project.port ? new RegExp(`^http://(?:localhost|127\\.0\\.0\\.1):${project.port}(/.*)?$`).exec(url) : null;
-      if (own && !/^\/picks(?:[/?#]|$)/.test(own[1] ?? "")) return label + " (archived)";
-      return `<a href="${own ? own[1] : url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      const at = own && (/^\/?$/.test(own[1] ?? "") ? "/picks" : own[1]);
+      if (at && !/^\/picks(?:[/?#]|$)/.test(at)) return label + " (archived)";
+      return `<a href="${at || url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
     });
 }
 

@@ -195,11 +195,13 @@ const commands = {
   },
   async serve() {
     const project = loadProject(), { running, startServer } = await import('./lib/server.mjs');
-    let server = await startServer(project);
+    // Another one can win the address in the same moment. A login service then waits for it, like for any other.
+    const begin = () => startServer(project).catch(error => { if (flags.keep && error.code === 'EADDRINUSE') return { close: null }; throw error; });
+    let server = await begin();
     // A login service stays, and takes over when the other one stops. That one may be an update's.
     while (!server.close && flags.keep) {
       do await new Promise(done => setTimeout(done, 3000)); while (await running(project));
-      server = await startServer(project);
+      server = await begin();
     }
     if (server.close) for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { server.close(); process.exit(0); });
   },

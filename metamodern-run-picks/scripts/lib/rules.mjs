@@ -198,6 +198,6 @@ export function sourceLink(source) {
 
 /** The branch and commit a picture was made from, in words. */
 export function madeFrom(design) {
-  if (!design?.branch || !/^[0-9a-f]{7,40}$/.test(design.commit ?? '')) return null;
+  if (typeof design?.branch !== 'string' || !design.branch || typeof design.commit !== 'string' || !/^[0-9a-f]{7,40}$/.test(design.commit)) return null;
   return [`Drawn on ${design.branch} at ${design.commit.slice(0, 7)}`, design.screen].filter(Boolean).join(' · ');
 }

@@ -53,7 +53,7 @@ export async function running(project) {
   if (!found.some(w => ours(project, w)) && found.some(w => w?.slow)) found = await both(port, 6000);
   const who = found.find(w => ours(project, w));
   if (who) return { port, pid: who.pid, version: who.version };
-  return found.some(w => w?.slow) && alive(saved?.pid) ? saved : null;
+  return found.some(w => w?.slow) && alive(saved?.pid) ? { ...saved, unsure: true } : null;
 }
 
 /** Ports go in pairs: the page, then the phone page beside it. */
@@ -61,7 +61,7 @@ async function freePort(project, from) {
   for (let port = from; port < from + 40; port += 2) {
     const there = [...await both(port), ...await both(port + 1)];
     if (there.every(w => w === null)) return port;
-    if (there.some(w => ours(project, w))) throw Error('This project\'s server has just started on ' + port + '.');
+    if (there.some(w => ours(project, w))) throw Object.assign(Error('This project\'s server has just started on ' + port + '.'), { code: 'EADDRINUSE' });
   }
   throw Error('No free port near ' + from + '. Change "port" in picks.config.json.');
 }
@@ -145,7 +145,7 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
     const real = await realpath(picture);
     if (real === path.join(await realpath(home), path.relative(home, picture))) return true;
     // Never through a link, except into this topic's own place in the folder the person moved pictures to.
-    const folder = pictures && folders.find(f => picture.startsWith(f + path.sep));
+    const folder = pictures && folders.find(f => home.startsWith(f + path.sep));
     return !!folder && real.startsWith(path.join(await realpath(pictures), path.relative(folder, home)) + path.sep);
   }
   return async (req, res) => {
@@ -179,7 +179,8 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
 /** Starts the server in the background, or finds the one already running. An older version is replaced. */
 export async function ensureRunning(project) {
   const there = await running(project);
-  if (there && there.version === VERSION) return { ...there, started: false };
+  // One too busy to say who it is gets left alone, and nothing starts beside it.
+  if (there && (there.version === VERSION || there.unsure)) return { ...there, started: false };
   if (there) await stop(project);
   mkdirSync(project.state, { recursive: true, mode: 0o700 });
   const log = openSync(path.join(project.state, 'server.log'), 'a', 0o600);
@@ -198,6 +199,7 @@ export async function ensureRunning(project) {
 export async function stop(project) {
   const there = await running(project);
   if (!there?.pid) return false;
+  if (there.unsure) throw Error('The server is too busy to answer, so it was left running. Try again in a moment.');
   process.kill(there.pid, 'SIGTERM');
   for (let i = 0; i < 40 && await running(project); i++) await wait(100);
   rmSync(serverFile(project), { force: true });

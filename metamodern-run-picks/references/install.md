@@ -102,7 +102,7 @@ Do this only when the person asks. Rehearse it on a copy of the project first, w
 
 1. Compare every topic before and after: rounds, answers, notes, picture comments, pictures, unsent drafts and deliveries.
 2. Keep the address and the port, so links and open tabs keep working.
-3. Move private drafts and deliveries to `~/.metamodern/picks/projects/<name>/requests`. Wait until no answer is on its way.
+3. Move private drafts and deliveries into `requests/<topic>/<round>/` in the private folder that `picks status` prints. Each checkout has its own. Wait until no answer is on its way.
 4. Leave small stand-ins for the old commands and the old hook. Open conversations keep using them.
 5. Put rules only that project has in `checks` and `log`.
 6. Write the way back, and try it.

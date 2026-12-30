@@ -132,6 +132,8 @@ test("PH-08 decisions are the person's own words, and an unsent draft is not one
   assert.equal((await run(mine, root, "rotate", "cart", "--write")).code, 0)
   assert.equal(JSON.parse(await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8")).rounds[1], undefined, "round 1 has moved out")
   assert.deepEqual((await get("/picks/_decisions")).data.decisions.map(d => [d.round, d.yes]), [[2, true], [1, false]])
+  await fs.rm(path.join(root, "picks/cart/history"), { recursive: true }); await edit("cart", { title: "The cart" })
+  assert.deepEqual([(await get("/picks/_home")).status, (await get("/picks/_decisions")).data.decisions.map(d => d.round)], [200, [2]], "a damaged history costs only its own rounds")
 })
 
 test("PH-09 a rule is offered only after five yeses in a row, once, and the person turns it on and off", async () => {
@@ -152,6 +154,8 @@ test("PH-09 a rule is offered only after five yeses in a row, once, and the pers
   assert.deepEqual([count(["notyet", "notyet", "notyet", "notyet", "go"]), count(["go", "go", "go", "go", "go"])], [0, 5])
   const back = { ...set(["go", "go", "go", "go", "go"]), questions: [1, 2, 3, 4, 5].map(go).concat({ id: "back-r6", round: 6, kind: "go", for: "put this back", title: "Put it back" }) }, rounds = saved(["go", "go", "go", "go", "go"]).rounds
   assert.equal(offers(decisionsIn("note", back, { rounds: { ...rounds, 6: { savedAt: at(6), picks: { "back-r6": "go" } } } }).map(d => ({ habit, at: d.at, yes: d.went })), []).length, 0, "putting it back is not a yes")
+  // Changing an earlier yes in a later round ends the streak too.
+  assert.equal(offers(decisionsIn("note", { ...set(["go", "go", "go", "go", "go"]), round: 6 }, { rounds: { ...rounds, 6: { savedAt: at(6), picks: { q5: "notyet" } } } }).map(d => ({ habit, at: d.at, yes: d.went })), []).length, 0, "nor is a changed mind")
 })
 
 test("PH-10 the board reads stages, sizes and waits from Git, and never writes to a branch", async () => {
