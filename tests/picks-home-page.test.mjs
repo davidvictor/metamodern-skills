@@ -230,3 +230,12 @@ test("PV-10 something old is let go of after a question, from the dots or a righ
   await other.locator(`#q-${name}`).waitFor({ timeout: 9000 }); await other.context().close()
   assert.deepEqual(p.errors, []); await p.context().close()
 })
+
+test("PV-11 on a slow computer the page waits for one look before the next, and an older one never wins", async t => {
+  const page = await browser.newPage(); t.after(() => page.close())
+  let open = 0, most = 0, looks = 0
+  await page.route("**/picks/_home", async route => { looks++; most = Math.max(most, ++open); await new Promise(done => setTimeout(done, 7000)); open--; await route.continue().catch(() => {}) })
+  await page.goto(at); await page.waitForTimeout(12_500)
+  assert.equal(most, 1, "no pile of requests"); assert.equal(looks, 2)
+  assert.match(await page.locator("h1").innerText(), /you/)
+})

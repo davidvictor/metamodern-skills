@@ -386,11 +386,13 @@ export function load(first: boolean): Promise<void> {
     }
   });
 }
+let polling = false; // One look at a time, so a slow computer never gets a pile of them.
 function poll() {
-  if (document.hidden || !S.Q || editing()) return;
-  fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; recipient?: Recipient | null }) => {
+  if (document.hidden || !S.Q || polling || editing()) return;
+  polling = true;
+  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; recipient?: Recipient | null }) => {
     if ((d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) load(false).catch(() => {});
-  }, () => {});
+  }, () => {}).finally(() => { polling = false; });
 }
 export function start() {
   if (!SET) return; // The home page loads itself.
