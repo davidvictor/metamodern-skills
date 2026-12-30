@@ -171,7 +171,7 @@ test("PH-10 the board reads stages, sizes and waits from Git, and never writes t
   const it = boardFor(loadProject(root)), heads = () => git("for-each-ref", "refs/heads"), was = heads()
   const card = async name => (await it.board()).cards.find(c => c.branch === name)
   assert.deepEqual([(await card("flash")).joined, (await card("bar")).joined, (await card("bar")).small], [true, false, false])
-  assert.deepEqual((await card("store")).waits, ["bar"])
+  assert.deepEqual([(await card("store")).waits, (await card("bar")).inside], [[], "store"], "what a branch already holds is part of it, not something it waits for")
   assert.deepEqual((await card("skies")).waits, [], "they share one commit, and Git cannot say which comes first")
   await run(mine, root, "branch", "skies", "--title", "Painted skies", "--area", "Navigation", "--waits", "bar")
   await it.board(); await it.settled()
@@ -185,6 +185,33 @@ test("PH-10 the board reads stages, sizes and waits from Git, and never writes t
   const broken = (await get("/picks/_board")).data
   assert.deepEqual([broken.stale, broken.cards.length], [true, 4], "the last good reading stays, and says so")
   assert.equal((await get("/picks/_home")).status, 200, "and the inbox still works")
+})
+
+test("PH-17 a group is one branch with its parts, and on hold and finished last until the branch moves", async () => {
+  const commit = async (file, message) => { await fs.writeFile(path.join(root, file), message); git("add", file); git("commit", "-qm", message) }
+  git("init", "-q", "-b", "main"); await commit("a.txt", "start")
+  for (const name of ["bar", "sky", "idea"]) { git("checkout", "-qb", name, "main"); await commit(name + ".txt", name) }
+  git("checkout", "-qb", "together", "main"); git("merge", "-q", "--no-edit", "--no-ff", "bar"); git("merge", "-q", "--no-edit", "--no-ff", "sky"); git("branch", "same-place")
+  await config({ board: true })
+  const it = boardFor(loadProject(root)), look = async () => { await it.board(); await it.settled(); return Object.fromEntries((await it.board()).cards.map(c => [c.branch, c])) }
+  const group = cards => ["bar", "sky", "same-place", "together", "idea"].map(n => cards[n].inside)
+  assert.deepEqual(group(await look()), ["same-place", "same-place", null, "same-place", null], "every part is under one branch, also with two at the same commit")
+  await run(mine, root, "branch", "together", "--title", "Tonight's group")
+  assert.deepEqual(group(await look()), ["together", "together", "together", null, null], "the one with a title keeps the other")
+  await run(mine, root, "branch", "idea", "--state", "hold"); await run(mine, root, "branch", "bar", "--state", "finished")
+  let cards = await look()
+  assert.deepEqual([cards.idea.state, cards.bar.state, cards.bar.inside, cards.sky.state], ["hold", "finished", null, null])
+  assert.match((await run(mine, root, "board")).stdout, /idea · .*on hold/)
+  assert.notEqual((await run(mine, root, "branch", "idea", "--state", "later")).code, 0)
+  git("checkout", "-q", "idea"); await commit("idea2.txt", "again"); assert.equal((await look()).idea.state, null, "a new commit means it is moving again")
+  await run(mine, root, "branch", "bar", "--state", "moving"); assert.equal((await look()).bar.state, null)
+  git("checkout", "-qb", "small", "main"); await commit("small.txt", "small"); git("checkout", "-qb", "copied", "small"); await commit("copied.txt", "copied"); git("checkout", "-q", "together"); git("cherry-pick", "small", "copied"); await commit("copied.txt", "and changed later")
+  const objects = git("count-objects"); cards = await look()
+  assert.deepEqual([cards.copied.inside, cards.small.inside, git("count-objects")], ["together", "together", objects], "a copy counts too, and looking leaves nothing in the repository")
+  // Main moves on, a part takes main in with a merge of its own, and then the group joins.
+  git("checkout", "-q", "main"); await commit("b.txt", "more"); git("checkout", "-q", "sky"); git("merge", "-q", "--no-edit", "main")
+  git("checkout", "-q", "main"); git("merge", "-q", "--no-edit", "--no-ff", "together"); cards = await look()
+  assert.deepEqual(["together", "bar", "sky", "same-place", "copied", "idea"].map(n => cards[n].joined), [true, true, true, true, true, false], "a last commit that is only a merge does not keep a part on the board")
 })
 
 test("PH-11 the phone page takes the same answers from its one login, and nothing else", async () => {

@@ -247,8 +247,8 @@ export function site(project) {
   /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
   const homeData = oneAtATime(async () => {
     const [list, off, set, all] = await Promise.all([listAll(), later.read(), rules.read(), decided()]);
-    // What the rest of the work waits for: a branch on the board that is built on this topic's branch. Only something put off until then needs it.
-    const until = board && list.some(row => off[row.id]?.until === 'needed'), held = new Set(until ? (await board.board()).cards.flatMap(c => c.waits) : []);
+    // What the rest of the work waits for: a branch someone said waits for this topic's branch, or a moving one it is part of. Only something put off until then needs it.
+    const until = board && list.some(row => off[row.id]?.until === 'needed'), held = new Set(until ? (await board.board()).cards.flatMap(c => c.inside ? [...c.waits, c.branch] : c.waits) : []);
     const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
     return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board };
   });

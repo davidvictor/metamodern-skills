@@ -31,6 +31,7 @@ A round
 The board
   board                                    where every branch is, read from Git
   branch <name> --title "Title" --area "Checkout" [--waits <branch>] [--part <branch>]
+         [--state hold|finished|moving]    on hold and finished leave the count until the branch moves again
   rules                                    the rules the person set, on or off
 
 Keep it tidy
@@ -40,7 +41,7 @@ Keep it tidy
   serve --keep                             for a login service: waits while another one runs`;
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
-  person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
+  person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
   'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
@@ -107,13 +108,13 @@ const commands = {
     const project = loadProject(), { boardFor } = await import('./lib/board.mjs'), it = boardFor(project);
     if (!it) throw Error('This project has no board. Add "board": true to picks.config.json, or {"repo": "folder", "main": "main"}.');
     const { cards } = await it.board();
-    for (const c of cards.filter(c => !c.joined).sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed))) console.log(`${c.title}${c.named ? '' : ' (no title yet)'} · ${c.area ?? 'no area'} · ${c.branch} · ${c.files} file${c.files === 1 ? '' : 's'}${c.waits.length ? ' · waits for ' + c.waits.join(', ') : ''}`);
+    for (const c of cards.filter(c => !c.joined).sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed))) console.log(`${c.title}${c.named ? '' : ' (no title yet)'} · ${c.area ?? 'no area'} · ${c.branch} · ${c.files} file${c.files === 1 ? '' : 's'}${c.state ? ' · ' + (c.state === 'hold' ? 'on hold' : c.state) : ''}${c.inside ? ' · part of ' + c.inside : ''}${c.waits.length ? ' · waits for ' + c.waits.join(', ') : ''}`);
     console.log(`${cards.filter(c => !c.joined).length} open, ${cards.filter(c => c.joined).length} on ${project.board.main}.`);
   },
   async branch() {
     const project = loadProject(), { boardFor } = await import('./lib/board.mjs'), it = boardFor(project);
     if (!it || !id) throw Error('Name a branch, in a project that has a board.');
-    await it.name(id, { title: flags.title, area: flags.area, waits: flags.waits, part: flags.part });
+    await it.name(id, { title: flags.title, area: flags.area, waits: flags.waits, part: flags.part, state: flags.state });
     console.log('Saved with the branch.');
   },
   async rules() {

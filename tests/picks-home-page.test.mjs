@@ -33,11 +33,11 @@ before(async () => {
   const commit = (branch, from, files) => { git("checkout", "-qb", branch, from); for (let i = 0; i < files; i++) execFileSync("sh", ["-c", `echo ${branch}${i} > ${branch}-${i}.txt`], { cwd: root }); git("add", "--", ...Array.from({ length: files }, (_, i) => `${branch}-${i}.txt`)); git("commit", "-qm", "Draw " + branch) }
   const git = (...args) => execFileSync("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" })
   git("init", "-q", "-b", "main"); await fs.writeFile(path.join(root, "README.md"), "Shop"); git("add", "README.md"); git("commit", "-qm", "Start")
-  commit("cart-sheet", "main", 4); commit("checkout-steps", "cart-sheet", 20); commit("shelf-labels", "main", 1); commit("harbor-header", "main", 18); git("branch", "opening-hours", "main"); git("checkout", "-q", "main")
+  commit("cart-sheet", "main", 4); commit("checkout-steps", "cart-sheet", 20); commit("shelf-labels", "main", 1); commit("harbor-header", "main", 18); commit("gift-ideas", "main", 4); commit("old-banner", "main", 4); commit("cart-spacing", "cart-sheet", 1); git("checkout", "-q", "checkout-steps"); git("merge", "-q", "--no-edit", "cart-spacing"); git("branch", "opening-hours", "main"); git("checkout", "-q", "main")
   const config = JSON.parse(await fs.readFile(path.join(root, "picks.config.json"), "utf8"))
   await fs.writeFile(path.join(root, "picks.config.json"), JSON.stringify({ ...config, board: true }))
-  for (const [branch, title, area, part] of [["cart-sheet", "The cart opens in a sheet", "Checkout"], ["checkout-steps", "Checkout in three steps", "Checkout"], ["shelf-labels", "Labels on the shelves", "Homepage", "harbor-header"], ["harbor-header", "The harbor in the header", "Homepage"], ["opening-hours", "Opening hours are right", "Homepage"]])
-    await run(env, root, "branch", branch, "--title", title, "--area", area, ...(part ? ["--part", part] : []))
+  for (const [branch, title, area, part, state] of [["cart-sheet", "The cart opens in a sheet", "Checkout"], ["checkout-steps", "Checkout in three steps", "Checkout"], ["shelf-labels", "Labels on the shelves", "Homepage", "harbor-header"], ["harbor-header", "The harbor in the header", "Homepage"], ["opening-hours", "Opening hours are right", "Homepage"], ["gift-ideas", "Three ways to wrap a gift", "Checkout", null, "hold"], ["old-banner", "The summer banner", "Homepage", null, "finished"]])
+    await run(env, root, "branch", branch, "--title", title, "--area", area, ...(part ? ["--part", part] : []), ...(state ? ["--state", state] : []), ...(branch === "harbor-header" ? ["--waits", "cart-sheet"] : []))
   await ask("cart", "finished", "Checkout", "The cart opens in a sheet", { why: "It opens over any page, and closing it leaves you where you were.", pictures: [{ img: "img/hero-a.svg" }] }, { branch: "cart-sheet", ask: { names: ["Cart sheet"] } })
   await ask("gift", "question", "Checkout", "Can the receipt show that it’s a gift?", { why: "Whoever opens the box could read it.", options: [{ v: "a", name: "Hide it", words: "The receipt just says Thank you" }, { v: "b", name: "Show it", words: "The same as any order" }] })
   await ask("post", "words", "Release", "Post this note to the shop’s channel?", { for: "post this to the shop’s channel", goLabel: "Post it" }, { ask: { quote: "The cart now opens in a sheet.\nPull it down to close it." } })
@@ -155,19 +155,49 @@ test("PV-06 putting something back asks first, and says it was asked", async t =
   await p.context().close()
 })
 
-test("PV-07 the board opens by area, and a card says what it waits for and holds up", async t => {
+test("PV-07 the board opens by area, and a card says what is in it, what it is part of and what it holds up", async t => {
   if (!need(t)) return
   const p = await page({}, "#board")
-  if (!await p.locator(".h-piece", { hasText: "Checkout in three steps" }).count()) await p.locator(".h-ah", { hasText: "Checkout" }).click()
-  await p.locator(".h-piece", { hasText: "Checkout in three steps" }).click()
+  if (!await p.locator(".h-piece", { has: p.getByText("Checkout in three steps", { exact: true }) }).count()) await p.locator(".h-ah", { hasText: "Checkout" }).click()
+  await p.locator(".h-piece", { has: p.getByText("Checkout in three steps", { exact: true }) }).click()
   const panel = p.getByRole("dialog")
   await panel.getByRole("button", { name: "The cart opens in a sheet" }).waitFor()
   await p.waitForTimeout(350); await snap(p, "card")
   await panel.getByRole("button", { name: "The cart opens in a sheet" }).click()
-  assert.ok(await panel.getByText("Holds up").isVisible())
+  assert.ok(await panel.getByText("Holds up").isVisible()); assert.ok(await panel.getByText("Part of", { exact: true }).isVisible())
+  await panel.getByRole("button", { name: "Checkout in three steps" }).click()
+  assert.ok(await panel.getByRole("button", { name: "Cart spacing" }).isVisible(), "a part with no title is inside its group")
   await p.keyboard.press("Escape")
   assert.equal(await panel.count(), 0)
   await p.context().close()
+})
+
+test("PV-13 on hold and finished are out of the count, and a part with no title has no line of its own", async t => {
+  if (!need(t)) return
+  const p = await page({}, "#board"), area = p.locator(".h-ah", { hasText: "Checkout" })
+  if (!await p.locator(".h-piece", { has: p.getByText("Checkout in three steps", { exact: true }) }).count()) await area.click()
+  assert.ok(await area.getByText("2 moving", { exact: false }).isVisible())
+  assert.equal(await p.locator(".h-piece", { hasText: /Cart spacing|wrap a gift|summer banner/ }).count(), 0)
+  assert.ok(await p.locator(".h-piece", { has: p.getByText("Checkout in three steps", { exact: true }) }).getByText("2 more branches are in it").isVisible())
+  await p.getByRole("button", { name: "1 on hold" }).click()
+  assert.ok(await p.locator(".h-piece", { hasText: "Three ways to wrap a gift" }).getByText("On hold").isVisible())
+  await snap(p, "board-on-hold")
+  await p.getByRole("button", { name: "1 finished" }).click()
+  assert.ok(await p.locator(".h-piece", { hasText: "The summer banner" }).getByText("Finished").isVisible())
+  assert.deepEqual(p.errors, []); await p.context().close()
+})
+
+test("PV-14 a group with two designs the person said yes to is joining, and so are its parts", async t => {
+  if (!need(t)) return
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p = await context.newPage(), changed = now(1)
+  const card = (branch, inside, title) => ({ branch, title: title ?? branch, named: !!title, area: title ? "Shop" : null, part: null, joined: false, state: null, inside, files: 9, small: false, changed, waits: [] })
+  await p.route("**/picks/_board", r => r.fulfill({ json: { at: changed, stale: false, quiet: 14, cards: [card("tonight", null, "Tonight"), card("one", "tonight", "One"), card("two", "tonight", "Two"), card("three", "tonight", "Three"), card("four", "tonight", "Four"), card("idea", null, "An idea")] } }))
+  await p.route("**/picks/_home", async r => { const data = await (await r.fetch()).json(), row = data.rows[0]; await r.fulfill({ json: { ...data, rows: [["one", "go"], ["two", "go"], ["four", "notyet"]].map(([branch, yes]) => ({ ...row, id: branch, branch, yes, title: branch, needs: 0, open: 0, pending: false, parked: null, ask: "finished" })) } }) })
+  await p.goto(at + "#board", { waitUntil: "networkidle" })
+  if (!await p.locator(".h-piece").count()) await p.locator(".h-ah", { hasText: "Shop" }).click()
+  const stage = async name => (await p.locator(".h-piece", { has: p.getByText(name, { exact: true }) }).locator(".h-track").innerText()).trim()
+  assert.deepEqual(await Promise.all(["Tonight", "One", "Three", "Four", "An idea"].map(stage)), ["Joining", "Joining", "Joining", "Drawing", "Drawing"])
+  await context.close()
 })
 
 test("PV-08 decisions keep the person's words, by day and by topic", async t => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.37.0 — 2026-12-30
+
+- `metamodern-run-picks` 0.6.0 makes the board accurate when many branches go in together. A branch whose work is all inside another open one is part of it, where the board used to say the bigger one waited for it. A group is one line with its parts inside, and a part with no title has no line of its own. A branch waits only when someone sets it with `--waits`. `picks branch <name> --state hold|finished` takes a branch out of the count and the first line until it gets a new commit. A branch leaves the board once main has its work, also as copied commits or when its last commit was only a merge. A group with two or more designs the person said yes to shows as joining. The first line of an area is its newest work. Tests: PH-10, PH-17, PV-07, PV-13, PV-14.
+
 ## 1.36.1 — 2026-12-29
 
 - `metamodern-run-picks` 0.5.1 keeps the inbox quick on a busy computer. The page waits for one look before it asks for the next, where slow ones used to pile up and slow each other down. Looks that overlap share one reading, which always starts after they were asked for. A long topic is read again only when it changed or has unsent answers, and the board only when something was put off until it's needed. With 190 topics on an overloaded computer, a look that took up to several seconds takes well under one. Tests: PH-15, PH-16, PV-11, PV-12.
