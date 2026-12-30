@@ -65,7 +65,7 @@ const HOOK = 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; export PATH; '
   + 'if [ -f "$f" ]; then exec node "$f" remind; fi; done; /bin/cat >/dev/null 2>&1; echo "{}"';
 function withHook(text) {
   const settings = text.trim() ? JSON.parse(text) : {}, entry = { type: 'command', command: HOOK, timeout: 5 };
-  const groups = (settings.hooks ??= {}).SessionStart ??= [], mine = groups.flatMap(g => g.hooks ?? []).find(h => h.command?.includes(NAME));
+  const groups = (settings.hooks ??= {}).SessionStart ??= [], mine = groups.flatMap(g => g.hooks ?? []).find(h => h.command?.includes(`skills/${NAME}/scripts/threads.mjs`) && h.command.includes(' remind'));
   if (mine) Object.assign(mine, entry); else groups.push({ hooks: [entry] });
   return JSON.stringify(settings, null, /^\{\s*\n( +|\t)/.exec(text)?.[1] ?? 2) + '\n';
 }
@@ -176,7 +176,10 @@ const commands = {
       let input = '';
       for await (const part of process.stdin) input += part;
       const { session_id: id, cwd } = JSON.parse(input), project = load(cwd), claims = readJSON(claimsFile(project.root), {});
-      const me = caller(id), name = Object.keys(claims).find(n => same(claims[n], me)), mine = name && pages(project).find(p => p.name === name);
+      const by = test => { const name = Object.keys(claims).find(n => test(claims[n])); return name && pages(project).find(p => p.name === name); };
+      const mine = by(claim => claim.id === id), near = !mine && by(claim => same(claim, caller(id)));
+      // A new session of the manager's T3 thread and a separate run it started look the same here. So neither is told it is the manager.
+      if (near) out = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `This T3 Code thread belongs to ${near.name} in this project. If you were started for one job, you are not that manager: do the job. If you are the thread's own conversation, run the ${NAME} skill's claim "${near.name}" to get your page.` } };
       if (mine) {
         const own = ownRules(project), body = mine.text.replace(/^---\n[^]*?\n---\n/, '');
         out = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `You are ${mine.name} in this project. Your page is ${project.rel}/${mine.file}:\n${body}${own ? `\nRules of this project:\n\n${own}\n` : ''}\nThe base rules are in the ${NAME} skill.` } };

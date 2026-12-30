@@ -181,7 +181,7 @@ async function sendDraft(r: Row, note: (t: string) => void, refresh: () => Promi
 
 function InboxRow({ r, onOpen, onCancel }: { r: Row; onOpen?: () => void; onCancel: () => void }) {
   const about = r.ask ? KIND[r.ask] : `${r.exploring ? "Exploring, round" : "Round"} ${r.round}${r.ideas ? `, ${r.ideas} ${r.exploring ? "ideas" : "options"}` : ""}`;
-  const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span></span></>;
+  const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span>{r.delivery === "waiting" && r.detail && <span className="h-st stuck">{stateIcon("stuck")}{stands(r)!.text}</span>}</span></>;
   const row = onOpen ? <button type="button" className="h-row" data-set={r.id} onClick={onOpen}>{inside}<ChevronDown {...I} /></button> : <a className="h-row" data-set={r.id} href={url(r.id)}>{inside}<ChevronRight {...I} /></a>;
   return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: r.open > 1 ? `Cancel ${r.open} questions…` : "Cancel this question…", run: onCancel }]}>{row}</RowMenu>;
 }

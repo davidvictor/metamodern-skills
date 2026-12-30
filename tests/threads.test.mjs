@@ -85,8 +85,11 @@ test("TH-06 in T3 Code a claim belongs to the thread, and one made before the mo
   await setUp(); await run("add", "Home Manager", "--owns", "src/home", "--about", "the homepage")
   await run("claim", "Checkout Manager")
   Object.assign(env, { CLAUDE_CODE_SESSION_ID: OTHER, T3CODE_THREAD_ID: `import:claudeAgent:${ME}` })
-  assert.match((await hook(OTHER)).hookSpecificOutput.additionalContext, /You are Checkout Manager/, "a new session in the imported thread")
+  const said = (await hook(OTHER)).hookSpecificOutput.additionalContext
+  assert.match(said, /belongs to Checkout Manager[^]*claim "Checkout Manager"/, "a new session in the imported thread")
+  assert.doesNotMatch(said, /You are Checkout Manager|the cart to the receipt/, "and a separate run started in it isn't handed the page")
   assert.equal((await run("claim", "Checkout Manager")).code, 0, "no handover needed")
+  assert.match((await hook(OTHER)).hookSpecificOutput.additionalContext, /You are Checkout Manager/)
   env.T3CODE_THREAD_ID = "mcp:another"; env.CLAUDE_CODE_SESSION_ID = "77777777-2222-4333-8444-555555555555"
   assert.match((await run("claim", "Checkout Manager")).stderr, /Another conversation has Checkout Manager/)
   assert.deepEqual(await hook(env.CLAUDE_CODE_SESSION_ID), {})
@@ -96,9 +99,10 @@ test("TH-06 in T3 Code a claim belongs to the thread, and one made before the mo
 
 test("TH-07 Codex gets the same reminder from its own hook", async () => {
   await fs.mkdir(path.join(home, ".agents/skills"), { recursive: true }); await fs.symlink(SKILL, path.join(home, ".agents/skills/metamodern-run-threads"))
-  await fs.mkdir(path.join(root, ".codex")); await fs.writeFile(path.join(root, ".codex/hooks.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo mine" }] }] } }))
+  await fs.mkdir(path.join(root, ".codex")); await fs.writeFile(path.join(root, ".codex/hooks.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo mine" }] }], SessionStart: [{ hooks: [{ type: "command", command: "node audit.mjs --skill metamodern-run-threads" }] }] } }))
   await setUp()
   assert.equal(JSON.parse(await read(".codex/hooks.json")).hooks.Stop[0].hooks[0].command, "echo mine")
+  assert.deepEqual(JSON.parse(await read(".codex/hooks.json")).hooks.SessionStart.map(g => g.hooks[0].command.slice(0, 14)), ["node audit.mjs", 'PATH="$PATH:/o'], "someone else's hook stays")
   delete env.CLAUDE_CODE_SESSION_ID; env.CODEX_THREAD_ID = ME
   await run("claim", "Checkout Manager")
   assert.match((await hook(ME, root, ".codex/hooks.json")).hookSpecificOutput.additionalContext, /You are Checkout Manager/)

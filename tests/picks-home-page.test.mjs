@@ -127,6 +127,14 @@ test("PV-04 not yet takes words and spots on the picture, and closing the page s
   await p.context().close()
 })
 
+test("PV-15 an answer nobody has shows in the inbox, also when the topic still has a question", async t => {
+  if (!need(t)) return
+  const p = await page({ viewport: { width: 360, height: 740 } }), row = p.locator('[data-set="homepage-hero"]').first()
+  await p.route("**/picks/_home", async route => { const r = await route.fetch(), data = await r.json(); Object.assign(data.rows.find(x => x.id === "homepage-hero"), { delivery: "waiting", detail: "lost" }); await route.fulfill({ response: r, json: data }) })
+  await p.reload({ waitUntil: "networkidle" }); await row.getByText("Nobody has your answer yet").waitFor()
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await snap(p, "inbox-lost"); await p.context().close()
+})
+
 test("PV-05 a short question is answered in place, and later puts one away", async t => {
   if (!need(t)) return
   const p = await page({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })

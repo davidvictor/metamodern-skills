@@ -506,10 +506,11 @@ test("PD-25 a new session in the same T3 thread still owns the round, and anothe
   await run(sandbox.env, root, "stop")
   await save(10, 0, { picks: { opening: "a" } })
   await send(10)
-  assert.deepEqual(hook(OTHER), {}, "outside its thread")
   sandbox.env.T3CODE_THREAD_ID = T3
-  assert.match(hook(OTHER).hookSpecificOutput.additionalContext, /revision 10/)
+  assert.deepEqual(hook(OTHER), {}, "a separate run inside the thread must not take it")
   delete sandbox.env.T3CODE_THREAD_ID
+  await sweep(4000)
+  assert.equal(await state(), "queued", "the thread itself gets it from T3")
   assert.match((await run(stranger, root, "record", "homepage-hero", "--seq=10")).stderr, /Only the conversation that asked/)
   assert.equal((await run(fresh, root, "record", "homepage-hero", "--seq=10")).code, 0)
 })

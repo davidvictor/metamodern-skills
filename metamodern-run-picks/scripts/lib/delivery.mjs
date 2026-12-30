@@ -232,13 +232,14 @@ export function deliveryFor(project) {
 
   /** A hook runs only while a turn does, and a background task keeps a finished conversation busy.
    * So whatever is still in the inbox after a few seconds goes to its conversation directly. */
-  let sweeping = false, lookedAt = 0;
+  let sweeping = false, lookedAt = 0, looking = null;
   const going = new Set(); // A slow one never holds up the rest. Each starts Claude Code, so only a few go at once.
   async function sweep(clock = Date.now()) {
     if (sweeping) return;
     sweeping = true;
     try {
-      if (clock - lookedAt >= 30_000) { lookedAt = clock; await lookAgain(clock); }
+      // On its own, because T3 Code or a long history can take a while to answer, and the inbox shouldn't wait for that.
+      if (!looking && clock - lookedAt >= 30_000) { lookedAt = clock; looking = lookAgain(clock).finally(() => { looking = null; }); }
       for (const file of await readdir(inbox()).catch(() => [])) {
         const [, thread, place, round, seq, id] = SIGNAL.exec(file) ?? [];
         if (going.size >= 3) break;
@@ -252,7 +253,7 @@ export function deliveryFor(project) {
     } finally { sweeping = false; }
   }
   /** Everything a sweep started has finished. */
-  const settled = () => Promise.all(going);
+  const settled = () => Promise.all([looking, ...going]);
 
   /** A send that was cut off may have arrived. Nobody should have to notice and tap Resend, so look in the conversation's history.
    * If it isn't there, it goes back in the inbox, once. The recorder takes a revision only once, so a late copy changes nothing. */
@@ -298,16 +299,15 @@ function confirmLater(thread, message, stem) {
   }, 4000).unref();
 }
 
-/** The hook's side. Every project shares one inbox, because a conversation's id is unique on this computer.
- * T3 Code can start a new session in the same thread, so a round of that thread counts too. */
+/** The hook's side. Every project shares one inbox, because a conversation's id is unique on this computer. It goes only by that id. A separate
+ * run started inside a T3 thread carries the thread's name too, and must not take its answers. A new session gets them from T3. */
 export async function receive(thread) {
   if (!uuid.test(thread)) return [];
-  const messages = [], t3 = t3Caller();
+  const messages = [];
   for (const file of await readdir(inbox()).catch(() => [])) {
     const [, owner, key, round, seq, id] = SIGNAL.exec(file) ?? [];
-    if (!owner) continue;
-    const signal = path.join(inbox(), file), dir = path.join(stateHome(), 'projects', key, 'requests', id, round), receipt = path.join(dir, seq + '.steered.json');
-    if (owner !== thread && !(t3 && same(await read(path.join(dir, 'recipient.json')).catch(() => null), { thread, t3 }))) continue;
+    if (owner !== thread) continue;
+    const signal = path.join(inbox(), file), receipt = path.join(stateHome(), 'projects', key, 'requests', id, round, seq + '.steered.json');
     const { message } = await read(signal) ?? {};
     if (message && await claim(signal, receipt)) messages.push(message);
   }

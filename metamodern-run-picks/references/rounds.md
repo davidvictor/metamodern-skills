@@ -36,12 +36,12 @@ T3 Code runs Claude Code and Codex, and closes an idle one after a few minutes. 
 - **`connect` run inside T3** notes the thread. A new session in the same thread keeps the round.
 - **A round asked before the conversation moved to T3** goes to the thread T3 made for it. While the conversation has never run in T3 and is still open in its own app, it is told there.
 - **T3 is not running:** the picks wait, the page says so, and they go when it opens. A conversation that runs in T3 is never resumed outside it.
-- **T3 has no thread for the conversation, or the person archived it:** if it is open in its own app, it is told there. If it is closed, the picks wait and the page says nobody has them yet. They go once T3 has the conversation again. An archived thread is never reopened.
+- **T3 has no thread for the conversation, or the person archived it:** a conversation that never ran in T3 and is open in its own app is told there. Any other waits, and the page says nobody has the picks yet. They go once T3 has the conversation again. An archived thread is never reopened.
 - **To take over a topic whose conversation is archived:** raise `round` in its `questions.json`, add the new questions, and run `picks connect` from the conversation that takes over. A new round has no owner until then. Earlier rounds keep theirs, so bring up an earlier answer that never arrived as a new question.
 - **The conversation waits for an answer to its own question:** the picks wait too. T3 would take them as that answer.
 - **A send was cut off:** Picks looks in the thread. It repeats the message once, and only when the thread is idle and does not have it.
 
-Someone who has T3 Code but does not use it for this work starts the page with `PICKS_T3=off`. Closed conversations then resume as they do without T3.
+Someone who has T3 Code but does not use it for this work runs `picks stop`, then starts the page with `PICKS_T3=off`. A page that is already running keeps the old setting. Closed conversations then resume as they do without T3. A round already tied to a T3 thread still waits, because resuming it elsewhere could run one conversation in two places. So remove the setting before a conversation moves to T3.
 
 Then:
 

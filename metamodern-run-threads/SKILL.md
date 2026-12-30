@@ -45,7 +45,7 @@ Renaming, moving, messaging or archiving existing conversations needs the person
 
 - T3 runs Claude Code and Codex, and starts a closed conversation again when a message arrives. Send with T3's own thread tools.
 - Do not open the same conversation in its old app as well. It would run in two places.
-- T3 does not tell Codex's hooks which thread they run in. When T3 gives a Codex thread a new session, run `threads claim` once more there. It needs no `--replace`.
+- When T3 gives a manager's thread a new session, run `threads claim` once more there. It needs no `--replace`. Claude is reminded to. Codex is not, because T3 does not tell its hooks which thread they run in.
 
 ## While working
 
