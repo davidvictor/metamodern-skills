@@ -40,7 +40,7 @@ export function decisionsIn(id, set, answers) {
   return Object.entries(answers.rounds ?? {}).flatMap(([r, rd]) => {
     const said = (set.questions ?? []).filter(q => answered(q, rd));
     if (!said.length || !rd.savedAt) return [];
-    const words = q => [rd.notes?.[q.id], ...optionNotes(q, rd).map(n => n.text), ...marksOf(rd, q.id).map(m => m.text)].filter(Boolean);
+    const words = q => [...new Set([rd.notes?.[q.id], ...optionNotes(q, rd).map(n => n.text), ...marksOf(rd, q.id).map(m => m.text)])].filter(Boolean);
     const picks = said.map(q => rd.picks?.[q.id]).filter(Boolean);
     return [{ id, round: Number(r), at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
       yes: picks.length > 0 && !picks.every(p => p === 'notyet'),

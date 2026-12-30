@@ -50,7 +50,11 @@ function stands(r: Row): { text: string; state: State; at?: string } | null {
 const wasDone = (r: Row) => !r.parked && !needsNow(r) && !canWait(r) && !unsent(r) && !!stands(r) && (!stands(r)!.at || recent(stands(r)!.at!) || stands(r)!.state !== "done");
 
 const stateIcon = (s: State) => s === "done" ? <Check {...I} /> : s === "stuck" ? <CircleAlert {...I} /> : s === "held" ? <Pause {...I} /> : <LoaderCircle {...I} className="spin" />;
-const Thumb = ({ r }: { r: Row }) => <span className="h-thumb">{r.picture ? <img src={file(r.id, r.picture)} alt="" loading="lazy" /> : r.ask === "words" ? <Send {...I} /> : <MessageSquare {...I} />}</span>;
+/** A picture that has moved or gone leaves its place to the icon. */
+function Thumb({ r }: { r: Row }) {
+  const [gone, setGone] = useState(false);
+  return <span className="h-thumb">{r.picture && !gone ? <img src={file(r.id, r.picture)} alt="" loading="lazy" onError={() => setGone(true)} /> : r.ask === "words" ? <Send {...I} /> : <MessageSquare {...I} />}</span>;
+}
 const Group = ({ title, children }: { title?: string; children: ReactNode }) => <section className="h-sec">{title && <h2>{title}</h2>}<div className="h-group">{children}</div></section>;
 
 /** One tap that can still be taken back. It is saved at once, and sent when the time is up or the page closes. */
@@ -154,7 +158,7 @@ async function sendDraft(r: Row, note: (t: string) => void, refresh: () => Promi
 
 function InboxRow({ r, onOpen }: { r: Row; onOpen?: () => void }) {
   const about = r.ask ? KIND[r.ask] : `${r.exploring ? "Exploring, round" : "Round"} ${r.round}${r.ideas ? `, ${r.ideas} ${r.exploring ? "ideas" : "options"}` : ""}`;
-  const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[r.area ?? (r.ask ? null : r.title), about, r.requester && r.requester !== r.area ? r.requester : null].filter(Boolean).join(" · ")}</span></span></>;
+  const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span></span></>;
   return onOpen ? <button type="button" className="h-row" data-set={r.id} onClick={onOpen}>{inside}<ChevronDown {...I} /></button> : <a className="h-row" data-set={r.id} href={url(r.id)}>{inside}<ChevronRight {...I} /></a>;
 }
 
@@ -249,9 +253,9 @@ function Decisions({ act, archive }: { act: (route: string, body: unknown, text:
     {by === "topic" ? archive("") : <div className={"h-log" + (data?.rules.length ? " has-rules" : "")}>
       <div className="h-stack">{!data ? <p className="muted">Loading</p> : !days.length ? <p className="muted">Nothing yet. Your answers show up here once you send them.</p> : days.map(([name, list]) => <Group key={name} title={name}>{list.map(d => <a className="h-row" key={d.id + d.round} href={url(d.id)}>
         <span className={"h-tick" + (d.yes ? " yes" : "")}>{d.yes ? <Check {...I} /> : d.lines.some(l => l.answer) ? <X {...I} /> : <MessageSquare {...I} />}</span>
-        <span className="h-main"><span className="h-t">{d.title}</span>{d.lines.slice(0, 3).map((l, i) => <span className="h-line" key={i}>{l.answer && <Html as="span" text={d.lines.length > 1 ? `${l.title}: ${l.answer}` : l.answer} />}{l.words.map(w => <q key={w}>{w}</q>)}</span>)}
+        <span className="h-main"><span className="h-t">{d.title}</span>{d.lines.slice(0, 3).map((l, i) => <span className="h-line" key={i}>{l.answer && <Html as="span" text={d.lines.length > 1 ? `${l.title}${/[?.!:]$/.test(l.title) ? "" : ":"} ${l.answer}` : l.answer} />}{l.words.map(w => <q key={w}>{w}</q>)}</span>)}
           {d.lines.length > 3 && <span className="h-m">and {d.lines.length - 3} more</span>}<span className="h-m">{[d.area, `Round ${d.round}`, time(d.at)].filter(Boolean).join(" · ")}</span></span>
-        {d.picture && <span className="h-thumb"><img src={file(d.id, d.picture)} alt="" loading="lazy" /></span>}</a>)}</Group>)}
+        {d.picture && <span className="h-thumb"><img src={file(d.id, d.picture)} alt="" loading="lazy" onError={e => { e.currentTarget.parentElement!.hidden = true; }} /></span>}</a>)}</Group>)}
         {!!data && data.decisions.length > more && <Button type="button" variant="secondary" size="sm" onClick={() => setMore(more + 60)}>Show earlier</Button>}</div>
       {!!data?.rules.length && <Group title="Rules you’ve set">{data.rules.map(r => <label className="h-rule" key={r.id}><span><b>{r.text}</b>{r.said && <span className="h-m">“{r.said}”</span>}</span>
         <input type="checkbox" role="switch" checked={r.on} onChange={e => { const on = e.target.checked; void act("/picks/_rules", { id: r.id, on }, on ? "On" : "Off. You’ll be asked again").then(read); }} /></label>)}</Group>}
@@ -275,13 +279,13 @@ function BoardTab({ rows }: { rows: Row[] }) {
   const name = (branch: string) => work.find(w => w.branch === branch)?.title ?? branch;
   const state = (w: Work): [string, boolean] => w.row?.needs && w.stage < 3 ? [w.row.ask === "finished" ? "Needs your answer" : "Has a question for you", true] : w.stage === 1 ? ["When you have time", false] : w.waits.length ? ["Waits for: " + name(w.waits[0]) + (w.waits.length > 1 ? `, and ${w.waits.length - 1} more` : ""), false] : still(w) ? [`Still for ${days(w)} days`, false] : ["", false];
   const areas = [...new Set(shown.map(w => w.area ?? "No area yet"))].sort((a, b) => Number(a === "No area yet") - Number(b === "No area yet") || a.localeCompare(b)), inArea = (a: string) => shown.filter(w => (w.area ?? "No area yet") === a);
-  const isShut = (a: string) => shut ? shut.includes(a) : !inArea(a).some(w => state(w)[1]);
+  const isShut = (a: string) => shut ? shut.includes(a) : areas.length > 1 && !inArea(a).some(w => state(w)[1]);
   const flip = (a: string) => setShut(isShut(a) ? areas.filter(x => isShut(x) && x !== a) : [...areas.filter(isShut), a]);
   const track = (w: Work) => <span className="h-track"><span className="h-steps" data-stage={w.stage} data-you={w.row?.needs && w.stage === 1 ? 1 : 0}>{STAGES.map((s, i) => <i key={s} data-on={i <= w.stage ? 1 : 0} />)}</span><span className="h-m">{STAGES[w.stage]}</span></span>;
   const piece = (w: Work, kid = false) => { const [t, you] = state(w); return <button type="button" key={key(w)} className={"h-piece" + (kid ? " kid" : "") + (w.small ? " small" : "")} onClick={() => setCard(key(w))}><span className="h-main"><span className="h-t">{w.title}</span>{t && <span className={"h-m" + (you ? " you" : "")}>{t}</span>}</span>{track(w)}</button>; };
   const pick = work.find(w => key(w) === card), holds = pick?.branch ? work.filter(w => w.waits.includes(pick.branch)) : [];
   return <><div className="h-top"><h1>Where the work is</h1><p className={"h-m" + (board.stale ? " you" : "")} role="status">{board.stale ? (board.at ? `Can’t read Git right now. This is from ${time(board.at)}` : "Can’t read Git right now") : `Read from Git and Picks at ${time(board.at!)}`}</p></div>
-    {areas.length ? <div className="h-group">{areas.map(a => { const list = inArea(a).sort((x, y) => Number(x.small) - Number(y.small) || y.stage - x.stage), top = list.find(w => state(w)[1]) ?? list.find(w => !w.small) ?? list[0], [t, you] = state(top), moving = list.filter(w => w.stage < 3).length, joined = list.length - moving;
+    {areas.length ? <div className="h-group">{areas.map(a => { const list = inArea(a).sort((x, y) => Number(x.small) - Number(y.small) || y.stage - x.stage), top = list.find(w => state(w)[1]) ?? list.find(w => w.stage < 3 && !w.small) ?? list.find(w => w.stage < 3) ?? list[0], [t, you] = state(top), moving = list.filter(w => w.stage < 3).length, joined = list.length - moving;
       return <div className="h-area" key={a}><button type="button" className="h-ah" aria-expanded={!isShut(a)} onClick={() => flip(a)}><ChevronRight {...I} /><b>{a}</b><span className={"h-m" + (you ? " you" : "")}>{isShut(a) && top.title + (t ? ". " + t : "")}</span><span className="h-m">{[moving && moving + " moving", joined && joined + " on main"].filter(Boolean).join(", ")}</span></button>
         {!isShut(a) && <div className="h-in">{list.filter(w => !list.some(p => p !== w && w.part && p.branch === w.part)).map(w => <div key={key(w)}>{piece(w)}{list.filter(k => k !== w && k.part && k.part === w.branch).map(k => piece(k, true))}</div>)}</div>}</div>; })}</div> : <p className="muted">Nothing is moving.</p>}
     {!!quiet.length && <section className="h-sec"><button type="button" className="linkish h-old" aria-expanded={old} onClick={() => setOld(!old)}>{quiet.length} {quiet.length === 1 ? "branch hasn’t" : "branches haven’t"} moved in {board.quiet} days</button>{old && <div className="h-group h-quiet">{quiet.sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed)).map(w => piece(w))}</div>}</section>}

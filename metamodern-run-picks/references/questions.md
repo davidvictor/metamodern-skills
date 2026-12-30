@@ -38,6 +38,24 @@ An option has `v`, `name`, `img`, `alt`, `words`, and optionally `caption`, `max
 
 Text takes `**bold**` and `[words](https://link)`. Nothing else is read as markup.
 
+## Exploring
+
+Mark a `several` question `"exploring": true` to find out what is worth pushing. Each option then has Pick, Take further, No and its own comment. Taking ideas further settles nothing. A pick settles that question and ends its exploring.
+
+Show ideas that differ in kind, say what each is good at and weak at, and recommend none. An exploring question never goes in `waiting`. With `"exploreFirst": true` in `picks.config.json`, a design topic must explore until the person narrows it. Then put their words in `"narrowed"` on the question.
+
+## Asks
+
+An ask is a topic with one question that the person answers on the home page. `picks new <topic> --ask <kind> --area "<area>"` writes the shape. These fields go beside `questions`:
+
+| Field | What it holds |
+| --- | --- |
+| `area` | Whose work it is. Ordinary topics can have it too, and it groups the board. |
+| `ask` | `{kind, quote, names, habit}`. `quote` is the exact text that will go out. `names` lists new names. `habit` is `{id, rule}`: after five yeses in a row the page offers `rule` to the person. |
+| `branch` | The branch this is about. It links the topic to its card on the board. |
+| `builds` | Optional. What is built on it, shown before Put back. |
+| `progress` | What happened since. Only `picks progress` and the page write it. |
+
 ## Writing them
 
 - One decision per question. If the title needs "and", split it.
