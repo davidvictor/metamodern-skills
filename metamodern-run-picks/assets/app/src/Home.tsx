@@ -43,9 +43,14 @@ const unsent = (r: Row) => live(r) && !!r.pending;
 const needsNow = (r: Row) => live(r) && !unsent(r) && r.needs > 0 && !r.later;
 const canWait = (r: Row) => live(r) && !unsent(r) && r.open > 0 && !needsNow(r);
 const recent = (at: string) => Date.now() - Date.parse(at) < 4 * 864e5;
+const stuck: Record<string, (who: string) => string> = {
+  off: who => `${who} gets your answer when T3 Code is open`,
+  asking: who => `${who} asked you something in T3 Code. Your answer here goes in after that`,
+  lost: who => `Open ${who} in T3 Code to give it your answer`,
+};
 /** What happened to something since the person's yes. An answer that has not arrived comes before anything else. */
 function stands(r: Row): { text: string; state: State; at?: string } | null {
-  if (r.delivery === "waiting" && (r.detail || r.ask)) return { text: r.detail ? `${who(r)} hasn’t got your answer. Trying again` : `On its way to ${who(r)}`, state: r.detail ? "stuck" : "doing" };
+  if (r.delivery === "waiting" && (r.detail || r.ask)) return { text: r.detail ? stuck[r.detail]?.(who(r)) ?? `${who(r)} hasn’t got your answer. Trying again` : `On its way to ${who(r)}`, state: r.detail ? "stuck" : "doing" };
   if (r.delivery === "unconfirmed") return { text: `Checking that ${who(r)} got your answer`, state: "doing" };
   if (r.progress) return { text: r.progress.text, state: r.progress.state, at: r.progress.at };
   return r.ask && r.yes ? { text: r.yes === "notyet" ? `${who(r)} has your answer` : `Sent to ${who(r)}`, state: "doing" } : null;

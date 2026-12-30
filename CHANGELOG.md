@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.38.0 — 2026-12-30
+
+- `metamodern-run-picks` 0.7.0 reaches conversations that run in T3 Code. T3 closes an idle session after a few minutes. Picks took that for a closed conversation and resumed it itself, outside T3, where the reply didn't show and one conversation could run in two places. Now the message goes to the T3 thread through T3's own command, whether it is open, busy or closed.
+  - `connect` notes the T3 thread, so a new session in it keeps the round. A round asked before the move goes to the thread T3 made for that conversation.
+  - Without T3 running, the picks wait and the page says so. A conversation that runs in T3 is never resumed outside it, also when its thread can't be found.
+  - T3 takes a message to a thread with an open question as the answer to that question. Picks waits until the person has answered it.
+  - A send that was cut off is looked for in the thread. T3's queue doesn't show, so a busy thread is no proof that it's missing. It is sent once more only when the thread is idle and doesn't have it.
+  - Claude Code and Codex without T3 work as before. `PICKS_T3` names another command, and `PICKS_T3=off` turns this off.
+  - Tests: PD-19 to PD-26. Also tried with one real Claude and one real Codex thread in T3 Code 0.1.18.
+- `metamodern-run-threads` 0.2.0 ties a claim to the T3 thread when there is one. Claims made before the move still work. `init` adds the reminder to `.codex/hooks.json` too, which Codex runs once the person trusts it. Tests: TH-06, TH-07.
+
 ## 1.37.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.6.0 has a new board: how many are joining, being worked on, finished this week and on hold, then what is being worked on, finished and on hold as lists, in that order. **Finished** is by day, with a picture. The board writes a line down the first time it sees a titled branch on main, so the line stays after the branch is gone. When main has an upstream, work counts once it is pushed. `picks finished <id> --title "Title" --area "Checkout" --commit <commit>` names older work or corrects a line, and `--picture` can be any picture in the project. A link is followed only inside the project or into the folder pictures were moved to. Areas in `board.tools` fold into one line at the end of a day. `board.joins` is the area of branches that only bring others together, so those are never listed as finished. **On hold** says why, from `--why`. A menu shows one area. `--state out` is for work that went into main and was taken out again, which Git can't tell. Tests: PH-18, PV-01, PV-07, PV-13.

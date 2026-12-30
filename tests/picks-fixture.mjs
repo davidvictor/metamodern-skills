@@ -13,7 +13,7 @@ export const OTHER = "99999999-2222-4333-8444-555555555555"
 export async function makeHome() {
   const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "picks-test-")))
   const env = { ...process.env, HOME: home, PICKS_HOME: path.join(home, ".metamodern/picks"), PICKS_LOG: path.join(home, "calls.log"), PICKS_STATE: path.join(home, "live.json"), CLAUDE_CONFIG_DIR: path.join(home, ".claude") }
-  for (const key of ["CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_SESSION_ID"]) delete env[key]
+  for (const key of ["CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_SESSION_ID", ...Object.keys(env).filter(key => key.startsWith("T3"))]) delete env[key]
   // One stand-in answers as either app. It logs each call, and live.json says which conversations are running.
   const stub = path.join(home, "app.mjs")
   await fs.writeFile(stub, `#!/usr/bin/env node
@@ -42,8 +42,28 @@ else for await (const line of readline.createInterface({ input: process.stdin })
 }
 `, { mode: 0o755 })
   env.PICKS_CLAUDE = env.PICKS_CODEX = stub
+  // A stand-in for T3 Code's command. t3.json holds its threads, and without it T3 isn't running. A busy thread's queue doesn't show, as in T3.
+  const t3 = path.join(home, "t3.mjs"), threads = path.join(home, "t3.json")
+  await fs.writeFile(t3, `#!/usr/bin/env node
+import fs from "node:fs"
+const file = ${JSON.stringify(threads)}, stop = words => { console.error(words); process.exit(1) }
+if (!fs.existsSync(file)) stop("No running T3 Code server uses /home/.t3. Start T3 Code, then retry.")
+const all = JSON.parse(fs.readFileSync(file, "utf8")), args = process.argv.slice(2), id = args[1] === "show" ? args.at(-1) : args.at(-2), thread = all[id]
+if (process.env.T3CODE_THREAD_ID) stop("this would speak for another thread")
+if (!thread) stop("Thread " + id + " is no longer available. Thread ids belong to one environment.")
+const { said = [], ran = true, busy = false, asking = 0, queue = [] } = thread
+if (args[1] === "show") console.log(JSON.stringify({ thread: { threadId: id, status: busy ? "running" : "idle", activeRunId: busy ? "run" : null, latestRunId: ran ? "run" : null, itemCount: said.length, pendingRequestCount: asking }, messages: said.slice(said.length - Number(args[args.indexOf("--messages") + 1])).map(text => ({ role: "user", text })) }))
+else {
+  if (thread.lose) stop("Could not reach the T3 Code server at http://127.0.0.1:1. fetch failed")
+  thread[busy ? "queue" : "said"] = [...(busy ? queue : said), args.at(-1)]; thread.ran = true
+  fs.writeFileSync(file, JSON.stringify(all)); fs.appendFileSync(process.env.PICKS_LOG, JSON.stringify({ t3: id, message: args.at(-1) }) + "\\n")
+  if (thread.mute) stop("Could not reach the T3 Code server at http://127.0.0.1:1. fetch failed")
+  console.log(JSON.stringify({ threadId: id, delivery: busy ? "queued" : "started" }))
+}
+`, { mode: 0o755 })
+  env.PICKS_T3 = "off"
   await fs.writeFile(env.PICKS_STATE, "{}")
-  return { home, env, live: state => fs.writeFile(env.PICKS_STATE, JSON.stringify(state)),
+  return { home, env, t3: { command: t3, set: all => (all ? fs.writeFile(threads, JSON.stringify(all)) : fs.rm(threads, { force: true })), get: async id => JSON.parse(await fs.readFile(threads, "utf8"))[id] }, live: state => fs.writeFile(env.PICKS_STATE, JSON.stringify(state)),
     calls: async () => (await fs.readFile(env.PICKS_LOG, "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => JSON.parse(line)) }
 }
 

@@ -9,6 +9,7 @@ import { readQuestions } from './history.mjs';
 import { CLI, VERSION } from './project.mjs';
 import { pictureFile, site } from './routes.mjs';
 import { picturesOf } from './rules.mjs';
+import { T3_KEYS } from './t3.mjs';
 
 const VIEWER = 'metamodern-picks';
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
@@ -185,7 +186,7 @@ export async function ensureRunning(project) {
   mkdirSync(project.state, { recursive: true, mode: 0o700 });
   const log = openSync(path.join(project.state, 'server.log'), 'a', 0o600);
   const env = { ...process.env };
-  for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDE_CODE_SESSION_ID']) delete env[key];
+  for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', ...T3_KEYS]) delete env[key];
   spawn(process.execPath, [CLI, 'serve'], { cwd: project.root, env, detached: true, stdio: ['ignore', log, log] }).unref();
   for (let i = 0; i < 40; i++) {
     await wait(150);

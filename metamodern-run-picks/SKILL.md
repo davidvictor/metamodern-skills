@@ -107,6 +107,7 @@ What each answer means:
 
 - The page runs on this computer while it is on. `picks connect` and `picks link` start it when it has stopped. It does not start by itself after a restart.
 - Claude Code reads the hook at start. A conversation that was already open when `init` ran does not receive picks by itself until it is restarted. Use Copy my picks there.
+- In T3 Code, picks go to the T3 thread and wait while T3 is closed. See [Conversations in T3 Code](references/rounds.md#conversations-in-t3-code).
 - Phone access needs Tailscale, and the person runs the one command that changes it. See [Install and settings](references/install.md#phone-access).
 - `check` and the cut-outs need a headless Chromium. Everything else works without it.
 

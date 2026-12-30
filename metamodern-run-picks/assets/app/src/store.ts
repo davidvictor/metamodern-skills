@@ -8,7 +8,7 @@ import type { Answers, Cur, Mark, Question, QuestionSet, Round, Stance } from ".
 
 type SendMode = "steer" | "queue" | "again";
 type Delivery = "waiting" | "sent" | "unconfirmed" | "queued" | "steered" | "recorded";
-type Recipient = { name: string; app: "codex" | "claude"; delivery?: Delivery | null; detail?: "closed" | "held" | "problem" };
+type Recipient = { name: string; app: "codex" | "claude"; delivery?: Delivery | null; detail?: "closed" | "held" | "off" | "lost" | "asking" | "problem"; t3?: string };
 type Status = { text: string; tone: "ok" | "busy" | "bad" | "idle" };
 export type SetEntry = { delivery?: Delivery | null; requester?: string; threadId?: string; pending?: boolean; id: string; title: string; round: number; date: string; open: number; done: boolean; parked?: string | null };
 type Meta = { canPark: boolean; parked: string | null };

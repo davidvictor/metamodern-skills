@@ -53,6 +53,12 @@ function pages({ folder }) {
   });
 }
 
+const uuid = /^[0-9a-f-]{36}$/i, T3_ID = /^[a-z0-9][\w:.-]{0,199}$/i;
+/** This conversation: its own id, and T3 Code's thread when it runs there. T3 can start a new session in the same thread, so its thread counts first. */
+const caller = (id = process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID) => ({ id, t3: T3_ID.test(process.env.T3CODE_THREAD_ID ?? '') ? process.env.T3CODE_THREAD_ID : undefined });
+/** A claim made before the move to T3 Code names only the conversation. T3's thread for it carries that id. */
+const same = (claim, me) => claim.id === me.id || (!!me.t3 && (claim.t3 ? claim.t3 === me.t3 : [`import:claudeAgent:${claim.id}`, `import:codex:${claim.id}`].includes(me.t3)));
+
 /** The same line in every project, so a shared repository works on any computer. */
 const HOOK = 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; export PATH; '
   + `for f in "$HOME/.agents/skills/${NAME}/scripts/threads.mjs" "$HOME/.claude/skills/${NAME}/scripts/threads.mjs"; do `
@@ -93,7 +99,7 @@ function init(flags) {
   const about = path.join(folder, 'README.md'), first = path.join(folder, 'coordinator.md');
   if (!existsSync(about)) writes.set(about, `# Who looks after what\n\nOne page here for each manager. A page says what the job is, never where the work stands. The base rules are in the \`${NAME}\` skill. Run its \`rules\` command to read them with the ones below.\n\n## Rules of this project\n\nThese win over the base rules.\n\n`);
   if (!existsSync(first)) writes.set(first, page({ name: 'Coordinator', owns: '', person, about: 'the order of work, disagreements between managers, and anything without a manager. You don’t pass messages along.' }));
-  if (!flags['no-hooks']) { const file = path.join(root, '.claude/settings.json'); writes.set(file, withHook(read(file))); }
+  if (!flags['no-hooks']) for (const name of ['.claude/settings.json', '.codex/hooks.json']) { const file = path.join(root, name); writes.set(file, withHook(read(file))); }
   if (!flags['no-instructions']) {
     const agents = path.join(root, 'AGENTS.md'), claude = path.join(root, 'CLAUDE.md');
     if (existsSync(agents) || !existsSync(claude)) writes.set(agents, withBlock(read(agents), instruction(person, rel)));
@@ -134,12 +140,12 @@ const commands = {
     for (const o of overlaps(pages(project))) console.log('  note: ' + o);
   },
   claim(flags, name) {
-    const project = load(), id = process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_THREAD_ID, mine = find(pages(project), name);
+    const project = load(), me = caller(), mine = find(pages(project), name);
     const file = claimsFile(project.root), claims = readJSON(file, {}), holder = claims[mine.name];
-    if (!/^[0-9a-f-]{36}$/i.test(id ?? '')) throw Error('Run this from the conversation that is the manager.');
-    if (holder && holder.id !== id && !flags.replace) throw Error(`Another conversation has ${mine.name} since ${holder.at.slice(0, 10)}. Add --replace when it has handed over.`);
-    for (const [other, held] of Object.entries(claims)) if (held.id === id) delete claims[other];
-    claims[mine.name] = { id, at: new Date().toISOString() };
+    if (!uuid.test(me.id ?? '')) throw Error('Run this from the conversation that is the manager.');
+    if (holder && !same(holder, me) && !flags.replace) throw Error(`Another conversation has ${mine.name} since ${holder.at.slice(0, 10)}. Add --replace when it has handed over.`);
+    for (const [other, held] of Object.entries(claims)) if (same(held, me)) delete claims[other];
+    claims[mine.name] = { ...me, at: new Date().toISOString() };
     write(file, JSON.stringify(claims, null, 2) + '\n');
     console.log(`This conversation is ${mine.name}. Your page:\n\n${mine.text}`);
   },
@@ -170,7 +176,7 @@ const commands = {
       let input = '';
       for await (const part of process.stdin) input += part;
       const { session_id: id, cwd } = JSON.parse(input), project = load(cwd), claims = readJSON(claimsFile(project.root), {});
-      const name = Object.keys(claims).find(n => claims[n].id === id), mine = name && pages(project).find(p => p.name === name);
+      const me = caller(id), name = Object.keys(claims).find(n => same(claims[n], me)), mine = name && pages(project).find(p => p.name === name);
       if (mine) {
         const own = ownRules(project), body = mine.text.replace(/^---\n[^]*?\n---\n/, '');
         out = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `You are ${mine.name} in this project. Your page is ${project.rel}/${mine.file}:\n${body}${own ? `\nRules of this project:\n\n${own}\n` : ''}\nThe base rules are in the ${NAME} skill.` } };
