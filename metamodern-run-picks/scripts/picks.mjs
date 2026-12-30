@@ -31,6 +31,12 @@ A round
 The board
   board                                    where every branch is, read from Git
   branch <name> --title "Title" --area "Checkout" [--waits <branch>] [--part <branch>]
+         [--state hold|finished|moving]    on hold and finished leave the count until the branch moves again
+                                  out: it went into main and was taken out again
+         [--why "One sentence"]            why it is on hold
+  finished <id> --title "Title" --area "Checkout" --commit <commit>
+         [--at 2026-01-31] [--topic <topic>] [--picture docs/cart.webp] [--link <address>]   name something finished before it had a title
+  finished <id> --off                      take a line out of the finished list
   rules                                    the rules the person set, on or off
 
 Keep it tidy
@@ -40,7 +46,7 @@ Keep it tidy
   serve --keep                             for a login service: waits while another one runs`;
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
-  person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
+  person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
   'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
@@ -106,15 +112,23 @@ const commands = {
   async board() {
     const project = loadProject(), { boardFor } = await import('./lib/board.mjs'), it = boardFor(project);
     if (!it) throw Error('This project has no board. Add "board": true to picks.config.json, or {"repo": "folder", "main": "main"}.');
-    const { cards } = await it.board();
-    for (const c of cards.filter(c => !c.joined).sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed))) console.log(`${c.title}${c.named ? '' : ' (no title yet)'} · ${c.area ?? 'no area'} · ${c.branch} · ${c.files} file${c.files === 1 ? '' : 's'}${c.waits.length ? ' · waits for ' + c.waits.join(', ') : ''}`);
+    const { cards, finished } = await it.board(), listed = new Set(finished.map(f => f.id));
+    for (const c of cards.filter(c => !c.joined).sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed))) console.log(`${c.title}${c.named ? '' : ' (no title yet)'} · ${c.area ?? 'no area'} · ${c.branch} · ${c.files} file${c.files === 1 ? '' : 's'}${c.state ? ' · ' + (c.state === 'hold' ? 'on hold' : c.state) : ''}${c.inside ? ' · part of ' + c.inside : ''}${c.waits.length ? ' · waits for ' + c.waits.join(', ') : ''}`);
+    for (const c of cards.filter(c => c.joined && !c.fresh && !listed.has(c.branch) && !(c.named && c.area))) console.log(`${c.branch} is on ${project.board.main} without a title and an area, so the board can't list it as finished.`);
     console.log(`${cards.filter(c => !c.joined).length} open, ${cards.filter(c => c.joined).length} on ${project.board.main}.`);
   },
   async branch() {
     const project = loadProject(), { boardFor } = await import('./lib/board.mjs'), it = boardFor(project);
     if (!it || !id) throw Error('Name a branch, in a project that has a board.');
-    await it.name(id, { title: flags.title, area: flags.area, waits: flags.waits, part: flags.part });
+    await it.name(id, { title: flags.title, area: flags.area, waits: flags.waits, part: flags.part, state: flags.state, why: flags.why });
     console.log('Saved with the branch.');
+  },
+  async finished() {
+    const project = loadProject(), { boardFor } = await import('./lib/board.mjs'), it = boardFor(project);
+    if (!it) throw Error('This project has no board.');
+    if (!id) { const { finished } = await it.board(); for (const f of finished) console.log(`${f.at.slice(0, 10)} · ${f.title} · ${f.area} · ${f.id}`); return; }
+    if (flags.off) await it.drop(id); else await it.done(id, { title: flags.title, area: flags.area, commit: flags.commit, at: flags.at, topic: flags.topic, picture: flags.picture, link: flags.link });
+    console.log(flags.off ? 'Taken out.' : 'In the finished list.');
   },
   async rules() {
     const project = loadProject(), { rulesFor } = await import('./lib/home.mjs'), list = await rulesFor(project).read();

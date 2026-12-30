@@ -36,6 +36,7 @@ const LIMIT = 256_000;
 
 const send = (res, status, body, type = 'text/plain; charset=utf-8') => { res.writeHead(status, { 'content-type': type }).end(body); return true; };
 const json = (res, status, data) => send(res, status, JSON.stringify(data), TYPES['.json']);
+const plain = part => { try { return decodeURIComponent(part ?? ''); } catch { return ''; } };
 const readJSON = async file => JSON.parse(await readFile(file, 'utf8'));
 /** A missing answer file is a first visit. Never replace one that could not be read. */
 const savedAnswers = dir => readJSON(path.join(dir, 'answers.json')).catch(error => {
@@ -247,8 +248,8 @@ export function site(project) {
   /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
   const homeData = oneAtATime(async () => {
     const [list, off, set, all] = await Promise.all([listAll(), later.read(), rules.read(), decided()]);
-    // What the rest of the work waits for: a branch on the board that is built on this topic's branch. Only something put off until then needs it.
-    const until = board && list.some(row => off[row.id]?.until === 'needed'), held = new Set(until ? (await board.board()).cards.flatMap(c => c.waits) : []);
+    // What the rest of the work waits for: a branch someone said waits for this topic's branch, or a moving one it is part of. Only something put off until then needs it.
+    const until = board && list.some(row => off[row.id]?.until === 'needed'), held = new Set(until ? (await board.board()).cards.flatMap(c => c.inside ? [...c.waits, c.branch] : c.waits) : []);
     const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
     return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board };
   });
@@ -300,6 +301,14 @@ export function site(project) {
       if (id === '_list' && get) return json(res, 200, await listAll());
       if (id === '_home' && get) return json(res, 200, await homeData());
       if (id === '_decisions' && get) return json(res, 200, { decisions: (await decided()).map(({ habit, ...d }) => d), rules: await rules.read() });
+      // A finished line can show a picture from anywhere in the project. Only pictures in that list are served. A branch's name can have a slash,
+      // so the page writes it encoded twice.
+      if (id === '_finished' && get) {
+        const picture = !rest.length && await board?.picture(plain(what));
+        if (!picture || !TYPES[path.extname(picture).toLowerCase()]?.startsWith('image/') || !existsSync(picture)) return send(res, 404, 'Not found');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
+        return send(res, 200, await readFile(picture), TYPES[path.extname(picture).toLowerCase()]);
+      }
       if (id === '_board' && get) return board ? json(res, 200, await board.board()) : send(res, 404, 'No board');
       if (['_later', '_rules'].includes(id) && post) {
         if (req.headers['content-type']?.split(';')[0] !== 'application/json' || !req.headers.origin) return send(res, 403, 'Not here');

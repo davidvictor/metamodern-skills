@@ -36,7 +36,7 @@ After `init`, restart open Claude Code and Codex conversations. Codex asks the p
 | `checks` | A `.mjs` file with rules only this project has. Its default export gets the questions and `{id, home, dir, answers}`, and returns `{problems, notes}`. `check` adds them to its own. |
 | `skill` | The project's own skill for Picks, when it has one. A submitted round names it in place of this one. |
 | `exploreFirst` | `true` when design questions explore until the person narrows them. |
-| `board` | `true` to show this repository's branches, or `{"repo": "folder", "main": "main", "small": 15, "quiet": 4}`. `repo` is a folder in the project. `small` is how many files a small piece changes at most. `quiet` is how many days until a branch counts as still. |
+| `board` | `true` to show this repository's branches, or `{"repo": "folder", "main": "main", "small": 15, "quiet": 4}`. `repo` is a folder in the project. `small` is how many files a small piece changes at most. `quiet` is how many days until a branch counts as still. `tools` is a list of areas that fold into one line, such as `["Tools"]`. `joins` is the area of branches that only bring others together. |
 | `port` | The page's port. Each project gets its own by default. |
 | `theme.accent` | One color, or one each for Light and Dark. It marks only what acts: the main button, a pick, the count. |
 | `theme.onAccent` | The color of words on the accent. Worked out when left out. |

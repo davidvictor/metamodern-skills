@@ -171,7 +171,7 @@ test("PH-10 the board reads stages, sizes and waits from Git, and never writes t
   const it = boardFor(loadProject(root)), heads = () => git("for-each-ref", "refs/heads"), was = heads()
   const card = async name => (await it.board()).cards.find(c => c.branch === name)
   assert.deepEqual([(await card("flash")).joined, (await card("bar")).joined, (await card("bar")).small], [true, false, false])
-  assert.deepEqual((await card("store")).waits, ["bar"])
+  assert.deepEqual([(await card("store")).waits, (await card("bar")).inside], [[], "store"], "what a branch already holds is part of it, not something it waits for")
   assert.deepEqual((await card("skies")).waits, [], "they share one commit, and Git cannot say which comes first")
   await run(mine, root, "branch", "skies", "--title", "Painted skies", "--area", "Navigation", "--waits", "bar")
   await it.board(); await it.settled()
@@ -185,6 +185,112 @@ test("PH-10 the board reads stages, sizes and waits from Git, and never writes t
   const broken = (await get("/picks/_board")).data
   assert.deepEqual([broken.stale, broken.cards.length], [true, 4], "the last good reading stays, and says so")
   assert.equal((await get("/picks/_home")).status, 200, "and the inbox still works")
+})
+
+test("PH-17 a group is one branch with its parts, and on hold and finished last until the branch moves", async () => {
+  const commit = async (file, message) => { await fs.writeFile(path.join(root, file), message); git("add", file); git("commit", "-qm", message) }
+  git("init", "-q", "-b", "main"); await commit("a.txt", "start")
+  for (const name of ["bar", "sky", "idea"]) { git("checkout", "-qb", name, "main"); await commit(name + ".txt", name) }
+  git("checkout", "-qb", "together", "main"); git("merge", "-q", "--no-edit", "--no-ff", "bar"); git("merge", "-q", "--no-edit", "--no-ff", "sky"); git("branch", "same-place")
+  await config({ board: true })
+  const it = boardFor(loadProject(root)), look = async () => { await it.board(); await it.settled(); return Object.fromEntries((await it.board()).cards.map(c => [c.branch, c])) }
+  const group = cards => ["bar", "sky", "same-place", "together", "idea"].map(n => cards[n].inside)
+  assert.deepEqual(group(await look()), ["same-place", "same-place", null, "same-place", null], "every part is under one branch, also with two at the same commit")
+  await run(mine, root, "branch", "together", "--title", "Tonight's group")
+  assert.deepEqual(group(await look()), ["together", "together", "together", null, null], "the one with a title keeps the other")
+  await run(mine, root, "branch", "idea", "--state", "hold"); await run(mine, root, "branch", "bar", "--state", "finished")
+  let cards = await look()
+  assert.deepEqual([cards.idea.state, cards.bar.state, cards.bar.inside, cards.sky.state], ["hold", "finished", null, null])
+  assert.match((await run(mine, root, "board")).stdout, /idea · .*on hold/)
+  assert.notEqual((await run(mine, root, "branch", "idea", "--state", "later")).code, 0)
+  git("checkout", "-q", "idea"); await commit("idea2.txt", "again"); assert.equal((await look()).idea.state, null, "a new commit means it is moving again")
+  await run(mine, root, "branch", "bar", "--state", "moving"); assert.equal((await look()).bar.state, null)
+  git("checkout", "-qb", "small", "main"); await commit("small.txt", "small"); git("checkout", "-qb", "copied", "small"); await commit("copied.txt", "copied"); git("checkout", "-q", "together"); git("cherry-pick", "small", "copied"); await commit("copied.txt", "and changed later")
+  const objects = git("count-objects"); cards = await look()
+  assert.deepEqual([cards.copied.inside, cards.small.inside, git("count-objects")], ["together", "together", objects], "a copy counts too, and looking leaves nothing in the repository")
+  // Main moves on, a part takes main in with a merge of its own, and then the group joins.
+  git("checkout", "-q", "main"); await commit("b.txt", "more"); git("checkout", "-q", "sky"); git("merge", "-q", "--no-edit", "main")
+  git("checkout", "-q", "main"); git("merge", "-q", "--no-edit", "--no-ff", "together"); cards = await look()
+  assert.deepEqual(["together", "bar", "sky", "same-place", "copied", "idea"].map(n => cards[n].joined), [true, true, true, true, true, false], "a last commit that is only a merge does not keep a part on the board")
+})
+
+test("PH-18 finished is what main has, with its title, after the branch is gone, and only once it is pushed", async () => {
+  const commit = async (file, message) => { await fs.writeFile(path.join(root, file), message); git("add", file); git("commit", "-qm", message) }
+  git("init", "-q", "-b", "main"); await commit("a.txt", "start")
+  git("checkout", "-qb", "cart"); await commit("cart.txt", "cart"); git("checkout", "-q", "main"); git("branch", "brand-new")
+  await config({ board: { tools: ["Tools"], joins: "Joining" } })
+  const it = boardFor(loadProject(root)), look = async () => { await it.board(); await it.settled(); return it.board() }, titles = b => b.finished.map(f => f.title)
+  await run(mine, root, "branch", "cart", "--title", "The cart in a sheet", "--area", "Checkout"); await run(mine, root, "branch", "brand-new", "--title", "Not begun", "--area", "Checkout")
+  assert.deepEqual(titles(await look()), [], "a new branch with nothing in it is not finished")
+  const remote = path.join(root, "..", path.basename(root) + "-remote.git"); git("init", "-q", "--bare", remote); git("remote", "add", "origin", remote); git("push", "-q", "-u", "origin", "main")
+  git("merge", "-q", "--ff-only", "cart"); let b = await look()
+  assert.deepEqual([titles(b), b.cards.find(c => c.branch === "cart").landed], [[], true], "on main here, and not pushed yet")
+  git("push", "-q"); assert.deepEqual(titles(await look()), ["The cart in a sheet"], "a branch that was seen open counts, also when main just moved up to it")
+  git("branch", "-D", "cart"); assert.deepEqual(titles(await look()), ["The cart in a sheet"], "its line stays")
+  await commit("t.txt", "faster tests"); const hash = git("rev-parse", "HEAD").trim()
+  assert.notEqual((await run(mine, root, "finished", "tests", "--title", "Faster tests", "--area", "Tools", "--commit", hash)).code, 0, "not before it is pushed")
+  git("push", "-q"); assert.equal((await run(mine, root, "finished", "tests", "--title", "Faster tests", "--area", "Tools", "--commit", hash, "--picture", "shot.png")).code, 0)
+  b = await look(); assert.deepEqual([b.finished.find(f => f.id === "tests").tools, b.finished.length], [true, 2])
+  assert.notEqual((await run(mine, root, "finished", "x", "--title", "X", "--area", "Y", "--at", "2026-01-31", "--picture", "../secret.png")).code, 0, "a picture stays inside the project")
+  await fs.writeFile(path.join(root, "shot.png"), "png"); await open()
+  assert.equal((await get("/picks/_finished/tests")).status, 200); assert.equal((await get("/picks/_finished/cart")).status, 404); assert.notEqual((await get("/picks/_finished/..%2Fpicks.config.json")).status, 200)
+  const away = await fs.mkdtemp(path.join(root, "..", "away-")); await fs.writeFile(path.join(away, "shot.png"), "png")
+  await fs.rm(path.join(root, "shot.png")); await fs.symlink(path.join(away, "shot.png"), path.join(root, "shot.png"))
+  assert.equal((await get("/picks/_finished/tests")).status, 404, "a link never leads out of the project")
+  const { state } = loadProject(root), phone = path.join(state, "phone.json"); await fs.mkdir(state, { recursive: true }); await fs.writeFile(phone, JSON.stringify({ pictures: away }))
+  assert.equal((await get("/picks/_finished/tests")).status, 200, "except into the folder the person moved pictures to")
+  await fs.rm(phone); await fs.rm(away, { recursive: true }); assert.equal((await get("/picks/_finished/tests")).status, 404)
+  assert.equal((await run(mine, root, "finished", "tests", "--off")).code, 0); assert.deepEqual(titles(await look()), ["The cart in a sheet"])
+  // Something can go into main and be taken out again. Its commits stay, so only a person can say so.
+  git("checkout", "-qb", "banner"); await commit("banner.txt", "banner"); await run(mine, root, "branch", "banner", "--title", "A banner", "--area", "Homepage", "--state", "out")
+  git("checkout", "-q", "main"); git("merge", "-q", "--ff-only", "banner"); git("revert", "--no-edit", "HEAD"); git("push", "-q")
+  b = await look(); assert.deepEqual([titles(b).includes("A banner"), b.cards.find(c => c.branch === "banner").joined], [false, false])
+  // Also when the board had already listed it. Once it goes in again, it is finished again.
+  git("checkout", "-qb", "footer"); await commit("footer.txt", "footer"); await run(mine, root, "branch", "footer", "--title", "A footer", "--area", "Homepage"); await look()
+  git("checkout", "-q", "main"); git("merge", "-q", "--ff-only", "footer"); git("push", "-q"); assert.ok(titles(await look()).includes("A footer"))
+  git("revert", "--no-edit", "HEAD"); git("push", "-q"); await run(mine, root, "branch", "footer", "--state", "out")
+  b = await look(); assert.deepEqual([titles(b).includes("A footer"), b.cards.find(c => c.branch === "footer").joined], [false, false], "taken out again is not finished")
+  git("checkout", "-q", "footer"); git("merge", "-q", "main"); git("revert", "--no-edit", "HEAD"); git("checkout", "-q", "main"); git("merge", "-q", "--ff-only", "footer"); git("push", "-q")
+  assert.ok(titles(await look()).includes("A footer"), "in again is finished again")
+  await fs.rm(remote, { recursive: true, force: true })
+})
+
+test("PH-19 finished lines keep their day, their name and each other", async () => {
+  const commit = async (file, message) => { await fs.writeFile(path.join(root, file), message); git("add", file); git("commit", "-qm", message) }
+  const named = (branch, title) => run(mine, root, "branch", branch, "--title", title, "--area", "Shop")
+  git("init", "-q", "-b", "main"); await commit("a.txt", "start"); await config({ board: true })
+  const it = boardFor(loadProject(root)), look = async () => { await it.board(); await it.settled(); return it.board() }, titles = b => b.finished.map(f => f.title).sort()
+  const land = async (branch, title, file) => { git("checkout", "-qb", branch); await commit(file, title); await named(branch, title); await look(); git("checkout", "-q", "main"); git("merge", "-q", "--ff-only", branch); await look() }
+  await land("feature/cart", "The cart", "cart.png"); await run(mine, root, "finished", "feature/cart", "--picture", "cart.png"); await open()
+  assert.equal((await get("/picks/_finished/feature%252Fcart")).status, 200, "a branch's name can have a slash"); assert.notEqual((await get("/picks/_finished/..%252Fcart.png")).status, 200)
+  await land("fix", "First fix", "one.txt"); git("branch", "-D", "fix"); await land("fix", "Second fix", "two.txt")
+  assert.deepEqual(titles(await look()), ["First fix", "Second fix", "The cart"], "a name used again is other work")
+  git("checkout", "-qb", "later"); await commit("later.txt", "later"); const hash = git("rev-parse", "HEAD").trim(); git("checkout", "-q", "main")
+  assert.notEqual((await run(mine, root, "finished", "later", "--title", "Later", "--area", "Shop", "--commit", hash, "--at", "2026-01-31")).code, 0, "a day doesn't put a commit on main")
+  await Promise.all([1, 2, 3, 4, 5, 6].map(n => it.done("job-" + n, { title: "Job " + n, area: "Shop", at: "2026-01-31" })))
+  assert.equal(titles(await look()).filter(t => t.startsWith("Job")).length, 6, "lines written at the same moment all stay")
+  // A merge can bring something of its own, and that is not on main.
+  git("checkout", "-q", "-b", "side", "main"); await commit("side.txt", "side"); git("checkout", "-q", "main"); git("merge", "-q", "--no-ff", "--no-edit", "side"); await commit("b.txt", "more")
+  git("checkout", "-q", "-b", "own", "side"); git("merge", "-q", "--no-commit", "--no-ff", "main"); await fs.writeFile(path.join(root, "own.txt"), "own"); git("add", "own.txt"); git("commit", "-qm", "merge with something new"); git("checkout", "-q", "main")
+  assert.equal((await look()).cards.find(c => c.branch === "own").joined, false, "a merge that adds a file is not on main")
+  // Settling a conflict in that merge is not new work.
+  await commit("same.txt", "start"); for (const name of ["one", "two"]) { git("checkout", "-q", "-b", name, "main"); await commit("same.txt", name) }
+  git("checkout", "-q", "-b", "both", "one"); assert.throws(() => git("merge", "-q", "two")); await commit("same.txt", "one, then two")
+  git("checkout", "-q", "main"); git("merge", "-q", "--ff-only", "one"); assert.throws(() => git("merge", "-q", "two")); await commit("same.txt", "two, then one")
+  assert.equal((await look()).cards.find(c => c.branch === "both").joined, true, "main has both, and only settled them another way")
+  // One branch can hold another as a copy, with no branch of its own inside it.
+  git("checkout", "-qb", "part"); await commit("part.txt", "part"); git("checkout", "-q", "-b", "whole", "main"); await commit("whole.txt", "whole"); git("cherry-pick", "part"); git("checkout", "-q", "main")
+  const cards = (await look()).cards; assert.deepEqual([cards.find(c => c.branch === "part").inside, cards.find(c => c.branch === "whole").inside], ["whole", null])
+})
+
+test("PH-20 the board keeps its last look when Git fails for a moment", async () => {
+  const commit = async (file, message) => { await fs.writeFile(path.join(root, file), message); git("add", file); git("commit", "-qm", message) }
+  git("init", "-q", "-b", "main"); await commit("a.txt", "start"); await config({ board: true })
+  const project = loadProject(root), it = boardFor(project), bad = []; await it.board(); await it.settled()
+  const failed = e => bad.push(e.message); process.on("unhandledRejection", failed)
+  await fs.mkdir(project.state, { recursive: true }); await fs.writeFile(path.join(project.state, "finished.json"), "{ not finished"); git("checkout", "-qb", "next"); await commit("n.txt", "next")
+  await it.board(); await it.settled(); await new Promise(done => setTimeout(done, 1000)); process.off("unhandledRejection", failed)
+  assert.deepEqual(bad, [], "a failed look never stops the server"); assert.equal((await it.board()).stale, true); await it.settled(); await new Promise(done => setTimeout(done, 1000))
 })
 
 test("PH-11 the phone page takes the same answers from its one login, and nothing else", async () => {

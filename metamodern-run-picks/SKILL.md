@@ -32,7 +32,7 @@ Read the project's decision log first. Do not ask what is already settled.
 The link without a topic opens three tabs. `picks link` prints it.
 
 - **Inbox.** What needs the person comes first and opens in place. Then what can wait, answers they never sent, and what was done for them. An ordinary topic needs them only while one of its questions is in `waiting`.
-- **Board.** Every branch by area, read from Git: drawing, with the person, joining or on main, and what it waits for. It shows only when `picks.config.json` has `board`. Nobody moves a card.
+- **Board.** How the work is going, read from Git: what is being worked on, what is finished, by day, and what is on hold and why. It shows only when `picks.config.json` has `board`. Nobody moves a card.
 - **Decisions.** What they decided, in their own words, and the rules they set.
 
 For one thing that needs no page of its own, use an ask: `picks new <topic> --ask <kind> --area "<whose work>"`.
@@ -50,7 +50,9 @@ The person can cancel a question or answers they never sent, when they have move
 
 Hold, Go on and Put back reach you as a submitted round with a `go`. Do what its `for` says, then say with `progress` what happened. When a check changes how a finished thing looks after a yes, raise the round and ask again with both pictures.
 
-Give each branch its title and area once, when it starts: `picks branch <name> --title "Title" --area "Checkout"`. Git supplies the rest. Add `--waits <branch>` only when the order cannot be read from Git.
+Give each branch its title and area once, when it starts: `picks branch <name> --title "Title" --area "Checkout"`. Git supplies the rest. A branch inside another one is shown as part of it, so title the one that brings several together. Add `--waits <branch>` only when something else must join first. When nobody is working on it, say `--state hold`, or `--state finished` when nothing is left to do. Both end by themselves with its next commit. Give `--why "One sentence"` with a hold. `--state out` means it went into main and was taken out again.
+
+A titled branch goes under Finished by itself once main has it, so write its title for the person who will read it there: what someone can now see or do, not the branch's name. Add a picture with `picks finished <branch> --picture <file>`. For work whose branch is gone, `picks finished <id> --title "Title" --area "Checkout" --commit <commit>`.
 
 `picks rules` prints the rules the person set. A rule that is on counts as their yes for what it names, and nothing beyond it.
 

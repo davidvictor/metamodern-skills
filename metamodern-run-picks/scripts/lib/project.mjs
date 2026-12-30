@@ -35,7 +35,7 @@ export function findRoot(from = process.cwd()) {
   }
 }
 
-function insideOf(root, value, field) {
+export function insideOf(root, value, field) {
   if (typeof value !== 'string' || !value.trim() || path.isAbsolute(value)) throw Error(`${CONFIG}: ${field} must be a path inside the project.`);
   const full = path.resolve(root, value);
   if (full !== root && !full.startsWith(root + path.sep)) throw Error(`${CONFIG}: ${field} must be a path inside the project.`);
@@ -80,10 +80,11 @@ function fontFiles(root, list = []) {
 /** The board reads one Git repository: this project's own, or one inside it. */
 function boardOf(root, value) {
   if (value === undefined || value === false) return null;
-  const { repo = '.', main = 'main', small = 15, quiet = 4 } = value === true ? {} : value;
+  const { repo = '.', main = 'main', small = 15, quiet = 4, tools = [], joins = null } = value === true ? {} : value;
   if (!/^[\w][\w./-]*$/.test(main)) throw Error(`${CONFIG}: board.main is a branch name, such as "main".`);
   for (const [key, n] of Object.entries({ small, quiet })) if (!Number.isInteger(n) || n < 1) throw Error(`${CONFIG}: board.${key} is a whole number.`);
-  return { repo: insideOf(root, repo, 'board.repo'), main, small, quiet };
+  if (!Array.isArray(tools) || !tools.every(t => typeof t === 'string') || (joins !== null && typeof joins !== 'string')) throw Error(`${CONFIG}: board.tools is a list of areas, and board.joins is one area.`);
+  return { repo: insideOf(root, repo, 'board.repo'), main, small, quiet, tools, joins };
 }
 
 /** The skill a conversation follows with an answer. It goes into the message, so it can only be a skill's name. */
