@@ -48,7 +48,7 @@ before(async () => {
   browser = await launch(root)
   server = await startServer(loadProject(root), { quiet: true, port: 0 }); at = `http://localhost:${server.port}/picks`
 })
-after(async () => { server?.close(); await browser?.close(); await fs.rm(sandbox.home, { recursive: true, force: true }) })
+after(async () => { server?.close(); await browser?.close(); await run(env, root, "stop"); await fs.rm(sandbox.home, { recursive: true, force: true }) })
 const need = t => { if (!browser) { if (process.env.CANVAS_BROWSER_TESTS === "required") assert.fail("no Chromium"); t.skip("no Chromium here") } return !!browser }
 async function page(size = {}, hash = "") {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, ...size }), p = await context.newPage()

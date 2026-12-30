@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.34.0 — unreleased
+## 1.34.0 — 2026-12-29
 
 - `metamodern-run-picks` 0.3.0 makes the home page an inbox. What needs the person opens in place, a sidebar pops out, and a tap can be taken back for five seconds. Below it are what can wait, answers never sent, and what was done, with Hold and Put back. The old list is in Decisions, by topic.
   - **Asks** put one finished design, question or text to send in the inbox without a page of its own.
