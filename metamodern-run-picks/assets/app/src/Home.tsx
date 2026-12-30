@@ -6,7 +6,7 @@ import { ConfirmCancel, RowMenu, putBack } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { Html } from "./Question";
 import { setTabIcon } from "./tabIcon";
-import { goWord, project } from "./logic";
+import { canceledStamp, goWord, project } from "./logic";
 import type { Answers, Mark, Question, QuestionSet } from "./logic";
 
 const I = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
@@ -18,7 +18,8 @@ export type Row = {
   question: string | null; exploring: boolean; ideas: number; picture: string | null; progress: Progress | null; yes: string | null; later: string | null;
 };
 type Offer = { id: string; text: string; count: number };
-type HomeData = { rows: Row[]; offers: Offer[]; board: boolean };
+/** `missed` is what could not be opened. A server from before 0.8.0 says nothing about it. */
+type HomeData = { rows: Row[]; offers: Offer[]; board: boolean; complete?: boolean; missed?: { id?: string; title: string }[] };
 type Card = { branch: string; title: string; named: boolean; area: string | null; part: string | null; joined: boolean; files: number; small: boolean; changed: string; waits: string[]; state: "hold" | "finished" | null; why: string | null; inside: string | null; landed: boolean; tools: boolean };
 type Done = { id: string; title: string; area: string; at: string; tools: boolean; topic?: string; picture?: string; link?: string; commit?: string; shot?: string };
 type Board = { cards: Card[]; finished: Done[]; tools: string[]; at: string | null; stale: boolean; quiet: number };
@@ -64,6 +65,12 @@ function Thumb({ r }: { r: Row }) {
   return <span className="h-thumb">{r.picture && !gone ? <img src={file(r.id, r.picture)} alt="" loading="lazy" onError={() => setGone(true)} /> : r.ask === "words" ? <Send {...I} /> : <MessageSquare {...I} />}</span>;
 }
 const Group = ({ title, children }: { title?: string; children: ReactNode }) => <section className="h-sec">{title && <h2>{title}</h2>}<div className="h-group">{children}</div></section>;
+
+/** What could not be opened, by name, so the person knows the list is short and what to ask about. */
+function missedText(missed: { title: string }[]) {
+  const names = missed.slice(0, 3).map(m => m.title), more = missed.length - names.length;
+  return `Some questions couldn’t be opened${names.length ? ": " + names.join(", ") + (more ? ` and ${more} more` : "") : ""}. Everything else is here.`;
+}
 
 /** One tap that can still be taken back. It is saved at once, and sent when the time is up or the page closes. */
 type Pending = { id: string; text: string; undo: () => Promise<void>; send: (last?: boolean) => Promise<void> };
@@ -120,8 +127,10 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
   const rows = data?.rows ?? [], held = pending.current?.id;
   const needs = rows.filter(r => needsNow(r) && r.id !== held), wait = rows.filter(r => canWait(r) && r.id !== held), notSent = rows.filter(r => unsent(r) && r.id !== held);
   const done = rows.filter(r => wasDone(r) || r.id === held).sort((a, b) => Date.parse(stands(b)?.at ?? "") - Date.parse(stands(a)?.at ?? "") || 0);
+  const missed = data?.complete === false ? data.missed ?? [] : null;
   const current = open === undefined ? needs.find(r => r.ask)?.id ?? null : open;
-  setTabIcon(needs.length);
+  // A check mark would say that nothing waits, and nobody knows that here.
+  setTabIcon(needs.length || (missed ? 1 : 0));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = document.activeElement;
@@ -139,10 +148,11 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
   const searching = find.trim() !== "";
 
   const inbox = !data ? <p className="muted">{failed ? "Couldn’t load the inbox. Trying again." : "Loading"}</p> : <>
-    <h1>{(COUNT[needs.length] ?? `${needs.length} things need`) + " you"}</h1>
+    <h1>{missed && !needs.length ? "Something may need you" : (COUNT[needs.length] ?? `${needs.length} things need`) + " you"}</h1>
+    {missed && <p className="h-bad" role="status">{missedText(missed)}</p>}
     {failed && <p className="h-bad" role="status">Couldn’t reach Picks. This is what it said last.</p>}
     {needs.length ? <Group>{needs.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>
-      : <div className="h-group h-calm"><b>You’re done for now</b><span className="muted">Everything below can wait.</span></div>}
+      : !missed && <div className="h-group h-calm"><b>You’re done for now</b><span className="muted">Everything below can wait.</span></div>}
     {!!wait.length && <Group title="When you have time">{wait.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>}
     {!!notSent.length && <Group title="Answered, but not sent">{notSent.map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: "Cancel these answers…", run: () => setCanceling(letGo(r)) }]}><div className="h-row" data-set={r.id}><Thumb r={r} /><span className="h-main"><a className="h-t" href={url(r.id)}>{r.title}</a><span className="h-m">{[r.area, r.date.replace(/, \d{4}$/, "")].filter(Boolean).join(" · ")}</span></span>
       <Button type="button" size="sm" variant="secondary" onClick={() => void sendDraft(r, note, refresh)}>Send</Button></div></RowMenu>)}</Group>}
@@ -208,7 +218,7 @@ function AskItem({ r, hold, act, note, onCancel }: { onCancel: () => void; r: Ro
 
   /** Saves first. The send waits for Undo. */
   async function answer(pick: string | null, done: string) {
-    const before = saved?.seq ?? 0, seq = Math.max(before + 1, Date.now() * 1000), body = { round, expectedSeq: before, seq, picks: pick ? { [q!.id]: pick } : {}, notes: words && no ? { [q!.id]: words } : {}, marks: marks.length && no ? { [q!.id]: marks } : {} };
+    const before = saved?.seq ?? 0, seq = Math.max(before + 1, Date.now() * 1000), body = { round, expectedSeq: before, expectedCanceled: canceledStamp(d!.answers), stamp: d!.stamp, seq, picks: pick ? { [q!.id]: pick } : {}, notes: words && no ? { [q!.id]: words } : {}, marks: marks.length && no ? { [q!.id]: marks } : {} };
     const ok = await say(url(r.id, "/answers"), body).then(x => x.ok, () => false);
     if (!ok) return note("Couldn’t save that. It may have changed, so look again.");
     let gone = false;

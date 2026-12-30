@@ -240,7 +240,7 @@ export function deliveryFor(project) {
     try {
       // On its own, because T3 Code or a long history can take a while to answer, and the inbox shouldn't wait for that.
       if (!looking && clock - lookedAt >= 30_000) { lookedAt = clock; looking = lookAgain(clock).finally(() => { looking = null; }); }
-      for (const file of await readdir(inbox()).catch(() => [])) {
+      for (const file of await waitingFiles()) {
         const [, thread, place, round, seq, id] = SIGNAL.exec(file) ?? [];
         if (going.size >= 3) break;
         if (place !== key) continue;
@@ -301,10 +301,15 @@ function confirmLater(thread, message, stem) {
 
 /** The hook's side. Every project shares one inbox, because a conversation's id is unique on this computer. It goes only by that id. A separate
  * run started inside a T3 thread carries the thread's name too, and must not take its answers. A new session gets them from T3. */
+/** Whether answers on their way to a conversation can be seen at all. Without the folder there are none. */
+export const inboxOpens = () => readdir(inbox()).then(() => true, error => error.code === 'ENOENT');
+/** What waits in the inbox. A folder that cannot be opened is said in the log, never taken for an empty one in silence. */
+const waitingFiles = () => readdir(inbox()).catch(error => { if (error.code !== 'ENOENT') console.error(new Date().toISOString(), 'delivery', 'The inbox could not be opened:', error.message); return []; });
+
 export async function receive(thread) {
   if (!uuid.test(thread)) return [];
   const messages = [];
-  for (const file of await readdir(inbox()).catch(() => [])) {
+  for (const file of await waitingFiles()) {
     const [, owner, key, round, seq, id] = SIGNAL.exec(file) ?? [];
     if (owner !== thread) continue;
     const signal = path.join(inbox(), file), receipt = path.join(stateHome(), 'projects', key, 'requests', id, round, seq + '.steered.json');

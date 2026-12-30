@@ -24,6 +24,8 @@ export function esc(s: unknown): string {
   return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>)[c]);
 }
 /** Plain text with **bold** and [words](https://link). Nothing else is read as markup. */
+/** A list of short sentences as one line. One without an ending gets a semicolon before the next. */
+export const inLine = (list: unknown) => [list].flat().map(s => String(s ?? "").trim()).filter(Boolean).reduce((all, s) => (all ? all + (/[.!?…:;]$/.test(all) ? " " : "; ") + s : s), "");
 export function fmt(s: unknown): string {
   return esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, url: string) => {

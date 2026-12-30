@@ -206,3 +206,34 @@ test("PG-08 a topic with a canceled question still passes the check, so its next
   if (/install-browser|no Chromium|browser/i.test(stderr) && process.env.CANVAS_BROWSER_TESTS !== "required") return t.skip("no Chromium here")
   assert.equal(code, 0, stdout + stderr)
 })
+
+test("PG-09 calls given as a list read as sentences, and a page never takes back a cancel it hasn't seen", async t => {
+  if (!need(t)) return
+  const topic = path.join(root, "picks/calls"), file = path.join(topic, "questions.json"), { PICKS_HOME } = process.env
+  await fs.cp(path.join(root, "picks/homepage-hero"), topic, { recursive: true, filter: from => !from.includes("working") })
+  const set = JSON.parse(await fs.readFile(file, "utf8")), one = set.questions.find(q => q.kind === "one"), other = set.questions.find(q => q !== one && q.kind !== "look")
+  one.calls = ["It opens on this page.", "The logo stays", "Nothing moves."]; other.calls = "One line, as before"
+  await fs.writeFile(file, JSON.stringify(set))
+  process.env.PICKS_HOME = env.PICKS_HOME
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root), at = `http://localhost:${server.port}/picks/calls`
+  try {
+    const page = await (await here.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
+    // No regular look, so the page can only learn of the cancel from its own save.
+    await page.route("**/stamp", r => r.abort())
+    await page.goto(at, { waitUntil: "networkidle" })
+    assert.equal(await page.locator(`#q-${one.id} .q-calls`).textContent(), "My calls, not yours: It opens on this page. The logo stays; Nothing moves.")
+    assert.equal(await page.locator(`#q-${other.id} .q-calls`).textContent(), "My calls, not yours: One line, as before")
+    const canceled = async () => JSON.parse(await fs.readFile(path.join(topic, "answers.json"), "utf8")).canceled ?? {}, status = page.locator("[data-status]")
+    const cancel = to => fetch(at + "/cancel", { method: "POST", headers: { "content-type": "application/json", origin: new URL(at).origin }, body: JSON.stringify(to) })
+    const pick = v => page.locator(`#q-${one.id} [data-opt="${v}"] [data-stance="pick"]`).click()
+    assert.equal((await cancel({ round: 1, to: "canceled", questions: [one.id] })).status, 200)
+    await pick(one.options[0].v)
+    await page.locator("[data-status]", { hasText: "Not saved" }).waitFor()
+    assert.ok((await canceled())[one.id], "the cancel stands")
+    // Once the page has seen it, the same person can still change their mind, and save again after that.
+    await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: "networkidle" })
+    await cancel({ to: "back", questions: [one.id] }); await page.reload({ waitUntil: "networkidle" })
+    for (const o of one.options.slice(0, 2)) { await pick(o.v); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor() }
+    assert.deepEqual(await canceled(), {})
+  } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
+})

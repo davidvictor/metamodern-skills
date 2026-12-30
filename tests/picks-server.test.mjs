@@ -247,3 +247,40 @@ test("PS-14 the phone page gives them to its one login, and a tab can have its o
     assert.ok(page.includes('og:image" content="https://mac.tail1.ts.net/picks/_share.png"'))
   } finally { phone.close(); phone.closeAllConnections() }
 })
+
+test("PS-15 on a Mac the page's server belongs to macOS, not to the conversation that started it", async () => {
+  // A stand-in for launchctl. It runs what it is given in a process group of its own, as macOS does, and forgets it when told.
+  const jobs = path.join(sandbox.home, "jobs.log"), tool = path.join(sandbox.home, "launchctl.mjs")
+  await fs.writeFile(tool, `#!/usr/bin/env node
+import { spawn, execFileSync } from "node:child_process"; import fs from "node:fs"
+const [verb, where, file] = process.argv.slice(2), log = ${JSON.stringify(jobs)}, pids = log + ".pids"
+fs.appendFileSync(log, verb + " " + where + "\\n")
+if (process.env.LAUNCHD_BROKEN) process.exit(5)
+if (verb === "bootstrap") {
+  const text = fs.readFileSync(file, "utf8"), part = (key, tag) => new RegExp("<key>" + key + "</key>\\\\s*<" + tag + ">([\\\\s\\\\S]*?)</" + tag + ">").exec(text)[1], strings = s => [...s.matchAll(/<string>([\\s\\S]*?)<\\/string>/g)].map(m => m[1])
+  const env = Object.fromEntries([...part("EnvironmentVariables", "dict").matchAll(/<key>(.*?)<\\/key>\\s*<string>([\\s\\S]*?)<\\/string>/g)].map(m => [m[1], m[2]])), [node, ...args] = strings(part("ProgramArguments", "array"))
+  const child = spawn(node, args, { cwd: part("WorkingDirectory", "string"), env, detached: true, stdio: "ignore" }); child.unref(); fs.writeFileSync(pids, String(child.pid))
+} else if (verb === "bootout") { try { process.kill(Number(fs.readFileSync(pids, "utf8")), "SIGTERM"); fs.rmSync(pids) } catch { process.exit(3) } }
+`, { mode: 0o755 })
+  const env = { ...sandbox.env, PICKS_LAUNCHCTL: tool, SECRET_TOKEN: "not for a file", CLAUDE_CODE_SESSION_ID: "11111111-2222-4333-8444-555555555555" }, said = async () => (await fs.readFile(jobs, "utf8").catch(() => "")).trim().split("\n").map(l => l.split(" ")[0])
+  const state = loadProject(root).state, job = path.join(state, "server.plist")
+  assert.match((await run(env, root, "start")).stdout, /^Started: /)
+  assert.deepEqual(await said(), ["bootstrap"])
+  const text = await fs.readFile(job, "utf8")
+  assert.match(text, /<key>SuccessfulExit<\/key>\s*<false\/>/, "it comes back after a crash, and stays away once stopped")
+  assert.doesNotMatch(text, /not for a file|CLAUDE_CODE_SESSION_ID|RunAtLogin/)
+  assert.equal((await fs.stat(job)).mode & 0o777, 0o600)
+  assert.ok(!job.includes("LaunchAgents"), "nothing starts at login")
+  assert.match((await run(env, root, "start")).stdout, /^Already running/)
+  assert.match((await run(env, root, "stop")).stdout, /^Stopped\./)
+  assert.match((await run(env, root, "status")).stdout, /Server: {2}stopped/)
+  assert.deepEqual(await said(), ["bootstrap", "bootout"])
+  await assert.rejects(fs.stat(job), { code: "ENOENT" })
+  // Where macOS won't take it, such as over SSH, it starts the way it always did.
+  assert.match((await run({ ...env, LAUNCHD_BROKEN: "1" }, root, "start")).stdout, /^Started: /)
+  await run(env, root, "stop")
+  await fs.rm(jobs, { force: true })
+  assert.match((await run({ ...env, PICKS_LAUNCHCTL: "off" }, root, "start")).stdout, /^Started: /)
+  await run(env, root, "stop")
+  assert.deepEqual(await said(), [""], "off leaves macOS out of it")
+})

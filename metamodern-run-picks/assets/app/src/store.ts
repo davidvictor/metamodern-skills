@@ -51,10 +51,12 @@ export const S = {
 };
 
 export function askCancel(what: Canceling | null) { S.canceling = what; emit(); }
-export async function canceled(at: string, text: string) { S.canceling = null; S.justCanceled = { at, text }; emit(); await load(false).catch(() => {}); }
+export async function canceled(at: string, text: string) { S.canceling = null; S.justCanceled = { at, text }; emit(); await hearCanceled(); await load(false).catch(() => {}); }
+/** This page's own cancel. Someone still typing isn't reloaded, and their next save must not be taken for an old one. */
+const hearCanceled = () => fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { canceled?: string }) => { canceledNow = d.canceled; }, () => {});
 export async function bringBack(what: { at: string } | { questions: string[] }) {
   S.parkError = "";
-  try { await putBack(SET!, what); S.justCanceled = null; await load(false).catch(() => {}); } catch { S.parkError = "Couldn’t put it back. Reload the page and try again."; }
+  try { await putBack(SET!, what); S.justCanceled = null; await hearCanceled(); await load(false).catch(() => {}); } catch { S.parkError = "Couldn’t put it back. Reload the page and try again."; }
   emit();
 }
 /** Parking pauses the topic. Its questions stop counting until it is put back. */
@@ -77,6 +79,8 @@ export async function standPicks(to: "parked" | "back"): Promise<boolean> {
   }
 }
 let lastSeq = 0, savedSeq = 0, writing = false, dirty = false;
+/** What was canceled when this page last heard, so a save never takes back a cancel it hasn't seen. */
+let canceledNow: string | undefined;
 let sendAfterSave: { seq: number; mode: SendMode } | null = null;
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
 /** Every save this page has sent. A phone can lose the reply to one that did land. */
@@ -121,14 +125,14 @@ function save() {
   if (draft()?.seq === seq) saveLocal(); // so a reload knows this save was ours too
   fetch(base + "/answers", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, seq, ...S.cur }),
+    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, expectedCanceled: canceledNow, seq, ...S.cur }),
   })
     .then(async r => {
       if (r.status === 409) {
         const now = await r.json();
         // The saved answers are this page's own, from a save whose reply got lost. Go on from there.
         if (now.round === S.R && now.seq > savedSeq && sent.has(now.seq)) {
-          savedSeq = now.seq;
+          savedSeq = now.seq; canceledNow = now.canceled;
           if (lastSeq !== savedSeq) { saveLocal(); dirty = true; }
           else { clearDraft(savedSeq); setStatus("Saved", "ok"); }
           return;
@@ -140,6 +144,7 @@ function save() {
       if (result.saved !== true) return showStale(result.round ?? S.R);
       if (result.seq !== seq || result.round !== S.R) throw new Error("Unconfirmed save");
       savedSeq = seq;
+      canceledNow = result.canceled;
       if (lastSeq === seq) {
         clearDraft(seq);
         setStatus("Saved", "ok");
@@ -357,7 +362,7 @@ export function load(first: boolean): Promise<void> {
     S.sendError = "";
     const server = S.A.rounds?.[S.R];
     S.cur = fromRound(server);
-    lastSeq = savedSeq = server?.seq ?? 0;
+    lastSeq = savedSeq = server?.seq ?? 0; canceledNow = canceledStamp(S.A);
     // Only recover drafts on arrival. A second open tab may have its own draft while we poll.
     const local = first || newRound !== round ? draft() : null;
     if (local && (local.expectedSeq !== undefined || local.seq > savedSeq)) {
