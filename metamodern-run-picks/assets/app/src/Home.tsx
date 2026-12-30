@@ -46,7 +46,7 @@ const recent = (at: string) => Date.now() - Date.parse(at) < 4 * 864e5;
 const stuck: Record<string, (who: string) => string> = {
   off: who => `${who} gets your answer when T3 Code is open`,
   asking: who => `${who} asked you something in T3 Code. Your answer here goes in after that`,
-  lost: who => `Open ${who} in T3 Code to give it your answer`,
+  lost: () => "Nobody has your answer yet. The conversation that asked is archived or not in T3 Code",
 };
 /** What happened to something since the person's yes. An answer that has not arrived comes before anything else. */
 function stands(r: Row): { text: string; state: State; at?: string } | null {

@@ -51,9 +51,10 @@ if (!fs.existsSync(file)) stop("No running T3 Code server uses /home/.t3. Start 
 const all = JSON.parse(fs.readFileSync(file, "utf8")), args = process.argv.slice(2), id = args[1] === "show" ? args.at(-1) : args.at(-2), thread = all[id]
 if (process.env.T3CODE_THREAD_ID) stop("this would speak for another thread")
 if (!thread) stop("Thread " + id + " is no longer available. Thread ids belong to one environment.")
-const { said = [], ran = true, busy = false, asking = 0, queue = [] } = thread
-if (args[1] === "show") console.log(JSON.stringify({ thread: { threadId: id, status: busy ? "running" : "idle", activeRunId: busy ? "run" : null, latestRunId: ran ? "run" : null, itemCount: said.length, pendingRequestCount: asking }, messages: said.slice(said.length - Number(args[args.indexOf("--messages") + 1])).map(text => ({ role: "user", text })) }))
+const { said = [], ran = true, busy = false, asking = 0, queue = [], archived = false } = thread
+if (args[1] === "show") console.log(JSON.stringify({ thread: { threadId: id, status: busy ? "running" : "idle", activeRunId: busy ? "run" : null, latestRunId: ran ? "run" : null, itemCount: said.length, pendingRequestCount: asking, archived }, messages: said.slice(said.length - Number(args[args.indexOf("--messages") + 1])).map(text => ({ role: "user", text })) }))
 else {
+  if (archived || thread.shut) stop("Thread " + id + " is archived and cannot receive messages.")
   if (thread.lose) stop("Could not reach the T3 Code server at http://127.0.0.1:1. fetch failed")
   thread[busy ? "queue" : "said"] = [...(busy ? queue : said), args.at(-1)]; thread.ran = true
   fs.writeFileSync(file, JSON.stringify(all)); fs.appendFileSync(process.env.PICKS_LOG, JSON.stringify({ t3: id, message: args.at(-1) }) + "\\n")

@@ -15,7 +15,7 @@ const DOUBT = 60_000, DAY = 86_400_000;
 const inbox = () => path.join(stateHome(), 'inbox');
 const SIGNAL = /^([\da-f-]{36})\.([a-z0-9-]+)\.(\d+)\.(\d+)\.([A-Za-z0-9][A-Za-z0-9._-]*)$/i;
 /** Why a submission still waits, when the person can do something about it: the conversation is closed, or holds the message for an OK,
- * T3 Code isn't running, no longer has the thread, or the thread waits for an answer to its own question. Anything else is a problem. */
+ * T3 Code isn't running, has no thread for it or an archived one, or the thread waits for an answer to its own question. Anything else is a problem. */
 const WHY = ['closed', 'held', 'off', 'lost', 'asking', 'problem'];
 /** A running turn's hook gets the first few seconds. Each try after that waits longer, up to half a minute. */
 const pause = tries => Math.min(3000 * 2 ** tries, 30_000);
@@ -191,8 +191,9 @@ export function deliveryFor(project) {
       if (!owner.t3 && !(listed && place.ran)) {
         if (!listed && place.state !== 'none' && await ranInT3(owner.app, owner.thread)) return place.state === 'off' ? 'off' : 'lost';
         if (held && quiet) return 'held';
-        // T3 also lists conversations that still run in their own app. An open one is told there. Only a closed one goes to T3.
-        const elsewhere = listed || place.state === 'off';
+        // T3 also lists conversations that still run in their own app. An open one is told there. A closed one goes to T3, or waits
+        // until T3 has it. Resuming it here would say "sent" while nobody sees the reply.
+        const elsewhere = listed || ['off', 'missing', 'archived'].includes(place.state);
         const direct = await dispatch(owner.app, owner.thread, message, mode, project.name, { now, quiet: quiet || elsewhere, from });
         if (direct !== 'closed' || !elsewhere) return direct;
       }

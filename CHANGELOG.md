@@ -5,10 +5,11 @@
 - `metamodern-run-picks` 0.7.0 reaches conversations that run in T3 Code. T3 closes an idle session after a few minutes. Picks took that for a closed conversation and resumed it itself, outside T3, where the reply didn't show and one conversation could run in two places. Now the message goes to the T3 thread through T3's own command, whether it is open, busy or closed.
   - `connect` notes the T3 thread, so a new session in it keeps the round. A round asked before the move goes to the thread T3 made for that conversation.
   - Without T3 running, the picks wait and the page says so. A conversation that runs in T3 is never resumed outside it, also when its thread can't be found.
+  - With T3 Code installed, a closed conversation that T3 doesn't have, or that the person archived there, is not resumed in the background either. The picks wait, and the page and the inbox say nobody has them yet.
   - T3 takes a message to a thread with an open question as the answer to that question. Picks waits until the person has answered it.
   - A send that was cut off is looked for in the thread. T3's queue doesn't show, so a busy thread is no proof that it's missing. It is sent once more only when the thread is idle and doesn't have it.
   - Claude Code and Codex without T3 work as before. `PICKS_T3` names another command, and `PICKS_T3=off` turns this off.
-  - Tests: PD-19 to PD-26. Also tried with one real Claude and one real Codex thread in T3 Code 0.1.18.
+  - Tests: PD-19 to PD-28. Also tried with one real Claude and one real Codex thread in T3 Code 0.1.18.
 - `metamodern-run-threads` 0.2.0 ties a claim to the T3 thread when there is one. Claims made before the move still work. `init` adds the reminder to `.codex/hooks.json` too, which Codex runs once the person trusts it. Tests: TH-06, TH-07.
 
 ## 1.37.0 — 2026-12-30

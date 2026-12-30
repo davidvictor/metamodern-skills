@@ -34,7 +34,8 @@ function ask(args) {
 /** What T3 says when it isn't running, or left a note behind when it stopped. Asking sends nothing, so either is safe. */
 const closed = message => /^(No running T3 Code server|Could not reach the T3 Code server)/.test(message);
 
-/** One thread: `none` without T3 Code, `off` when it isn't running, `missing` when it has no such thread, else how it is.
+/** One thread: `none` without T3 Code, `off` when it isn't running, `missing` when it has no such thread,
+ * `gone` when only its command is left, `archived` when the person closed it, else how it is.
  * `ran` says whether it ever worked in T3. T3 also lists conversations it only imported. */
 export async function t3Thread(id, messages = 0) {
   if (!command()) return { state: 'none' };
@@ -42,14 +43,14 @@ export async function t3Thread(id, messages = 0) {
   try { data = JSON.parse(await ask(['thread', 'show', '--json', '--messages', String(messages), id])); }
   catch (error) {
     // The command outlives the app, and the app is briefly gone while it updates.
-    if (error.gone) return { state: 'missing' };
+    if (error.gone) return { state: 'gone' };
     if (closed(error.message)) return { state: 'off' };
     if (/is no longer available/.test(error.message)) return { state: 'missing' };
     throw error;
   }
   const { thread } = data;
   if (thread?.threadId !== id) throw Error('T3 Code answered about another thread');
-  const state = thread.pendingRequestCount > 0 ? 'asking' : thread.activeRunId || ['starting', 'queued', 'running'].includes(thread.status) ? 'busy' : 'idle';
+  const state = thread.archived ? 'archived' : thread.pendingRequestCount > 0 ? 'asking' : thread.activeRunId || ['starting', 'queued', 'running'].includes(thread.status) ? 'busy' : 'idle';
   return { state, ran: !!thread.latestRunId, items: thread.itemCount, messages: data.messages ?? [] };
 }
 
@@ -60,6 +61,7 @@ export async function t3Send(id, message) {
   try { answer = JSON.parse(await ask(['thread', 'send', '--json', id, message])); }
   catch (error) {
     if (/^No running T3 Code server/.test(error.message)) return 'off';
+    if (/is archived and cannot receive messages/.test(error.message)) return 'lost'; // Archived since we looked.
     throw Object.assign(Error(error.message), { uncertain: true });
   }
   return answer.delivery === 'queued' ? 'queued' : 'sent';
@@ -69,8 +71,8 @@ export async function t3Send(id, message) {
  * `items` is how long the thread was before the send. A message in T3's queue doesn't show until its turn starts, so a busy thread is no proof. */
 export async function t3Received(id, message, items = 0) {
   const now = await t3Thread(id);
-  if (!['idle', 'busy', 'asking'].includes(now.state)) return null;
+  if (!['idle', 'busy', 'asking', 'archived'].includes(now.state)) return null;
   const { state, messages } = await t3Thread(id, Math.max(20, now.items - items + 10));
   if (messages?.some(said => said.role === 'user' && said.text?.includes(message))) return true;
-  return now.state === 'idle' && state === 'idle' ? false : null;
+  return now.state === state && ['idle', 'archived'].includes(state) ? false : null;
 }
