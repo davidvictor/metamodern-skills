@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.35.0 — unreleased
+## 1.35.0 — 2026-12-29
 
 - `metamodern-run-picks` 0.4.0 lets a project that has its own Picks move in.
   - A project can add its own `checks`, keep its own decision `log` and name its own `skill` in the message a conversation gets.
