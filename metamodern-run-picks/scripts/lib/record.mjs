@@ -12,7 +12,7 @@ import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { logDecision } from './log.mjs';
 import { drawCuts } from './marks.mjs';
 import { pictureStamp } from './routes.mjs';
-import { answered, comparisonProblem, describe, isLetter, letter, markPlace, marksOf, nameOf, openQuestions, optionNotes } from './rules.mjs';
+import { answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksOf, nameOf, openQuestions, optionNotes } from './rules.mjs';
 
 const LIMIT = 128 * 1024;
 const indent = (text, pad) => String(text).replace(/\n/g, '\n' + pad);
@@ -78,7 +78,9 @@ export async function record(project, topic, { seq, log = true } = {}) {
   for (const [key, note] of Object.entries(rd.notes ?? {})) if (!byId.has(key.split(':')[0])) console.log(`- ${fieldName(key)}: ${indent(note, '  ')}`);
   for (const h of Q.heard ?? []) if (rd.notWhatIMeant?.includes(h.id)) console.log(`- NOT WHAT I MEANT, ${h.id}. Read this first.\n  Said: ${indent(h.said, '    ')}\n  What changed: ${indent(h.did, '    ')}`);
   const waiting = openQuestions(Q, A);
+  const canceled = Q.questions.filter(q => canceledAt(A, q.id));
   if (waiting.length) console.log('Still open: ' + waiting.map(q => q.title).join(' · '));
+  if (canceled.length) console.log(`Canceled by ${project.person}. Don't wait for these or ask them again: ` + canceled.map(q => q.title).join(' · '));
 
   // ---------- The record ----------
   const heading = `# ${Q.title}: picks\n\nWhat ${project.person} answered on the picks page \`${id}\`, newest round first. Written from the saved answers by the metamodern-run-picks skill. A pick sets direction. It doesn't approve a release.`;
@@ -88,7 +90,7 @@ export async function record(project, topic, { seq, log = true } = {}) {
     for (const q of Q.questions) {
       const d = q.kind === 'look' ? '' : describe(q, saved), marks = marksOf(saved, q.id), note = saved.notes?.[q.id];
       if (d) out.push(`- **${q.title}:** ${d}${(q.round ?? 1) < r ? ' (changed from an earlier round)' : ''}`);
-      else if ((q.round ?? 1) === r && q.kind !== 'look' && !q.replacedBy) out.push(`- **${q.title}:** not answered`);
+      else if ((q.round ?? 1) === r && q.kind !== 'look' && !q.replacedBy) out.push(`- **${q.title}:** ${canceledAt(A, q.id) ? 'canceled' : 'not answered'}`);
       else if (note || marks.length || optionNotes(q, saved).length) out.push(`- **${q.title}:**`);
       for (const v of saved.explore?.[q.id] ?? []) out.push(`  - ${isLetter(v) ? v.toUpperCase() : v} · ${nameOf(q, v)}`);
       if (note) out.push(`  - Note: ${indent(note, '    ')}`);
@@ -101,6 +103,7 @@ export async function record(project, topic, { seq, log = true } = {}) {
   };
   const gone = Q.questions.filter(q => q.replacedBy);
   const tail = ['## Still open', '', ...(waiting.length ? waiting.map(q => `- ${q.title} (asked in round ${q.round ?? 1})`) : ['Nothing.']), '',
+    ...(canceled.length ? ['## Canceled', '', ...canceled.map(q => `- ${q.title} (${when(canceledAt(A, q.id))})`), ''] : []),
     ...(gone.length ? ['## Replaced', '', ...gone.map(q => `- ${q.title} → \`${q.replacedBy}\``), ''] : [])].join('\n');
   const file = path.join(dir, 'picks.md');
   function writeRecord() {

@@ -3,9 +3,11 @@ import type { ReactNode } from "react";
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Circle, CircleAlert, CircleSlash, House, List, LoaderCircle, MessageSquare, MoreHorizontal, X } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
-import { S, SET, canSend, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, useStore, view } from "./store";
+import { ConfirmCancel, RowMenu } from "./Cancel";
+import type { Canceling } from "./Cancel";
+import { S, SET, askCancel, bringBack, canSend, canceled, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, useStore, view } from "./store";
 import type { SetEntry } from "./store";
-import { describe, fmt, glance, letter, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
+import { answered, canceledAt, describe, fmt, glance, letter, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
 import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, fileSrc, openIn } from "./Question";
 import { Home } from "./Home";
@@ -22,7 +24,7 @@ export const glyphIcon = (g: Glyph) =>
 
 export default function App() {
   useStore();
-  if (!SET) return <Home archive={query => <Archive query={query} />} theme={<ThemeSwitch />} />;
+  if (!SET) return <Home archive={(query, onCancel, turn) => <Archive query={query} onCancel={onCancel} turn={turn} />} theme={<ThemeSwitch />} />;
   if (S.failed) return <Shell title={project.name || "Picks"}><header className="top"><h1>Couldn’t load these picks</h1><p className="lede">Check the link for {SET} or <a href="/picks">see every picks page</a>.</p></header></Shell>;
   if (!S.Q) return <Shell title={project.name || "Picks"}><header className="top"><p className="muted">Loading</p></header></Shell>;
   return <SetPage />;
@@ -49,9 +51,9 @@ const dayOf = (s: SetEntry) => { const t = Date.parse(s.date); return isNaN(t) ?
 const monthOf = (t: number) => t ? new Date(t).toLocaleDateString("en-US", { month: "long", year: "numeric" }) : "No date";
 
 /** Every topic there has ever been: what is still open first, then the rest by month, newest first, then the parked ones. */
-function Archive({ query: q }: { query: string }) {
+function Archive({ query: q, onCancel, turn }: { query: string; onCancel: (what: Canceling) => void; turn: number }) {
   const [list, setList] = useState<SetEntry[] | null>(null);
-  useEffect(() => { let on = true; fetch("/picks/_list", { cache: "no-store" }).then(r => r.json()).then(l => { if (on) setList(l); }, () => { if (on) setList([]); }); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; fetch("/picks/_list", { cache: "no-store" }).then(r => r.json()).then(l => { if (on) setList(l); }, () => { if (on) setList([]); }); return () => { on = false; }; }, [turn]);
   if (!list) return <p className="muted">Loading</p>;
   const live = (s: SetEntry) => !s.parked && !s.done;
   const query = q.trim().toLowerCase();
@@ -70,6 +72,7 @@ function Archive({ query: q }: { query: string }) {
     </div>
     <span className="set-m">{(s.date ? s.date.replace(/, \d{4}$/, "") + " · " : "") + "Round " + s.round}</span>
     {active(s) && <span className="to-pick">{s.delivery === "waiting" ? "Submitted" : s.delivery === "unconfirmed" ? "Check conversation" : s.open ? s.open + " to pick" : "Ready to send"}</span>}
+    {active(s) && !s.delivery && <RowMenu label={s.title} items={[{ name: s.pending ? "Cancel these answers…" : "Cancel…", run: () => onCancel({ id: s.id, round: s.round, title: s.title, count: s.open, unsent: s.pending, who: s.requester }) }]} />}
   </div>;
   return <div className="h-stack">
     {!!toPick.length && <section className="sets current" aria-label="Current picks"><div className="set-list">{toPick.map(row)}</div></section>}
@@ -133,6 +136,8 @@ function PageMenu() {
   }, [open]);
   const m = S.meta;
   const source = sourceLink(S.Q?.source);
+  // Answers that were never sent count, even when nothing is left to pick.
+  const v = view(), ask = v.toPick(), unsent = !!S.recipient && !S.recipient.delivery && hasFeedback() && !v.roundCanceled, left = v.roundCanceled ? 0 : unsent ? Math.max(1, ask.length) : ask.filter(q => !answered(q, v.cur)).length;
   const park = async (to: "parked" | "back") => { setBusy(true); await standPicks(to); setBusy(false); setOpen(false); };
   // The bar is full on a topic, so its page colors are in this menu, with the same three choices.
   // Read fresh each time the menu draws, so a choice made in another tab shows here too.
@@ -144,6 +149,7 @@ function PageMenu() {
       {source?.url && <a role="menuitem" className="menu-i" href={source.url} target="_blank" rel="noreferrer">{openIn(source.url)}</a>}
       {S.recipient && <button role="menuitem" type="button" className="menu-i" data-copy onClick={() => { setOpen(false); copy(); }}>Copy my picks</button>}
       <a role="menuitem" className="menu-i" href="/picks"><span>Every picks page</span></a>
+      {!!left && !m?.parked && <button role="menuitem" type="button" className="menu-i" data-cancel-all onClick={() => { setOpen(false); askCancel({ id: SET!, round: S.R, title: plain(S.Q!.title || SET!), count: left, unsent, who: S.recipient?.name, waiting: !!S.Q!.waiting?.length }); }}><span>{unsent ? "Cancel these answers…" : "Cancel what’s open…"}</span></button>}
       {m?.canPark && <><div className="menu-sep" />
       {m?.parked
         ? <button role="menuitem" type="button" className="menu-i" disabled={busy} onClick={() => park("back")} data-unpark><span>Put back with yours to pick</span></button>
@@ -281,7 +287,7 @@ function SetPage() {
         {n > 0 && <button type="button" className="next-btn" onClick={nextOpen} data-next aria-label="Next open question" title="Next open question (N)"><ArrowDown {...I} /><span>Next open</span></button>}
         <StatusLine />
         <PageMenu />
-        {S.recipient
+        {v.roundCanceled ? null : S.recipient
           ? <SendMenu />
           : <Button size="sm" variant="primary" className="accentBtn" onClick={copy} data-copy>Copy my picks</Button>}
       </div>
@@ -293,6 +299,9 @@ function SetPage() {
       <Button size="sm" variant="primary" className="accentBtn" onClick={reloadSaved}>Reload saved picks</Button>
     </div>}
     {S.stale > 0 && <div className="banner" data-stale role="alert"><p>This page moved to round {S.stale}. Your edits here weren’t saved. Copy them before you reload.</p><Button size="sm" variant="primary" className="accentBtn" onClick={() => location.reload()}>Show the new round</Button></div>}
+    {(v.roundCanceled || S.justCanceled) && <div className="banner quiet" data-canceled role="status"><p>{v.roundCanceled ? `You canceled these answers on ${new Date(v.roundCanceled).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. They weren’t sent.` : S.justCanceled!.text}</p>
+      <Button size="sm" variant="secondary" onClick={() => void bringBack({ at: v.roundCanceled ?? S.justCanceled!.at })}>{v.roundCanceled ? "Put them back" : "Undo"}</Button></div>}
+    {S.canceling && <ConfirmCancel what={S.canceling} onClose={() => askCancel(null)} onDone={at => void canceled(at, S.canceling!.count > 1 ? "Canceled. They’re under Settled." : "Canceled. It’s under Settled.")} />}
     {S.parkError && <div className="banner" role="alert"><p>{S.parkError}</p></div>}
     {!!S.meta?.parked && <div className="banner quiet" data-parked><p>Parked on {new Date(S.meta.parked + "T12:00").toLocaleDateString("en-US", { month: "long", day: "numeric" })}. Its questions don’t count as yours, and your taps still save.</p>{S.meta.canPark && <Button size="sm" variant="secondary" onClick={() => standPicks("back")} data-unpark-banner>Put it back</Button>}</div>}
     <div className="cols">
@@ -300,7 +309,7 @@ function SetPage() {
         {!!Q.heard?.length && <button type="button" className="rail-i quiet" onClick={() => jump("_heard")} data-rail="heard"><span className="rail-g"><MessageSquare {...I} /></span><span className="rail-t">What I heard</span><span className="rail-n">{Q.heard.length}</span></button>}
         <Rail v={v} open={open} active={active} jump={jump} />
         <div className="rail-h rail-s">Settled</div>
-        <button type="button" className="rail-i quiet" onClick={toSettled}><span className="rail-g">{!!settledCount && <Check {...I} />}</span><span className="rail-t">{settledCount ? "From earlier rounds" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</button>
+        <button type="button" className="rail-i quiet" onClick={toSettled}><span className="rail-g">{!!settledCount && <Check {...I} />}</span><span className="rail-t">{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or canceled" : settledCount ? "From earlier rounds" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</button>
       </nav>
       {listOpen && <button type="button" className="rail-scrim" aria-label="Close the list" onClick={() => setListOpen(false)} />}
       <main className="main">
@@ -340,7 +349,7 @@ function SetPage() {
         {(Q.noteFields || []).map(f => <section key={f.id} className="q q-field"><NoteBox id={f.id} label={f.label} /></section>)}
         {!!Q.after?.length && <section className="after"><h2>After you pick</h2><ol className="plain small">{Q.after.map((t, i) => <Html as="li" key={i} text={t} />)}</ol></section>}
         <details className="settled" ref={settledRef} id="settled" onToggle={e => { if (e.currentTarget.open) void loadHistory(); }}>
-          <summary><span>{settledCount ? "Settled in earlier rounds" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</summary>
+          <summary><span>{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or canceled" : settledCount ? "Settled in earlier rounds" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</summary>
           {S.history === "error" ? <p role="alert">Couldn’t load earlier rounds. <button type="button" className="linkish" onClick={() => loadHistory()}>Try again</button></p>
             : S.hiddenSettled ? <p className="muted small" role="status">Loading earlier rounds…</p>
             : settled.length ? <SettledList settled={settled} v={v} onOpen={setGallery} />
@@ -409,12 +418,12 @@ function SettledList({ settled, v, onOpen }: { settled: Question[]; v: SetView; 
 }
 
 function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gallery) => void }) {
-  const answer = v.earlier(q)?.rd;
+  const answer = v.earlier(q)?.rd, gone = canceledAt(v.A, q.id);
   const note = answer?.notes?.[q.id];
   const marks = marksOf(answer, q.id);
   return <div className="done-r">
     <Html as="span" className="done-q" text={q.title} />
-    {q.kind === "look" ? <span className="done-a quiet">Looked at</span>
+    {gone ? <span className="done-a">Canceled {new Date(gone).toLocaleDateString("en-US", { month: "long", day: "numeric" })}</span> : q.kind === "look" ? <span className="done-a quiet">Looked at</span>
       : answer && <span className="done-a">{describeShort(q, answer)}</span>}
     {answer && optionNotes(q, answer).map(n => <span className="done-n" key={n.v}>{letter(q, n.v)}: {n.text}</span>)}
     {note && <span className="done-n">{note}</span>}
@@ -430,7 +439,8 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
         <span className="marknote-t">{m.text}</span>
       </button>;
     })}</div>}
-    {q.kind !== "look" && <Button size="sm" variant="secondary" className="done-b" onClick={() => change(q.id)} data-change={q.id}>Change</Button>}
+    {gone ? <Button size="sm" variant="secondary" className="done-b" onClick={() => void bringBack({ questions: [q.id] })} data-put-back={q.id}>Put back</Button>
+      : q.kind !== "look" && <Button size="sm" variant="secondary" className="done-b" onClick={() => change(q.id)} data-change={q.id}>Change</Button>}
   </div>;
 }
 const describeShort = (q: Question, rd: Round) => { const d = describe(q, rd); return d ? d[0].toUpperCase() + d.slice(1) : ""; };

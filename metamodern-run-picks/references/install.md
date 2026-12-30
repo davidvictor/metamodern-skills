@@ -86,7 +86,7 @@ This uses Tailscale, so the page stays private to the person's own devices.
 3. The person runs that command, or approves it. It changes how Tailscale serves this computer, so never run it unasked.
 4. Open the printed address on the phone. `picks link` gives that address from then on, for the computer too.
 
-The phone page takes one login on one address. It can read topics and the three tabs, answer, send, put things off, hold or put back, and turn rules on or off. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. When a project keeps old pictures on another drive, with a link left in their place, add `--pictures=<folder>`. The phone then follows a link into that topic's own place there, and nowhere else. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
+The phone page takes one login on one address. It can read topics and the three tabs, answer, send, put things off, cancel, hold or put back, and turn rules on or off. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. When a project keeps old pictures on another drive, with a link left in their place, add `--pictures=<folder>`. The phone then follows a link into that topic's own place there, and nowhere else. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
 
 ## The browser for checks
 

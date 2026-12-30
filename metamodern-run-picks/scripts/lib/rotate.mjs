@@ -28,7 +28,7 @@ function splitQuestions(dir, head, answers, pieces) {
     rounds.get(r).questions.push(question);
   });
   for (const [round, part] of rounds) {
-    const settled = q => q.replacedBy || q.kind === 'look' || Object.entries(answers.rounds).some(
+    const settled = q => q.replacedBy || q.kind === 'look' || answers.canceled?.[q.id] || Object.entries(answers.rounds).some(
       ([r, rd]) => +r >= round && +r < current && answered(q, rd));
     if (part.questions.some(q => !settled(q) || answered(q, answers.rounds[current]))) continue;
     pieces.set(historyFile(dir, round, 'questions'), part);

@@ -165,12 +165,13 @@ const commands = {
   async open() {
     const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions } = await import('./lib/rules.mjs');
     const { deliveryFor } = await import('./lib/delivery.mjs'), delivery = deliveryFor(project);
-    const all = id ? [topicIn(project)] : [...findTopics(project).topics.values()];
+    const all = id ? [topicIn(project)] : [...findTopics(project).topics.values()], gone = [];
     let sets = 0, total = 0;
     for (const { id: topic, dir } of all) {
       const set = JSON.parse(readFileSync(path.join(dir, 'questions.json'), 'utf8')), file = path.join(dir, 'answers.json');
       if (set.done || set.parked) continue;
       const answers = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { rounds: {} }, open = openQuestions(set, answers), round = set.round ?? 1;
+      gone.push(...canceledLately(topic, set, answers, id ? Infinity : 7));
       if (!open.length) continue;
       sets++; total += open.length;
       const owner = await delivery.requestInfo(topic, set, answers.rounds?.[round]?.seq);
@@ -178,6 +179,7 @@ const commands = {
       for (const q of open) console.log(`  - ${q.title} (${q.kind}, round ${q.round ?? 1}${(q.round ?? 1) === round && !set.waiting?.includes(q.id) ? ', not waited on' : ''})`);
     }
     console.log(total ? `${total} open in ${sets} topic${sets === 1 ? '' : 's'}. Unsent drafts are private and still count as open.` : 'Nothing is open.');
+    if (gone.length) console.log(`Canceled by ${project.person}. Don't wait for these or ask them again:\n` + gone.join('\n'));
   },
   async record() {
     const project = loadProject(), { record } = await import('./lib/record.mjs');
@@ -241,6 +243,10 @@ const commands = {
   },
 };
 commands.unpark = commands.park;
+/** Nobody is sent a message about a canceled question, so the commands a conversation runs anyway say it. */
+function canceledLately(topic, set, answers, days) {
+  return (set.questions ?? []).filter(q => Date.now() - Date.parse(answers.canceled?.[q.id]) < days * 864e5).map(q => `  - ${q.title} (${topic}, round ${q.round ?? 1})`);
+}
 
 if (flags.version) console.log(VERSION);
 else if (flags.help || !command) console.log(HELP);

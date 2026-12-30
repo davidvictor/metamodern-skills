@@ -269,7 +269,7 @@ details.settled > p { padding-bottom: 14px; }
   .opts { grid-template-columns: minmax(0, 1fr); }
   .q-row { flex-wrap: wrap; }
   .q-row h2 { flex: 1 1 0; }
-  .q-state { margin-left: 40px; justify-content: flex-start; flex-basis: 100%; max-width: none; }
+  .q-state { order: 1; margin-left: 40px; justify-content: flex-start; flex-basis: 100%; max-width: none; }
   .q-why, .q-meta, .q-h .source-line { padding-left: 0; }
   .q > ul.plain { padding-left: 18px; }
   .ctl [role="group"] { flex-wrap: wrap; }
@@ -576,3 +576,9 @@ button.shot { position: relative; }
   .send-group .send-more { width: 44px; }
   .send-group .send-main { padding-inline: 11px; }
 }
+
+/* ---------- Letting go of a question ---------- */
+.dots .menu { min-width: 220px; z-index: 45; } .dots .menu-h { white-space: normal; } .dots-w { flex: none; }
+.confirm { width: min(420px, calc(100vw - 28px)); padding: 22px; } .confirm h3 { font-size: 20px; line-height: 1.25; } .confirm p { font-size: 15px; line-height: 1.5; text-wrap: pretty; } .confirm .confirm-n { font-weight: 500; margin-top: 10px; } .confirm .explore-actions { margin-top: 20px; gap: 8px; }
+.confirm[open] { transition: opacity 160ms ease, transform 200ms cubic-bezier(.23, 1, .32, 1); } @starting-style { .confirm[open] { opacity: 0; transform: scale(.97); } }
+@media (max-width: 760px) { .dots .icon-btn { width: 44px; height: 44px; } .dots .menu-i { padding: 12px; } .confirm .explore-actions { display: grid; grid-template-columns: 1fr 1fr; } .confirm .explore-actions button { min-height: 44px; } }

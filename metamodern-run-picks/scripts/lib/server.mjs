@@ -170,7 +170,7 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
         }
       } else if (req.method !== 'POST' || req.headers.origin !== origin) return deny(403);
       else if (['_later', '_rules'].includes(id)) { if (action) return deny(403); }
-      else if (!['answers', 'send', 'change'].includes(action) || rest.length || !pages.topic(id)) return deny(403);
+      else if (!['answers', 'send', 'change', 'cancel'].includes(action) || rest.length || !pages.topic(id)) return deny(403);
       await pages.handle(req, res, parts, { phone: true });
     } catch { if (!res.headersSent) deny(); else res.destroy(); }
   };

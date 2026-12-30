@@ -22,7 +22,7 @@ A topic is a folder with `questions.json` and its pictures. `picks new <topic>` 
 | `blocks`, `blocksTitle` | Optional. Short facts to read before the questions: `{tag, title, items, quotes}`. |
 | `done` | `true` once the topic is finished. |
 
-`parked` is written by the page and by `picks park`. Do not set it by hand.
+`parked` is written by the page and by `picks park`. Do not set it by hand. Neither is `canceled` in `answers.json`, which the page writes when the person lets go of a question.
 
 ## A question
 

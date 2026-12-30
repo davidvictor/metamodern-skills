@@ -42,7 +42,21 @@ function went(said, rd) {
   const picks = said.filter(q => q.kind === 'go' && rd.picks?.[q.id] && !/^on-r\d+$/.test(q.id)).map(q => (/^(hold|back)-r\d+$/.test(q.id) ? 'notyet' : rd.picks[q.id]));
   return picks.includes('notyet') ? 'notyet' : picks[0] ?? null;
 }
+/** What was let go together is one row, so it can be put back together. It never says what an unsent answer was. */
+function letGo(id, set, answers) {
+  const together = new Map();
+  for (const [key, at] of Object.entries(answers.canceled ?? {})) together.set(at, [...(together.get(at) ?? []), key]);
+  return [...together].map(([at, keys]) => {
+    const asked = (set.questions ?? []).filter(q => keys.includes(q.id)), whole = keys.find(k => k.startsWith('round:'));
+    const what = asked.length === 1 ? (asked[0].title === set.title ? '' : asked[0].title) : asked.length ? `${asked.length} questions: ${asked.map(q => q.title).join(' · ')}` : '';
+    return { id, round: whole ? Number(whole.slice(6)) : Math.max(1, ...asked.map(q => q.round ?? 1)), at, title: set.title ?? id, area: set.area ?? null, yes: false, went: null, canceled: true,
+      lines: [{ title: '', answer: (whole ? 'Canceled before it was sent' : 'Canceled') + (what ? '. ' + what : ''), words: [] }], picture: null };
+  });
+}
 export function decisionsIn(id, set, answers) {
+  return [...letGo(id, set, answers), ...answersIn(id, set, answers)];
+}
+function answersIn(id, set, answers) {
   return Object.entries(answers.rounds ?? {}).flatMap(([r, rd]) => {
     const said = (set.questions ?? []).filter(q => answered(q, rd));
     if (!said.length || !rd.savedAt) return [];

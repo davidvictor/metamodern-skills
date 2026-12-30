@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.36.0 — unreleased
+
+- `metamodern-run-picks` 0.5.0 lets the person cancel something they moved on from. Every row in the inbox, every open topic in the list and every open question on a topic's page has a menu with Cancel, and a right-click on a row opens the same one. It asks first. Canceling answers nothing, sends nothing and tells nobody. Answers that were never sent are kept, and Undo or Put back in Decisions brings everything back. The topic stays open to new questions. It works on the phone. `picks open` and `picks record` say what was canceled, so a conversation doesn't wait for it or ask it again. Tests: PH-13, PH-14, PV-10.
+
 ## 1.35.1 — 2026-12-29
 
 - `metamodern-run-picks` 0.4.1 suits a phone better. Locking the phone or switching apps right after a tap sends the answer, where it used to wait until the page was open again. The home page no longer slides sideways in Safari on an iPhone. Test: PV-09.
