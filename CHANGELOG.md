@@ -2,7 +2,7 @@
 
 ## 1.36.1 — 2026-12-29
 
-- `metamodern-run-picks` 0.5.1 keeps the inbox quick on a busy computer. The page waits for one look before it asks for the next, where slow ones used to pile up and slow each other down. Looks that overlap share one reading, which always starts after they were asked for. A long topic is read again only when it changed or has unsent answers, and the board only when something was put off until it's needed. With 190 topics on an overloaded computer, a look that took up to several seconds takes well under one. Tests: PH-15, PH-16, PV-11.
+- `metamodern-run-picks` 0.5.1 keeps the inbox quick on a busy computer. The page waits for one look before it asks for the next, where slow ones used to pile up and slow each other down. Looks that overlap share one reading, which always starts after they were asked for. A long topic is read again only when it changed or has unsent answers, and the board only when something was put off until it's needed. With 190 topics on an overloaded computer, a look that took up to several seconds takes well under one. Tests: PH-15, PH-16, PV-11, PV-12.
 
 ## 1.36.0 — 2026-12-29
 

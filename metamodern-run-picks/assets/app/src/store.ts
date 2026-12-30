@@ -303,7 +303,7 @@ export function copy() {
 // ---------- Current questions and earlier rounds ----------
 type Data = Partial<Meta> & { settledCount?: number; sizes?: Record<string, [number, number]>; recipient?: Recipient | null; stamp: string; questions: QuestionSet; answers?: Answers; pictures?: Record<string, string> };
 async function fetchData(full: boolean): Promise<Data> {
-  const r = await fetch(base + (full ? "/history" : "/data"), { cache: "no-store" });
+  const r = await fetch(base + (full ? "/history" : "/data"), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
@@ -391,8 +391,8 @@ function poll() {
   if (document.hidden || !S.Q || polling || editing()) return;
   polling = true;
   fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; recipient?: Recipient | null }) => {
-    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) load(false).catch(() => {});
-  }, () => {}).finally(() => { polling = false; });
+    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) return load(false); // The next look waits for this too.
+  }).catch(() => {}).finally(() => { polling = false; });
 }
 export function start() {
   if (!SET) return; // The home page loads itself.

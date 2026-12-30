@@ -232,10 +232,24 @@ test("PV-10 something old is let go of after a question, from the dots or a righ
 })
 
 test("PV-11 on a slow computer the page waits for one look before the next, and an older one never wins", async t => {
+  if (!need(t)) return
   const page = await browser.newPage(); t.after(() => page.close())
   let open = 0, most = 0, looks = 0
   await page.route("**/picks/_home", async route => { looks++; most = Math.max(most, ++open); await new Promise(done => setTimeout(done, 7000)); open--; await route.continue().catch(() => {}) })
   await page.goto(at); await page.waitForTimeout(12_500)
   assert.equal(most, 1, "no pile of requests"); assert.equal(looks, 2)
   assert.match(await page.locator("h1").innerText(), /you/)
+})
+
+test("PV-12 a topic's page waits for its questions before it looks again", async t => {
+  if (!need(t)) return
+  const page = await browser.newPage(); t.after(() => page.close())
+  await page.goto(at + "/homepage-hero"); await page.locator("h1").first().waitFor()
+  let open = 0, most = 0, looks = 0
+  await page.route("**/homepage-hero/data", async route => { looks++; most = Math.max(most, ++open); await new Promise(done => setTimeout(done, 9000)); open--; await route.continue().catch(() => {}) })
+  const set = await read("homepage-hero"), heading = "A heading that changed"
+  t.after(() => fs.writeFile(file("homepage-hero"), JSON.stringify(set)))
+  await fs.writeFile(file("homepage-hero"), JSON.stringify({ ...set, heading }))
+  await page.getByText(heading).first().waitFor({ timeout: 20_000 })
+  assert.deepEqual([most, looks], [1, 1])
 })
