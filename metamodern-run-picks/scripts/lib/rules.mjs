@@ -85,6 +85,8 @@ export function describe(q, rd) {
 /** What the person let go of without answering, by question. "round:3" stands for everything they had not sent in that round. */
 export const roundKey = round => 'round:' + round;
 export const canceledAt = (answers, id) => answers?.canceled?.[id] ?? null;
+/** Changes whenever something is canceled or put back, so a page open elsewhere knows to look again. */
+export const canceledStamp = answers => Object.entries(answers?.canceled ?? {}).map(([id, at]) => id + '=' + at).sort().join();
 
 export function openQuestions(set, answers) {
   const round = set.round ?? 1, rounds = answers?.rounds ?? {};

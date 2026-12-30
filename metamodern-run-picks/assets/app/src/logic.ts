@@ -2,11 +2,13 @@
 import { answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
-export { answered, canceledAt, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
+export { answered, canceledAt, canceledStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
 export type { Answers, Cur, Heard, Mark, Opt, Pic, Design, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
 
 /** Whose picks these are, and the project's colors. The server fills this in from picks.config.json. */
-type Project = { name: string; person: string; port?: number; accent: { light: string; dark: string }; onAccent: { light: string; dark: string } };
+type Project = { name: string; person: string; port?: number; accent: { light: string; dark: string }; onAccent: { light: string; dark: string };
+  /** The project's own tab colors, and its mark for when nothing is open. */
+  tab?: { open?: { light: string; dark: string }; done?: { light: string; dark: string }; mark?: string } };
 export const project: Project = (window as { picksProject?: Project }).picksProject
   ?? { name: "", person: "", accent: { light: "#1C1D20", dark: "#ECEAE5" }, onAccent: { light: "#FFFFFF", dark: "#17181A" } };
 

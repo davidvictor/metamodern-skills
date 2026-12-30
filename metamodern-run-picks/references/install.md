@@ -41,6 +41,9 @@ After `init`, restart open Claude Code and Codex conversations. Codex asks the p
 | `theme.accent` | One color, or one each for Light and Dark. It marks only what acts: the main button, a pick, the count. |
 | `theme.onAccent` | The color of words on the accent. Worked out when left out. |
 | `theme.mark` | The color of picture comments. Keep it different from the accent. |
+| `theme.icon` | A square PNG, best at 512 pixels. It is the icon when someone adds Picks to a Home Screen. Fill the whole square, because the phone rounds the corners. Without one, Picks shows a placeholder. |
+| `theme.share` | A PNG, best at 1200 by 630. It is the picture in a link's preview. Without one, Picks shows a placeholder. |
+| `theme.tab` | The browser tab's own look: `open` and `done` are colors behind the count and behind the finished mark, and `mark` is an SVG on a 132 by 132 box. |
 | `theme.css` | A CSS file loaded after the page's own. |
 | `theme.fonts` | The project's font files that `theme.css` uses: WOFF2, WOFF, TTF or OTF. |
 

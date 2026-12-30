@@ -3,7 +3,7 @@
 import { putBack } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { useSyncExternalStore } from "react";
-import { SetView, answered, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
+import { SetView, answered, canceledStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
 import type { Answers, Cur, Mark, Question, QuestionSet, Round, Stance } from "./logic";
 
 type SendMode = "steer" | "queue" | "again";
@@ -388,8 +388,8 @@ export function load(first: boolean): Promise<void> {
 }
 function poll() {
   if (document.hidden || !S.Q || editing()) return;
-  fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { stamp: string; seq: number; recipient?: Recipient | null }) => {
-    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) load(false).catch(() => {});
+  fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; recipient?: Recipient | null }) => {
+    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) load(false).catch(() => {});
   }, () => {});
 }
 export function start() {

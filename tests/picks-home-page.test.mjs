@@ -224,6 +224,9 @@ test("PV-10 something old is let go of after a question, from the dots or a righ
   await card.locator("[data-dots]").click(); await p.getByRole("menuitem", { name: /Cancel this question/ }).click(); await p.locator("dialog[data-confirm]").waitFor(); await p.waitForTimeout(250); await p.screenshot(shots ? { path: path.join(shots, "cancel-topic.png") } : {})
   await p.locator("[data-confirm-yes]").click(); await p.locator("[data-canceled]").waitFor(); await p.locator(`#q-${name}`).waitFor({ state: "detached" })
   assert.equal(await p.locator("section.q[data-q]").count(), before - 1, "only that one")
+  // The same page, already open somewhere else, notices by itself.
+  const other = await page(); await other.goto(at + "/homepage-hero", { waitUntil: "networkidle" }); assert.equal(await other.locator(`#q-${name}`).count(), 0)
   await p.locator("#settled summary").click(); await p.locator("#settled").getByText(/^Canceled /).waitFor(); await snap(p, "cancel-settled"); await p.locator(`[data-put-back="${name}"]`).click(); await p.locator(`#q-${name}`).waitFor()
+  await other.locator(`#q-${name}`).waitFor({ timeout: 9000 }); await other.context().close()
   assert.deepEqual(p.errors, []); await p.context().close()
 })

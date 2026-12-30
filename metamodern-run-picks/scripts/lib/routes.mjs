@@ -19,14 +19,14 @@
 import { existsSync, lstatSync, statSync } from 'node:fs';
 import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { brand, brandCSS, readFont } from './brand.mjs';
+import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from './brand.mjs';
 import { deliveryFor } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { answered, canceledAt, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf, roundKey } from './rules.mjs';
+import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -265,7 +265,13 @@ export function site(project) {
   async function handle(req, res, parts, { phone = false } = {}) {
     const [, id, what, ...rest] = parts, get = req.method === 'GET', post = req.method === 'POST';
     try {
-      if (!id || (!what && get && !id.startsWith('_') && topic(id))) return send(res, 200, await readFile(path.join(PAGE, 'index.html')), TYPES['.html']);
+      if (!id || (!what && get && !id.startsWith('_') && topic(id))) {
+        const now = settings(), page = await readFile(path.join(PAGE, 'index.html'), 'utf8'), title = id && await readJSON(path.join(topic(id).dir, 'questions.json')).then(set => set.title, () => null);
+        const tags = headTags(now, { origin: `${phone ? 'https' : 'http'}://${req.headers.host}`, url: '/picks' + (id ? '/' + encodeURIComponent(id) : ''), title: title && String(title).replaceAll('**', ''), share: (await readLook(now, 'share')).size });
+        return send(res, 200, page.replace('<title>Picks</title>', () => tags), TYPES['.html']);
+      }
+      if (['_icon.png', '_share.png'].includes(id) && !what && get) return send(res, 200, (await readLook(settings(), id.slice(1, -4))).data, TYPES['.png']);
+      if (id === '_manifest.json' && !what && get) return send(res, 200, JSON.stringify(manifest(settings(), (await readLook(settings(), 'icon')).size)), 'application/manifest+json');
       if (id === '_app') {
         const file = path.join(PAGE, ...[what, ...rest].filter(Boolean));
         if (!file.startsWith(PAGE + path.sep) || !existsSync(file) || !statSync(file).isFile()) return send(res, 404, 'Not found');
@@ -273,7 +279,7 @@ export function site(project) {
       }
       if (id === '_theme.js' && get) {
         const { name, person, port, theme } = settings(), { accent, onAccent } = brand(theme);
-        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, port, accent, onAccent })};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
+        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, port, accent, onAccent, tab: (await tabLook(settings())).look }).replaceAll('<', '\\u003c')};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
       }
       if (id === '_brand.css' && get) return send(res, 200, brandCSS(settings()), TYPES['.css']);
       if (id === '_fonts' && get) {
@@ -308,7 +314,7 @@ export function site(project) {
       if (rest.length) return send(res, 404, 'Not found');
       if (what === 'stamp' && get) {
         const now = stamp(), [set, answers] = await load(), seq = answers.rounds?.[set.round ?? 1]?.seq ?? 0;
-        return json(res, 200, { stamp: now, seq, recipient: await delivery.destination(id, set, seq) });
+        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), recipient: await delivery.destination(id, set, seq) });
       }
       if (['data', 'history'].includes(what) && get) {
         const now = stamp(), [set, answers] = await load(), data = pageData(dir, set, answers, what === 'history');
