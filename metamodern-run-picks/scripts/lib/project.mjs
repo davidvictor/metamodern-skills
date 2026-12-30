@@ -73,6 +73,12 @@ function boardOf(root, value) {
   return { repo: insideOf(root, repo, 'board.repo'), main, small, quiet };
 }
 
+/** The skill a conversation follows with an answer. It goes into the message, so it can only be a skill's name. */
+function skillName(value = 'metamodern-run-picks') {
+  if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(value)) throw Error(`${CONFIG}: skill is the name of one of the project's skills, such as "shop-picks".`);
+  return value;
+}
+
 /** A project's own code, for rules only it has. It runs with the check and record commands, never in the page's server. */
 function ownModule(root, value) {
   if (!/\.mjs$/.test(value)) throw Error(`${CONFIG}: checks is a .mjs file inside the project.`);
@@ -101,7 +107,7 @@ export function readConfig(root) {
     topics: topics.map(folder => insideOf(root, folder, 'topics')),
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
     fonts: fontFiles(root, theme.fonts),
-    exploreFirst: raw.exploreFirst === true, board: boardOf(root, raw.board),
+    skill: skillName(raw.skill), exploreFirst: raw.exploreFirst === true, board: boardOf(root, raw.board),
     checks: raw.checks === undefined ? null : ownModule(root, raw.checks),
     log: raw.log === false ? null : insideOf(root, raw.log ?? path.join(topics[0], 'decisions.md'), 'log'),
     state: path.join(stateHome(), 'projects', stateKey(root)),

@@ -144,9 +144,9 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
     if (!shows(head) && !(head.questionHistory?.length && shows(readQuestions(dir, head)))) return false;
     const real = await realpath(picture);
     if (real === path.join(await realpath(home), path.relative(home, picture))) return true;
-    // Never through a link, except to the same place in the folder the person moved pictures to.
+    // Never through a link, except into this topic's own place in the folder the person moved pictures to.
     const folder = pictures && folders.find(f => picture.startsWith(f + path.sep));
-    return !!folder && real === path.join(await realpath(pictures), path.relative(folder, picture));
+    return !!folder && real.startsWith(path.join(await realpath(pictures), path.relative(folder, home)) + path.sep);
   }
   return async (req, res) => {
     const deny = (code = 404) => res.writeHead(code).end();

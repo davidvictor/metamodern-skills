@@ -53,6 +53,8 @@ test("PR-06 follows only plain https sources", () => {
   assert.equal(sourceLink("javascript:alert(1)"), null)
   assert.equal(madeFrom({ branch: "cart-sheet", commit: "1f26a876c0", screen: "pages/cart" }), "Drawn on cart-sheet at 1f26a87 · pages/cart")
   assert.equal(madeFrom({ branch: "cart-sheet" }), null)
+  const go = { id: "g", kind: "go" }, said = { picks: { g: "go" } }
+  assert.deepEqual([describe({ ...go, for: "publish the homepage." }, said), describe({ ...go, for: "release" }, said)], ["Go: publish the homepage", "Go"])
 })
 
 test("PR-07 any accent gives readable words in Light and Dark", () => {

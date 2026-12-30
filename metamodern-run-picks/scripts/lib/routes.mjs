@@ -186,7 +186,8 @@ export function site(project) {
       const key = files.map(f => `${f?.mtimeMs}:${f?.size}`).join();
       if (read.get(id)?.key !== key) {
         const [set, answers] = await Promise.all([readJSON(path.join(dir, 'questions.json')), savedAnswers(dir)]).catch(() => [{}, {}]);
-        read.set(id, { key, rows: decisionsIn(id, set, answers), habit: set.ask?.habit });
+        // Settled rounds of a long topic wait in its history. They are still decisions.
+        read.set(id, { key, rows: decisionsIn(id, set.questionHistory?.length ? readQuestions(dir, set) : set, answers.answerHistory ? readAnswers(dir, answers) : answers), habit: set.ask?.habit });
       }
       return read.get(id).rows.map(row => ({ ...row, habit: read.get(id).habit }));
     })));
@@ -196,7 +197,7 @@ export function site(project) {
     const [list, off, set, all] = await Promise.all([listAll(), later.read(), rules.read(), decided()]);
     // What the rest of the work waits for: a branch on the board that is built on this topic's branch.
     const held = new Set((board && (await board.board()).cards.flatMap(c => c.waits)) || []);
-    const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: list.find(r => r.id === d.id)?.yes }));
+    const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
     return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board };
   }
   /** Hold, Go on and Put back: a round of its own, already answered, sent to the conversation that did the work. */

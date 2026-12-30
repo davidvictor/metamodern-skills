@@ -111,7 +111,7 @@ export function deliveryFor(project) {
 
   function messageFor(id, round, seq) {
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
-      + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the metamodern-run-picks skill. `
+      + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the ${project.skill} skill. `
       + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
       + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} . `
       + 'Do not apply a newer draft. Leave unanswered questions open. '
@@ -130,7 +130,7 @@ export function deliveryFor(project) {
       if (!await claim(again ? files.unsure : files.signal, pending)) return (await destination(id, set, seq)).delivery;
     } else {
       const touched = item => ['picks', 'explore', 'more', 'no', 'marks', 'notes'].some(k => saved[k]?.[item.id]) || saved.none?.includes(item.id) || optionNotes(item, saved).length > 0;
-      const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard };
+      const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard, ask: set.ask, branch: set.branch };
       const note = { at: new Date(), message: messageFor(id, round, seq), from: await historyLength(app, threadId) };
       await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
       try { await writeFile(stem + '.json', JSON.stringify(snapshot, null, 2), { mode: 0o600 }); }
