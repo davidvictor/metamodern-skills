@@ -198,6 +198,7 @@ test("PV-13 finished work is by day, the work on the tools is one line, and the 
   assert.equal(await p.getByText("Long ago").count(), 0); await p.getByRole("button", { name: "Show earlier" }).click(); assert.ok(await p.getByText("Long ago").isVisible())
   assert.ok(await p.getByRole("button", { name: "1 branch hasn’t moved in 7 days" }).isVisible()); assert.ok(await p.getByRole("button", { name: "1 branch has no title or area yet" }).isVisible())
   assert.equal(await p.getByText("Gone").count(), 0)
+  await p.getByLabel("Area").selectOption("Tools"); assert.match((await p.locator(".h-sum").innerText()).replace(/\s+/g, " "), /0 joining now 1 being worked on 2 finished this week 0 on hold/, "one area counts what it shows")
   assert.deepEqual(p.errors, []); await p.context().close()
 })
 

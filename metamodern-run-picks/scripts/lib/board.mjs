@@ -12,7 +12,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { finishedFor } from './finished.mjs';
+import { again, finishedFor } from './finished.mjs';
 import { readJSON } from './home.mjs';
 import { insideOf } from './project.mjs';
 import { promisify } from 'node:util';
@@ -55,9 +55,12 @@ export function boardFor(project) {
       return await readWith(refs, (into, hash) => {
         const key = into + ' ' + hash, look = async () => {
           if (!trees.has(into)) trees.set(into, git('rev-parse', `${into}^{tree}`));
-          const joined = await run('git', ['-C', repo, 'merge-tree', '--write-tree', into, hash], { env, maxBuffer: 1 << 28, timeout: 60_000 }).then(r => r.stdout.trim(), () => '');
-          if (joined && joined === await trees.get(into)) return true;
-          return (await lines('cherry', into, hash)).every(l => l.startsWith('-')); // With only merges left there is nothing to list.
+          const [joined, tree] = await Promise.all([run('git', ['-C', repo, 'merge-tree', '--write-tree', into, hash], { env, maxBuffer: 1 << 28, timeout: 60_000 }).then(r => r.stdout.trim(), () => ''), trees.get(into)]);
+          if (joined && joined === tree) return true;
+          if (!(await lines('cherry', into, hash)).every(l => l.startsWith('-'))) return false; // This never lists merges, so they are looked at next.
+          for (const merge of await lines('rev-list', '--merges', `${into}..${hash}`)) // Settling a conflict is not new work. A change where nothing clashed is.
+            if (await run('git', ['-C', repo, 'show', '--remerge-diff', '--format=', merge], { env, maxBuffer: 1 << 28, timeout: 60_000 }).then(r => r.stdout.split(/^diff --git /m).slice(1).some(file => !/^remerge CONFLICT/m.test(file)), () => true)) return false;
+          return true;
         };
         if (!known.has(key)) known.set(key, was.get(key) ?? look());
         return known.get(key);
@@ -72,17 +75,18 @@ export function boardFor(project) {
       const joined = state !== 'out' && (!await git('rev-list', '-1', `${top}..${b.name}`) || await hasAll(top, b.hash));
       const landed = !joined && state !== 'out' && here !== top && (!await git('rev-list', '-1', `${main}..${b.name}`) || await hasAll(here, b.hash));
       const [files, inside] = joined ? [[], []] : await Promise.all([lines('diff', '--name-only', `${main}...${b.name}`), lines('for-each-ref', '--format=%(refname:short)', '--merged', b.hash, 'refs/heads')]);
-      return { ...b, said, joined, fresh: joined && own.has(b.hash), landed, files: files.length, inside: new Set(inside), state: joined || state === 'out' ? null : state, out: state === 'out' };
+      return { ...b, said, joined, fresh: joined && own.has(b.hash), landed, files: files.length, paths: new Set(files), inside: new Set(inside), state: joined || state === 'out' ? null : state, out: state === 'out' };
     });
     const open = cards.filter(c => !c.joined), moving = open.filter(c => !c.state);
     // Two branches at the same commit hold each other. The one with a title keeps the other, so there is never a circle.
     const first = (a, b) => (!!b.said.title - !!a.said.title || (a.name < b.name ? -1 : 1)) < 0;
     const holds = (a, b) => a !== b && !b.out && a.inside.has(b.name) && (a.hash !== b.hash || first(a, b));
     const size = new Map(moving.map(a => [a, moving.filter(b => holds(a, b)).length]));
-    const alone = moving.filter(a => !a.out && !moving.some(o => holds(o, a))).sort((a, b) => size.get(b) - size.get(a) || b.time - a.time || (a.name < b.name ? -1 : 1));
-    // A branch can also be in a bigger group as copies. Looking only at the ones before it means there is never a circle.
+    const alone = moving.filter(a => !a.out && !moving.some(o => holds(o, a))).sort((a, b) => size.get(b) - size.get(a) || b.files - a.files || b.time - a.time || (a.name < b.name ? -1 : 1));
+    // A branch can also be in a bigger one as copies. Looking only at the ones before it means there is never a circle.
+    const could = (a, b) => size.get(a) || [...b.paths].every(p => a.paths.has(p));
     const up = new Map();
-    await inBatches(alone, 8, async b => { for (const a of alone.slice(0, alone.indexOf(b))) if (size.get(a) && await hasAll(a.hash, b.hash)) { up.set(b, a); break; } });
+    await inBatches(alone, 8, async b => { for (const a of alone.slice(0, alone.indexOf(b))) if (could(a, b) && await hasAll(a.hash, b.hash)) { up.set(b, a); break; } });
     const groupOf = c => { if (c.out) return null; let x = alone.includes(c) ? c : alone.find(a => holds(a, c)); while (up.has(x)) x = up.get(x); return x === c ? null : x?.name ?? null; };
     await note(cards, chain);
     return cards.map(c => {
@@ -95,13 +99,16 @@ export function boardFor(project) {
 
   /** The commit people can get: main where it was last pushed, or main itself when it is only here. */
   const published = () => git('rev-parse', '--verify', '-q', `${main}@{upstream}`).catch(() => git('rev-parse', main));
-  const line = async top => (await lines('log', '--first-parent', '-n', '2000', '--format=%H %ct', top)).map(l => l.split(' ')); // Newest first.
+  const RECENT = 2000, line = async (top, n = RECENT) => (await lines('log', '--first-parent', '-n', String(n), '--format=%H %ct', top)).map(l => l.split(' ')); // Newest first.
   /** When main got a commit. Git remembers each push for a while, so that is the first place to look. For older work it is the day of the oldest
    * commit of main itself that has it. */
   async function landedAt(hash, chain) {
     const pushes = (await lines('reflog', 'show', '--date=unix', '--format=%H %gd', `${main}@{upstream}`).catch(() => [])).map(l => [l.slice(0, 40), /@\{(\d+)/.exec(l)?.[1]]).filter(p => p[1]);
     const pushed = await firstWith(hash, pushes);
-    return pushed && pushed !== pushes.at(-1) ? new Date(Number(pushed[1]) * 1000).toISOString() : await firstWith(hash, chain).then(c => c && new Date(Number(c[1]) * 1000).toISOString());
+    if (pushed && pushed !== pushes.at(-1)) return new Date(Number(pushed[1]) * 1000).toISOString();
+    let first = await firstWith(hash, chain);
+    if (first && first === chain.at(-1) && chain.length === RECENT) first = await firstWith(hash, await line(chain[0][0], -1)); // Older than what was read.
+    return first && new Date(Number(first[1]) * 1000).toISOString();
   }
   async function firstWith(hash, chain) {
     const has = i => git('merge-base', '--is-ancestor', hash, chain[i][0]).then(() => true, () => false);
@@ -114,11 +121,13 @@ export function boardFor(project) {
    * only when it was seen open before. */
   async function note(cards, chain) {
     const known = await finished.read(), titled = cards.filter(c => c.said.title && c.said.area), found = [];
-    for (const c of titled.filter(c => c.joined && !(c.name in known.items) && c.said.area !== joins)) {
+    // A name can be used again for other work: it was open after its line was written, and has another title now.
+    const id = c => { const was = known.items[c.name]; return was && known.open.includes(c.name) && was.commit !== c.hash && was.title !== c.said.title ? again(c.name, c.hash) : c.name; };
+    for (const c of titled.filter(c => c.joined && !(id(c) in known.items) && c.said.area !== joins)) {
       if ((await named()).get(c.name)?.state === 'out ' + c.hash) continue; // Said while this was being read.
       if (c.fresh && !known.open.includes(c.name)) continue;
       const at = await landedAt(c.hash, chain);
-      found.push({ id: c.name, title: c.said.title, area: c.said.area, at: at ?? new Date(Number(chain[0][1]) * 1000).toISOString(), ...(at && { commit: c.hash }) });
+      found.push({ id: id(c), title: c.said.title, area: c.said.area, at: at ?? new Date(Number(chain[0][1]) * 1000).toISOString(), ...(at && { commit: c.hash }) });
     }
     await finished.note(found, titled.filter(c => !c.joined).map(c => c.name).sort());
   }
@@ -141,7 +150,7 @@ export function boardFor(project) {
       const refs = await lines('for-each-ref', '--format=%(refname:short)%09%(objectname)%09%(committerdate:unix)%09%(subject)', 'refs/heads');
       const key = refs.join('\n') + await published() + JSON.stringify([...await named()]);
       if (key === seen && last) { last = { ...last, finished: await finishedList(), at: new Date().toISOString(), stale: false }; return last; }
-      reading ??= read(refs).then(async cards => { const list = await finishedList(); seen = key; last = { cards, finished: list, at: new Date().toISOString(), stale: false, quiet, tools }; }, problem).finally(() => { reading = null; });
+      reading ??= read(refs).then(async cards => { const list = await finishedList(); seen = key; last = { cards, finished: list, at: new Date().toISOString(), stale: false, quiet, tools }; }).catch(problem).finally(() => { reading = null; });
       if (!last) await reading; // Only the first look waits. After that the page shows the last one and gets the new one next time.
     } catch (error) { problem(error); }
     return last ?? { cards: [], finished: [], at: null, stale: true, quiet, tools };
@@ -154,13 +163,13 @@ export function boardFor(project) {
     for (const [key, value] of Object.entries(values)) if (value !== undefined) {
       if (value) await git('config', '--local', `branch.${branch}.picks${key}`, value); else await git('config', '--local', '--unset', `branch.${branch}.picks${key}`).catch(() => {});
     }
-    if (values.state?.startsWith('out ')) await finished.forget(branch);
+    if (values.state?.startsWith('out ')) await finished.forget(branch, hash);
   }
   /** Names something finished that has no branch any more, or corrects a line. The day comes from the commit when it is not said. */
   async function done(id, values) {
     const commit = values.commit && await git('rev-parse', '--verify', `${values.commit}^{commit}`).catch(() => { throw Error(`There is no commit ${values.commit}.`); });
-    const at = values.at ?? (commit ? await landedAt(commit, await line(await published())) : undefined);
-    if (commit && !at) throw Error(`${values.commit} is not on ${main} yet, or not pushed.`);
+    const landed = commit && await landedAt(commit, await line(await published())), at = values.at ?? landed;
+    if (commit && !landed) throw Error(`${values.commit} is not on ${main} yet, or not pushed.`);
     if (values.picture) insideOf(project.root, values.picture, 'A picture');
     await finished.put(id, { ...values, ...(commit && { commit }), ...(at && { at }) });
   }

@@ -52,7 +52,7 @@ Hold, Go on and Put back reach you as a submitted round with a `go`. Do what its
 
 Give each branch its title and area once, when it starts: `picks branch <name> --title "Title" --area "Checkout"`. Git supplies the rest. A branch inside another one is shown as part of it, so title the one that brings several together. Add `--waits <branch>` only when something else must join first. When nobody is working on it, say `--state hold`, or `--state finished` when nothing is left to do. Both end by themselves with its next commit. Give `--why "One sentence"` with a hold. `--state out` means it went into main and was taken out again.
 
-A titled branch goes under Finished by itself once main has it, so write its title for the person who will read it there: what someone can now see or do, not the branch's name. Add a picture with `picks finished <branch> --picture <file>`. For work whose branch is gone, `picks finished <id> --title --area --commit <commit>`.
+A titled branch goes under Finished by itself once main has it, so write its title for the person who will read it there: what someone can now see or do, not the branch's name. Add a picture with `picks finished <branch> --picture <file>`. For work whose branch is gone, `picks finished <id> --title "Title" --area "Checkout" --commit <commit>`.
 
 `picks rules` prints the rules the person set. A rule that is on counts as their yes for what it names, and nothing beyond it.
 
