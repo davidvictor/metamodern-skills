@@ -5,8 +5,8 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
 import { S, SET, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance } from "./store";
-import { canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, isLetter, keptBoth, letter, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
-import type { Band, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
+import { canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
+import type { Band, Design, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
 import { MarkLayer } from "./Viewer";
 import type { Gallery, Shot } from "./Viewer";
 
@@ -29,8 +29,14 @@ export const openIn = (url: string) => {
 export function SourceLine({ source }: { source?: Source }) {
   const from = sourceLink(source);
   if (!from) return null;
-  return <p className="source-line">{source?.label && <span>{source.label}</span>}
+  return <p className="source-line">{typeof source === "object" && source.label && <span>{source.label}</span>}
     {from.url && <a className="linkish" href={from.url} target="_blank" rel="noreferrer">{openIn(from.url)}<ArrowUpRight {...I} size={14} /></a>}</p>;
+}
+
+/** The branch, commit and file the pictures were made from. */
+export function DesignLine({ design }: { design?: Design }) {
+  const line = madeFrom(design);
+  return line ? <p className="source-line">{line}</p> : null;
 }
 
 const St = ({ icon, children, tone }: { icon: React.ReactNode; children: React.ReactNode; tone?: string }) => <span className={"st" + (tone ? " st-" + tone : "")}>{icon}{children}</span>;
@@ -158,6 +164,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
       <p className="q-meta"><span>{q.exploring ? "Pick, or take further" : KIND[q.kind]}</span><span aria-hidden>·</span><span className={tag === "New" ? "new" : undefined}>{tag}</span></p>
       {q.why && <Html as="p" className="q-why" text={q.why} />}
       <SourceLine source={q.source} />
+      <DesignLine design={q.design} />
     </header>
     {q.items && <ul className="plain small">{q.items.map((t, i) => <Html as="li" key={i} text={t} />)}</ul>}
     {!!q.pictures?.length && <div className="context">{q.pictures.map((p, i) => <div className="ctx" key={i}>
@@ -206,6 +213,7 @@ function OptionCard({ q, o, stance, dimAll, onOpen, marks }: { q: Question; o: O
     {o.words && <Html as="p" className="opt-w" text={o.words} />}
     {o.caption && o.img && <Html as="p" className="opt-c" text={o.caption} />}
     <SourceLine source={o.source} />
+    <DesignLine design={o.design} />
   </>;
   const ctl = q.kind === "go" ? null : <div className="ctl">
     <ToggleGroup type="multiple" size="sm" label={"Your answer on " + (L || o.name)} value={stance ? [stance] : []} onValueChange={next => setStance(q, o.v, next.find(x => x !== stance) as Stance | undefined)}>

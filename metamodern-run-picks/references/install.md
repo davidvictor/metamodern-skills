@@ -32,7 +32,9 @@ After `init`, restart open Claude Code and Codex conversations. Codex asks the p
 | --- | --- |
 | `name`, `person` | Shown on the page, in the record and in messages. |
 | `topics` | Folders to look in, up to four levels deep. A topic is `<folder>/<topic>/questions.json` or `<folder>/**/<topic>/picks/questions.json`. Topic names are unique in a project. |
-| `log` | The decision log's path, or `false` for none. |
+| `log` | The decision log's path, or `false` for none. Name a `.mjs` file to keep the project's own log. Its default export gets `{id, round, seq, title, answers: [{title, answer}], record}` and returns the line to print. |
+| `checks` | A `.mjs` file with rules only this project has. Its default export gets the questions and `{id, home, dir, answers}`, and returns `{problems, notes}`. `check` adds them to its own. |
+| `skill` | The project's own skill for Picks, when it has one. A submitted round names it in place of this one. |
 | `exploreFirst` | `true` when design questions explore until the person narrows them. |
 | `board` | `true` to show this repository's branches, or `{"repo": "folder", "main": "main", "small": 15, "quiet": 4}`. `repo` is a folder in the project. `small` is how many files a small piece changes at most. `quiet` is how many days until a branch counts as still. |
 | `port` | The page's port. Each project gets its own by default. |
@@ -84,11 +86,26 @@ This uses Tailscale, so the page stays private to the person's own devices.
 3. The person runs that command, or approves it. It changes how Tailscale serves this computer, so never run it unasked.
 4. Open the printed address on the phone. `picks link` gives that address from then on, for the computer too.
 
-The phone page takes one login on one address. It can read topics and the three tabs, answer, send, put things off, hold or put back, and turn rules on or off. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
+The phone page takes one login on one address. It can read topics and the three tabs, answer, send, put things off, hold or put back, and turn rules on or off. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. When a project keeps old pictures on another drive, with a link left in their place, add `--pictures=<folder>`. The phone then follows a link into that topic's own place there, and nowhere else. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
 
 ## The browser for checks
 
 `check` and the cut-outs look for a headless Chromium from this skill, the canvases skill or the project's own Playwright. If none is there, `picks install-browser` downloads one into the computer's cache folder. Ask before downloading.
+
+## Run it when the computer starts
+
+`connect` and `link` start the page when it is not running. To have it always there, let the computer's own login service run `picks serve --keep` in the project folder. It waits while another one runs, such as the one an update starts, and takes over at the same address when that stops.
+
+## Move a project in that has its own Picks
+
+Do this only when the person asks. Rehearse it on a copy of the project first, with `PICKS_HOME`, `PICKS_CLAUDE` and `PICKS_CODEX` pointing at stand-ins, so nothing reaches a real conversation.
+
+1. Compare every topic before and after: rounds, answers, notes, picture comments, pictures, unsent drafts and deliveries.
+2. Keep the address and the port, so links and open tabs keep working.
+3. Move private drafts and deliveries into `requests/<topic>/<round>/` in the private folder that `picks status` prints. Each checkout has its own. Wait until no answer is on its way.
+4. Leave small stand-ins for the old commands and the old hook. Open conversations keep using them.
+5. Put rules only that project has in `checks` and `log`.
+6. Write the way back, and try it.
 
 ## Remove it
 

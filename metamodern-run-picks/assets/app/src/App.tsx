@@ -7,7 +7,7 @@ import { S, SET, canSend, change, copy, hasFeedback, loadHistory, reloadSaved, s
 import type { SetEntry } from "./store";
 import { describe, fmt, glance, letter, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
-import { Html, NoteBox, QuestionCard, SourceLine, fileSrc, openIn } from "./Question";
+import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, fileSrc, openIn } from "./Question";
 import { Home } from "./Home";
 import { Viewer } from "./Viewer";
 import { setTabIcon } from "./tabIcon";
@@ -320,6 +320,7 @@ function SetPage() {
           </details>}
           {!S.recipient && Q.lede && <Html as="p" className="lede" text={Q.lede} />}
           <SourceLine source={Q.source} />
+          <DesignLine design={Q.design} />
           {S.copyText && <textarea className="copybox" readOnly value={S.copyText} aria-label="Your picks, to copy" ref={el => { el?.focus(); el?.select(); }} />}
         </header>
         {!!Q.blocks?.length && <section className="blocks-s">

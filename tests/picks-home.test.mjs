@@ -4,7 +4,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { boardFor } from "../metamodern-run-picks/scripts/lib/board.mjs"
-import { offers, putOff } from "../metamodern-run-picks/scripts/lib/home.mjs"
+import { decisionsIn, offers, putOff } from "../metamodern-run-picks/scripts/lib/home.mjs"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
@@ -124,6 +124,16 @@ test("PH-08 decisions are the person's own words, and an unsent draft is not one
   await post(port, "/picks/cart/send", { round: 1, seq: 10, mode: "steer", stamp: (await get("/picks/cart/stamp")).data.stamp })
   const [decision] = (await get("/picks/_decisions")).data.decisions
   assert.deepEqual([decision.yes, decision.lines[0].words, decision.area], [false, ["The total is too far from the button"], "Checkout"])
+  // A long topic moves its settled rounds out. They stay decided.
+  const answers = JSON.parse(await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8")), set = JSON.parse(await fs.readFile(path.join(root, "picks/cart/questions.json"), "utf8"))
+  const long = "A long account. ".repeat(9000)
+  await edit("cart", { round: 2, questions: [...set.questions.map(q => ({ ...q, why: long })), { id: "again", round: 2, kind: "go", for: "join this to main", title: "The cart, closer" }], waiting: ["again"] })
+  await fs.writeFile(path.join(root, "picks/cart/answers.json"), JSON.stringify({ ...answers, rounds: { 1: { ...answers.rounds[1], notes: { ...answers.rounds[1].notes, else: long } }, 2: { seq: 20, savedAt: new Date().toISOString(), picks: { again: "go" } } } }))
+  assert.equal((await run(mine, root, "rotate", "cart", "--write")).code, 0)
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8")).rounds[1], undefined, "round 1 has moved out")
+  assert.deepEqual((await get("/picks/_decisions")).data.decisions.map(d => [d.round, d.yes]), [[2, true], [1, false]])
+  await fs.rm(path.join(root, "picks/cart/history"), { recursive: true }); await edit("cart", { title: "The cart" })
+  assert.deepEqual([(await get("/picks/_home")).status, (await get("/picks/_decisions")).data.decisions.map(d => d.round)], [200, [2]], "a damaged history costs only its own rounds")
 })
 
 test("PH-09 a rule is offered only after five yeses in a row, once, and the person turns it on and off", async () => {
@@ -137,6 +147,15 @@ test("PH-09 a rule is offered only after five yeses in a row, once, and the pers
   await post(port, "/picks/_rules", { id: "short-notes", on: false })
   assert.match((await run(mine, root, "rules")).stdout, /Off {2}Short notes/)
   assert.equal((await post(port, "/picks/_rules", { id: "new-one", on: true })).status, 400, "a rule needs its words")
+  // Each round counts for what it said. A topic that ends in a yes doesn't turn its earlier noes into yeses.
+  const go = round => ({ id: "q" + round, round, kind: "go", for: "post this note", title: "Post it?" }), at = n => new Date(Date.now() - (9 - n) * 1000).toISOString()
+  const set = said => ({ title: "Note", questions: said.map((_, i) => go(i + 1)) }), saved = said => ({ rounds: Object.fromEntries(said.map((v, i) => [i + 1, { savedAt: at(i), picks: { ["q" + (i + 1)]: v } }])) })
+  const count = said => offers(decisionsIn("note", set(said), saved(said)).map(d => ({ habit, at: d.at, yes: d.went })), [])[0]?.count ?? 0
+  assert.deepEqual([count(["notyet", "notyet", "notyet", "notyet", "go"]), count(["go", "go", "go", "go", "go"])], [0, 5])
+  const back = { ...set(["go", "go", "go", "go", "go"]), questions: [1, 2, 3, 4, 5].map(go).concat({ id: "back-r6", round: 6, kind: "go", for: "put this back", title: "Put it back" }) }, rounds = saved(["go", "go", "go", "go", "go"]).rounds
+  assert.equal(offers(decisionsIn("note", back, { rounds: { ...rounds, 6: { savedAt: at(6), picks: { "back-r6": "go" } } } }).map(d => ({ habit, at: d.at, yes: d.went })), []).length, 0, "putting it back is not a yes")
+  // Changing an earlier yes in a later round ends the streak too.
+  assert.equal(offers(decisionsIn("note", { ...set(["go", "go", "go", "go", "go"]), round: 6 }, { rounds: { ...rounds, 6: { savedAt: at(6), picks: { q5: "notyet" } } } }).map(d => ({ habit, at: d.at, yes: d.went })), []).length, 0, "nor is a changed mind")
 })
 
 test("PH-10 the board reads stages, sizes and waits from Git, and never writes to a branch", async () => {
@@ -181,4 +200,13 @@ test("PH-11 the phone page takes the same answers from its one login, and nothin
     assert.equal(await say("/picks/_rules", { id: "x", text: "x", on: true }, { origin: "https://elsewhere.example" }), 403)
     assert.equal(await say("/picks/cart/park", { to: "parked" }), 403)
   } finally { phone.close(); phone.closeAllConnections() }
+})
+
+test("PH-12 the words someone approved are kept with their yes, and a later edit can't change them", async () => {
+  await ask("post", "words"); await edit("post", { ask: { kind: "words", quote: "The cart opens in a sheet." } }); await connect("post")
+  await post(port, "/picks/post/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { ask: "go" } })
+  await post(port, "/picks/post/send", { round: 1, seq: 10, mode: "steer", stamp: (await get("/picks/post/stamp")).data.stamp })
+  await edit("post", { ask: { kind: "words", quote: "Something else." } })
+  const { state } = loadProject(root), sent = JSON.parse(await fs.readFile(path.join(state, "requests/post/1/10.json"), "utf8"))
+  assert.deepEqual([sent.ask.quote, sent.answers.picks.ask], ["The cart opens in a sheet.", "go"])
 })

@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { MARK } from './brand.mjs';
 import { caller, deliveryFor } from './delivery.mjs';
@@ -145,7 +146,12 @@ export async function record(project, topic, { seq, log = true } = {}) {
   } finally { if (pending) rmSync(pending, { recursive: true, force: true }); }
   console.log('Wrote ' + path.relative(project.root, file));
 
-  if (log && project.log) {
+  if (log && project.log?.endsWith('.mjs')) {
+    // The project keeps its own decision log. It gets what was answered, and says what it did.
+    const answers = Q.questions.filter(q => q.kind !== 'look' && answered(q, rd)).map(q => ({ title: q.title, answer: describe(q, rd) }));
+    const { default: write } = await import(pathToFileURL(project.log).href);
+    console.log(await write({ id, round: R, seq: rd.seq, title: Q.title, answers, record: file }));
+  } else if (log && project.log) {
     const lines = Q.questions.filter(q => q.kind !== 'look' && answered(q, rd)).map(q => `- **${q.title}:** ${describe(q, rd)}`);
     if (lines.length) {
       const state = await logDecision(project, { id, round: R, seq: rd.seq, title: Q.title, lines, record: file });

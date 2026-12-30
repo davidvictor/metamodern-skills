@@ -28,32 +28,41 @@ function split(route) {
   return parts.some(p => !p || p.startsWith('.') || /[/\\\0]/.test(p)) ? null : parts;
 }
 
-/** What answers on a port: our own details, {} for something else, or null when it is free. */
-function whoIs(host, port) {
+/** What answers on a port: our own details, {} for something else, { slow } when it takes too long, or null when it is free. */
+function whoIs(host, port, timeout = 800) {
   return new Promise(done => {
-    const req = get({ host, port, path: '/_whoami', timeout: 800 }, res => {
+    const req = get({ host, port, path: '/_whoami', timeout }, res => {
       let body = '';
       res.on('data', chunk => { body += chunk; if (body.length > 4096) res.destroy(); });
       res.on('close', () => { try { done(JSON.parse(body) ?? {}); } catch { done({}); } });
     });
-    req.on('timeout', () => { req.destroy(); done({}); });
+    req.on('timeout', () => { done({ slow: true }); req.destroy(); });
     req.on('error', error => done(['ECONNREFUSED', 'EADDRNOTAVAIL'].includes(error.code) ? null : {}));
   });
 }
-const both = port => Promise.all(['127.0.0.1', '::1'].map(host => whoIs(host, port)));
+const both = (port, timeout) => Promise.all(['127.0.0.1', '::1'].map(host => whoIs(host, port, timeout)));
 const ours = (project, who) => who?.viewer === VIEWER && who.root === realpathSync(project.root);
 
+const alive = pid => { try { return !!pid && process.kill(pid, 0); } catch { return false; } };
 /** This project's running server, or null. The port is remembered, then checked. */
 export async function running(project) {
-  let port = project.port;
-  try { port = JSON.parse(readFileSync(serverFile(project), 'utf8')).port; } catch { /* not started yet */ }
-  const who = (await both(port)).find(w => ours(project, w));
-  return who ? { port, pid: who.pid, version: who.version } : null;
+  let port = project.port, saved = null;
+  try { saved = JSON.parse(readFileSync(serverFile(project), 'utf8')); port = saved.port; } catch { /* not started yet */ }
+  let found = await both(port);
+  // A busy computer answers late. Taking that for stopped would start a second server beside the first.
+  if (!found.some(w => ours(project, w)) && found.some(w => w?.slow)) found = await both(port, 6000);
+  const who = found.find(w => ours(project, w));
+  if (who) return { port, pid: who.pid, version: who.version };
+  return found.some(w => w?.slow) && alive(saved?.pid) ? { ...saved, unsure: true } : null;
 }
 
 /** Ports go in pairs: the page, then the phone page beside it. */
-async function freePort(from) {
-  for (let port = from; port < from + 40; port += 2) if ([...await both(port), ...await both(port + 1)].every(w => w === null)) return port;
+async function freePort(project, from) {
+  for (let port = from; port < from + 40; port += 2) {
+    const there = [...await both(port), ...await both(port + 1)];
+    if (there.every(w => w === null)) return port;
+    if (there.some(w => ours(project, w))) throw Object.assign(Error('This project\'s server has just started on ' + port + '.'), { code: 'EADDRINUSE' });
+  }
   throw Error('No free port near ' + from + '. Change "port" in picks.config.json.');
 }
 
@@ -79,7 +88,7 @@ export function linkTo(project, port, id = '') {
 export async function startServer(project, { quiet = false, port: wanted } = {}) {
   const there = wanted === undefined && await running(project);
   if (there) { if (!quiet) console.log('Picks is already running: http://localhost:' + there.port + '/picks'); return { port: there.port, close: null }; }
-  const port = wanted ?? await freePort(project.port), root = realpathSync(project.root), pages = site(project);
+  const port = wanted ?? await freePort(project, project.port), root = realpathSync(project.root), pages = site(project);
 
   const desktop = async (req, res) => {
     headers(res);
@@ -107,7 +116,7 @@ export async function startServer(project, { quiet = false, port: wanted } = {})
   others.push(six);
   const settings = wanted === undefined && phone(project);
   if (settings) {
-    const restricted = createServer(phonePage(settings, pages));
+    const restricted = createServer(phonePage(settings, pages, project.topics));
     restricted.on('error', error => console.error('The phone page could not start: ' + error.message));
     restricted.listen(settings.port, '127.0.0.1');
     others.push(restricted);
@@ -125,7 +134,7 @@ export async function startServer(project, { quiet = false, port: wanted } = {})
 
 /** Tailscale Serve ends the HTTPS connection and adds the verified login. Only this page faces it, and it takes one login.
  * It cannot park a topic, and gives out only pictures a question names and fonts the project names. */
-export function phonePage({ host: name, login, https }, pages) {
+export function phonePage({ host: name, login, https, pictures }, pages, folders = []) {
   const host = phoneHost({ host: name, https }), origin = 'https://' + host;
   async function named({ home, dir }, file) {
     const picture = pictureFile(home, file);
@@ -133,7 +142,11 @@ export function phonePage({ host: name, login, https }, pages) {
     const head = JSON.parse(await readFile(path.join(dir, 'questions.json'), 'utf8'));
     const shows = set => set.questions.some(q => picturesOf(q).has(file)) || set.heard?.some(h => h.cut === file);
     if (!shows(head) && !(head.questionHistory?.length && shows(readQuestions(dir, head)))) return false;
-    return await realpath(picture) === path.join(await realpath(home), path.relative(home, picture)); // Never through a link.
+    const real = await realpath(picture);
+    if (real === path.join(await realpath(home), path.relative(home, picture))) return true;
+    // Never through a link, except into this topic's own place in the folder the person moved pictures to.
+    const folder = pictures && folders.find(f => home.startsWith(f + path.sep));
+    return !!folder && real.startsWith(path.join(await realpath(pictures), path.relative(folder, home)) + path.sep);
   }
   return async (req, res) => {
     const deny = (code = 404) => res.writeHead(code).end();
@@ -166,7 +179,8 @@ export function phonePage({ host: name, login, https }, pages) {
 /** Starts the server in the background, or finds the one already running. An older version is replaced. */
 export async function ensureRunning(project) {
   const there = await running(project);
-  if (there && there.version === VERSION) return { ...there, started: false };
+  // One too busy to say who it is gets left alone, and nothing starts beside it.
+  if (there && (there.version === VERSION || there.unsure)) return { ...there, started: false };
   if (there) await stop(project);
   mkdirSync(project.state, { recursive: true, mode: 0o700 });
   const log = openSync(path.join(project.state, 'server.log'), 'a', 0o600);
@@ -185,6 +199,7 @@ export async function ensureRunning(project) {
 export async function stop(project) {
   const there = await running(project);
   if (!there?.pid) return false;
+  if (there.unsure) throw Error('The server is too busy to answer, so it was left running. Try again in a moment.');
   process.kill(there.pid, 'SIGTERM');
   for (let i = 0; i < 40 && await running(project); i++) await wait(100);
   rmSync(serverFile(project), { force: true });

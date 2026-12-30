@@ -185,7 +185,12 @@ export function site(project) {
       if (!files[1]) return [];
       const key = files.map(f => `${f?.mtimeMs}:${f?.size}`).join();
       if (read.get(id)?.key !== key) {
-        const [set, answers] = await Promise.all([readJSON(path.join(dir, 'questions.json')), savedAnswers(dir)]).catch(() => [{}, {}]);
+        let [set, answers] = await Promise.all([readJSON(path.join(dir, 'questions.json')), savedAnswers(dir)]).catch(() => [{}, {}]);
+        // Settled rounds of a long topic wait in its history. They are still decisions. A damaged history costs only that topic's older rounds.
+        try {
+          const all = [set.questionHistory?.length ? readQuestions(dir, set) : set, answers.answerHistory ? readAnswers(dir, answers) : answers];
+          [set, answers] = all;
+        } catch (error) { console.warn('Could not read the history of', id, error.message); }
         read.set(id, { key, rows: decisionsIn(id, set, answers), habit: set.ask?.habit });
       }
       return read.get(id).rows.map(row => ({ ...row, habit: read.get(id).habit }));
@@ -196,7 +201,7 @@ export function site(project) {
     const [list, off, set, all] = await Promise.all([listAll(), later.read(), rules.read(), decided()]);
     // What the rest of the work waits for: a branch on the board that is built on this topic's branch.
     const held = new Set((board && (await board.board()).cards.flatMap(c => c.waits)) || []);
-    const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: list.find(r => r.id === d.id)?.yes }));
+    const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
     return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board };
   }
   /** Hold, Go on and Put back: a round of its own, already answered, sent to the conversation that did the work. */
@@ -230,8 +235,8 @@ export function site(project) {
         return send(res, 200, await readFile(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
       }
       if (id === '_theme.js' && get) {
-        const { name, person, theme } = settings(), { accent, onAccent } = brand(theme);
-        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, accent, onAccent })};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
+        const { name, person, port, theme } = settings(), { accent, onAccent } = brand(theme);
+        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, port, accent, onAccent })};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
       }
       if (id === '_brand.css' && get) return send(res, 200, brandCSS(settings()), TYPES['.css']);
       if (id === '_fonts' && get) {
@@ -240,7 +245,7 @@ export function site(project) {
       }
       if (id === '_list' && get) return json(res, 200, await listAll());
       if (id === '_home' && get) return json(res, 200, await homeData());
-      if (id === '_decisions' && get) return json(res, 200, { decisions: (await decided()).slice(0, 400).map(({ habit, ...d }) => d), rules: await rules.read() });
+      if (id === '_decisions' && get) return json(res, 200, { decisions: (await decided()).map(({ habit, ...d }) => d), rules: await rules.read() });
       if (id === '_board' && get) return board ? json(res, 200, await board.board()) : send(res, 404, 'No board');
       if (['_later', '_rules'].includes(id) && post) {
         if (req.headers['content-type']?.split(';')[0] !== 'application/json' || !req.headers.origin) return send(res, 403, 'Not here');

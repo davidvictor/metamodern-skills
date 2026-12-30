@@ -173,3 +173,25 @@ test("PG-06 exploring: ideas go further with a comment each, a pick settles it, 
     assert.deepEqual([(await saved()).picks.ways, (await saved()).decided], [["c", "a", "b"], []], "Take further opens it again")
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })
+
+test("PG-07 a picture says what it was made from, and an old link to this computer still makes sense", async t => {
+  if (!need(t)) return
+  const topic = path.join(root, "picks/made"), file = path.join(topic, "questions.json"), settings = path.join(root, "picks.config.json"), { theme, ...plain } = JSON.parse(await fs.readFile(settings, "utf8"))
+  await fs.writeFile(settings, JSON.stringify({ ...plain, port: 5650 }))
+  await fs.cp(path.join(root, "picks/homepage-hero"), topic, { recursive: true, filter: from => !from.includes("working") })
+  const set = JSON.parse(await fs.readFile(file, "utf8"))
+  Object.assign(set.questions.find(q => q.id === "opening"), { why: "See [the plan](http://localhost:5650/picks/launch-plan) or [the old board](http://localhost:5650/boards/3), and [everything](http://localhost:5650/).", source: "https://www.figma.com/file/x", design: { branch: "cart-sheet", commit: "1f26a876", screen: "pages/cart" } })
+  await fs.writeFile(file, JSON.stringify(set))
+  process.env.PICKS_HOME = env.PICKS_HOME
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root)
+  try {
+    const page = await here.newPage()
+    await page.goto(`http://localhost:${server.port}/picks/made`, { waitUntil: "networkidle" })
+    const card = page.locator('[data-q="opening"]')
+    assert.ok(await card.getByText("Drawn on cart-sheet at 1f26a87 · pages/cart").isVisible())
+    assert.equal(await card.getByRole("link", { name: "Open in Figma" }).getAttribute("href"), "https://www.figma.com/file/x")
+    assert.equal(await card.getByRole("link", { name: "the plan" }).getAttribute("href"), "/picks/launch-plan")
+    assert.ok(await card.getByText("the old board (archived)").isVisible())
+    assert.equal(await card.getByRole("link", { name: "everything" }).getAttribute("href"), "/picks")
+  } finally { server.close(); await here.close(); await fs.writeFile(settings, JSON.stringify(plain)) }
+})

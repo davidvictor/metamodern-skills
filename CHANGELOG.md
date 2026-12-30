@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.35.0 — 2026-12-29
+
+- `metamodern-run-picks` 0.4.0 lets a project that has its own Picks move in.
+  - A project can add its own `checks`, keep its own decision `log` and name its own `skill` in the message a conversation gets.
+  - Pictures can say which branch and commit they came from. A source can be a plain link. A link to the page's own address works on a phone too.
+  - The phone can show pictures that moved to another drive, with `picks phone --pictures`.
+  - `picks serve --keep` suits a login service. A page that answers late on a busy computer is no longer taken for stopped, which could start a second one.
+- Fixed in Picks:
+  - "Stop asking about this?" counts what each round said. Earlier noes could count as yeses when a topic ended in one. Hold and Put back count as a no.
+  - The exact words someone approves are kept with their yes.
+  - Decisions includes the settled rounds a long topic has moved to its history, and no longer stops at 400.
+  - Tests: PG-07, PH-12, PP-10, PS-11 and PS-12, and additions to PH-08, PH-09 and PR-06.
+
 ## 1.34.0 — 2026-12-29
 
 - `metamodern-run-picks` 0.3.0 makes the home page an inbox. What needs the person opens in place, a sidebar pops out, and a tap can be taken back for five seconds. Below it are what can wait, answers never sent, and what was done, with Hold and Put back. The old list is in Decisions, by topic.

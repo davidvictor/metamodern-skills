@@ -4,7 +4,7 @@ import path from 'node:path';
 import { readAnswers, readQuestions } from './history.mjs';
 import { ASKS } from './home.mjs';
 import { pictureFile } from './routes.mjs';
-import { comparisonProblem, opts, picturesOf, sourceLink } from './rules.mjs';
+import { comparisonProblem, madeFrom, opts, picturesOf, sourceLink } from './rules.mjs';
 
 const KINDS = ['one', 'several', 'go', 'look'];
 const ID = /^[a-z0-9][a-z0-9-]*$/i;
@@ -18,8 +18,11 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
   const source = (value, where) => {
     if (value === undefined) return;
     const from = sourceLink(value);
-    if (!from) bad(`${where}: source is {"label": "Homepage, version 3", "url": "https://…"}, with either or both.`);
+    if (!from) bad(`${where}: source is an https link, or {"label": "Homepage, version 3", "url": "https://…"} with either or both.`);
     else if (value.url !== undefined && !from.url) bad(`${where}: source.url must be an https link with no user name or password in it.`);
+  };
+  const drawn = (value, where) => {
+    if (value !== undefined && !madeFrom(value)) bad(`${where}: design is {"branch", "commit", "screen"}, with the branch and commit its pictures came from.`);
   };
   const picture = (img, where) => {
     const file = typeof img === 'string' ? pictureFile(home, img) : null;
@@ -33,6 +36,7 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
   if (!Number.isInteger(R) || R < 1) bad('round must be a whole number from 1.');
   if (Q.kind && !['design', 'plan'].includes(Q.kind)) bad('kind is "design" (the default) or "plan".');
   source(Q.source, 'The topic');
+  drawn(Q.design, 'The topic');
   if (!all.length) bad('There are no questions.');
   for (const q of all) {
     const where = `Question "${q.id ?? '?'}"`;
@@ -42,6 +46,7 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
     if (!KINDS.includes(q.kind)) { bad(`${where}: kind must be one of ${KINDS.join(', ')}.`); continue; }
     if (!filled(q.title)) bad(`${where}: no title.`);
     source(q.source, where);
+    drawn(q.design, where);
     if ((q.round ?? 1) > R) bad(`${where}: asked in round ${q.round}, but the topic is on round ${R}.`);
     if (q.kind === 'look') {
       if (q.options) bad(`${where}: a look has no options.`);
@@ -64,6 +69,7 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
         else if (design && !o.img) bad(`${at}: no picture. In a design topic every option shows one.`);
         else if (!o.img && !filled(o.mock)) bad(`${at}: no picture and no drawing.`);
         source(o.source, at);
+        drawn(o.design, at);
       }
       if (q.kind === 'one' && options.filter(o => o.rec).length > 1) bad(`${where}: more than one option is Recommended.`);
     }

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
 import fs from "node:fs/promises"
 import http from "node:http"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
-import { fontData, makeHome, post, request, run } from "./picks-fixture.mjs"
+import { CLI, fontData, makeHome, post, request, run } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic
 beforeEach(async () => {
@@ -24,7 +25,7 @@ const answers = () => fs.readFile(path.join(topic, "answers.json"), "utf8").then
 test("PS-01 serves the page, the list, the project's name and its colors", async () => {
   assert.match((await get("/picks/homepage-hero")).text, /_brand\.css/)
   assert.deepEqual((await get("/picks/_list")).data.map(t => [t.id, t.open]), [["homepage-hero", 3], ["launch-plan", 2]])
-  assert.match((await get("/picks/_theme.js")).text, /"name":"Shop","person":"Sam","accent":\{"light":"#2F5BEA"/)
+  assert.match((await get("/picks/_theme.js")).text, /"name":"Shop","person":"Sam","port":\d+,"accent":\{"light":"#2F5BEA"/)
   assert.match((await get("/picks/_brand.css")).text, /--accent: #2F5BEA/)
   const { data } = await get("/picks/homepage-hero/data")
   assert.deepEqual(data.sizes["img/hero-a.svg"], [1200, 750])
@@ -159,4 +160,43 @@ test("PS-10 gives out only the fonts the project names, on the computer and on t
     assert.equal((await get("/picks/_fonts/Shop.woff2", { host: "evil.example" })).status, 403)
     assert.equal((await post(port, "/picks/_fonts/Shop.woff2", {})).status, 404)
   } finally { phone.close(); phone.closeAllConnections() }
+})
+
+test("PS-11 the phone shows a picture that moved to the person's own folder, and nothing else a link leads to", async () => {
+  const drive = path.join(sandbox.home, "drive"), set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")), shown = path.join(topic, "img/hero-a.svg")
+  await fs.mkdir(path.join(drive, "homepage-hero/img"), { recursive: true })
+  await fs.rename(shown, path.join(drive, "homepage-hero/img/hero-a.svg")); await fs.symlink(path.join(drive, "homepage-hero/img/hero-a.svg"), shown)
+  const other = path.join(topic, "img/hero-b.svg")
+  await fs.rename(other, path.join(drive, "elsewhere.svg")); await fs.symlink(path.join(drive, "elsewhere.svg"), other)
+  assert.ok(JSON.stringify(set).includes("hero-b.svg"))
+  const good = { host: "mac.tail1.ts.net", "tailscale-user-login": "sam@example.com" }
+  // Neither does a topics folder inside a topic widen what may be shown.
+  const folders = [path.join(topic, "img"), ...loadProject(root).topics]
+  for (const [pictures, first] of [[drive, 200], [undefined, 404]]) {
+    const phone = http.createServer(phonePage({ host: good.host, login: good["tailscale-user-login"], https: 443, pictures }, server.pages, folders))
+    await new Promise(done => phone.listen(0, "127.0.0.1", done))
+    try {
+      const ask = async name => (await request(phone.address().port, "/picks/homepage-hero/files/img/" + name, { headers: good })).status
+      assert.deepEqual([await ask("hero-a.svg"), await ask("hero-b.svg"), await ask("hero-c.svg")], [first, 404, 200])
+    } finally { phone.close(); phone.closeAllConnections() }
+  }
+})
+
+test("PS-12 a server that answers late is still the running one, and a login service takes over when it stops", async () => {
+  const { running } = await import("../metamodern-run-picks/scripts/lib/server.mjs"), project = loadProject(root)
+  const [, port] = /localhost:(\d+)/.exec((await run(sandbox.env, root, "start")).stdout), file = path.join(project.state, "server.json"), { pid } = JSON.parse(await fs.readFile(file, "utf8"))
+  const keeper = spawn(process.execPath, [CLI, "serve", "--keep"], { cwd: root, env: sandbox.env, stdio: "ignore" })
+  try {
+    process.kill(pid, "SIGSTOP") // The computer is too busy to let it answer.
+    const late = running(project); setTimeout(() => process.kill(pid, "SIGCONT"), 1600)
+    assert.deepEqual([(await late)?.pid, (await late)?.port], [pid, Number(port)])
+    await new Promise(done => setTimeout(done, 1500))
+    assert.equal(keeper.exitCode, null, "the service waits while another one runs")
+    process.kill(pid, "SIGSTOP")
+    assert.match((await run(sandbox.env, root, "stop")).stderr, /too busy to answer/); process.kill(pid, 0); process.kill(pid, "SIGCONT")
+    await run(sandbox.env, root, "stop")
+    let now = null
+    for (let i = 0; i < 60 && !now; i++) { await new Promise(done => setTimeout(done, 200)); now = await running(project) }
+    assert.deepEqual([now?.pid, now?.port], [keeper.pid, Number(port)], "at the same address")
+  } finally { try { process.kill(pid, "SIGCONT") } catch { /* it has stopped */ } keeper.kill(); await run(sandbox.env, root, "stop") }
 })

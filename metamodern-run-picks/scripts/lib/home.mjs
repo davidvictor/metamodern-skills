@@ -36,6 +36,12 @@ export function homeRow(set, answers) {
 }
 
 /** Everything the person answered in one topic, a row per round. */
+/** What this round said about the step itself, for the offer to stop asking. Hold and Put back count as a no. Go on says nothing new. */
+function went(said, rd) {
+  // A changed mind about an earlier round counts in the round it was said in.
+  const picks = said.filter(q => q.kind === 'go' && rd.picks?.[q.id] && !/^on-r\d+$/.test(q.id)).map(q => (/^(hold|back)-r\d+$/.test(q.id) ? 'notyet' : rd.picks[q.id]));
+  return picks.includes('notyet') ? 'notyet' : picks[0] ?? null;
+}
 export function decisionsIn(id, set, answers) {
   return Object.entries(answers.rounds ?? {}).flatMap(([r, rd]) => {
     const said = (set.questions ?? []).filter(q => answered(q, rd));
@@ -43,7 +49,7 @@ export function decisionsIn(id, set, answers) {
     const words = q => [...new Set([rd.notes?.[q.id], ...optionNotes(q, rd).map(n => n.text), ...marksOf(rd, q.id).map(m => m.text)])].filter(Boolean);
     const picks = said.map(q => rd.picks?.[q.id]).filter(Boolean);
     return [{ id, round: Number(r), at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
-      yes: picks.length > 0 && !picks.every(p => p === 'notyet'),
+      yes: picks.length > 0 && !picks.every(p => p === 'notyet'), went: went(said, rd),
       lines: said.map(q => ({ title: q.title, answer: q.kind === 'look' ? '' : describe(q, rd), words: words(q) })),
       picture: said.flatMap(q => { const [pick] = [].concat(rd.picks?.[q.id] ?? []); return [q.options?.find(o => o.v === pick)?.img, ...picturesOf(q).keys()]; }).find(Boolean) ?? null }];
   });
