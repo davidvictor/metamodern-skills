@@ -19,8 +19,8 @@ export const CHANGES = {
 /** How many yeses in a row to the same kind of ask before the page offers to stop asking. */
 const HABIT = 5;
 
-const readJSON = async (file, empty) => { try { return JSON.parse(await readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return empty; throw error; } };
-const writeJSON = async (file, data) => { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file + '.tmp', JSON.stringify(data, null, 2) + '\n'); await rename(file + '.tmp', file); };
+export const readJSON = async (file, empty) => { try { return JSON.parse(await readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return empty; throw error; } };
+export const writeJSON = async (file, data) => { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file + '.tmp', JSON.stringify(data, null, 2) + '\n'); await rename(file + '.tmp', file); };
 
 /** The part of a list row that comes from the questions alone. */
 export function homeRow(set, answers) {

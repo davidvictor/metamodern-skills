@@ -37,7 +37,7 @@ before(async () => {
   const config = JSON.parse(await fs.readFile(path.join(root, "picks.config.json"), "utf8"))
   await fs.writeFile(path.join(root, "picks.config.json"), JSON.stringify({ ...config, board: true }))
   for (const [branch, title, area, part, state] of [["cart-sheet", "The cart opens in a sheet", "Checkout"], ["checkout-steps", "Checkout in three steps", "Checkout"], ["shelf-labels", "Labels on the shelves", "Homepage", "harbor-header"], ["harbor-header", "The harbor in the header", "Homepage"], ["opening-hours", "Opening hours are right", "Homepage"], ["gift-ideas", "Three ways to wrap a gift", "Checkout", null, "hold"], ["old-banner", "The summer banner", "Homepage", null, "finished"]])
-    await run(env, root, "branch", branch, "--title", title, "--area", area, ...(part ? ["--part", part] : []), ...(state ? ["--state", state] : []), ...(branch === "harbor-header" ? ["--waits", "cart-sheet"] : []))
+    await run(env, root, "branch", branch, "--title", title, "--area", area, ...(part ? ["--part", part] : []), ...(state ? ["--state", state, "--why", "Nobody needs it before spring"] : []), ...(branch === "harbor-header" ? ["--waits", "cart-sheet"] : []))
   await ask("cart", "finished", "Checkout", "The cart opens in a sheet", { why: "It opens over any page, and closing it leaves you where you were.", pictures: [{ img: "img/hero-a.svg" }] }, { branch: "cart-sheet", ask: { names: ["Cart sheet"] } })
   await ask("gift", "question", "Checkout", "Can the receipt show that it’s a gift?", { why: "Whoever opens the box could read it.", options: [{ v: "a", name: "Hide it", words: "The receipt just says Thank you" }, { v: "b", name: "Show it", words: "The same as any order" }] })
   await ask("post", "words", "Release", "Post this note to the shop’s channel?", { for: "post this to the shop’s channel", goLabel: "Post it" }, { ask: { quote: "The cart now opens in a sheet.\nPull it down to close it." } })
@@ -64,6 +64,7 @@ test("PV-01 every part fits a computer, a phone and a small phone, in Light and 
   await Promise.all([[1280, 900, "light"], [1280, 900, "dark"], [768, 1024, "light"], [390, 844, "dark"], [360, 740, "light"]].map(async ([width, height, colorScheme]) => {
     for (const hash of ["", "#board", "#decisions"]) {
       const p = await page({ viewport: { width, height }, colorScheme }, hash), over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      if (hash === "#board") assert.ok(await p.locator("#h-finished").getByText("Opening hours are right on holidays").isVisible(), "a small job that is done counts as finished")
       assert.ok(over <= 0, `${hash || "inbox"} at ${width} is ${over} px too wide`)
       await snap(p, `${hash.slice(1) || "inbox"}-${width}-${colorScheme}`)
       assert.deepEqual(p.errors, []); await p.context().close()
@@ -155,49 +156,58 @@ test("PV-06 putting something back asks first, and says it was asked", async t =
   await p.context().close()
 })
 
-test("PV-07 the board opens by area, and a card says what is in it, what it is part of and what it holds up", async t => {
+const boardWith = async (cards, finished, yes = [], size = {}) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...size }), p = await context.newPage(); p.errors = []; p.on("pageerror", e => p.errors.push(e.message))
+  await p.route("**/picks/_board", r => r.fulfill({ json: { at: now(1), stale: false, quiet: 7, tools: ["Tools"], cards, finished } }))
+  await p.route("**/picks/_home", async r => { const data = await (await r.fetch()).json(), row = data.rows[0]; await r.fulfill({ json: { ...data, rows: yes.map(([branch, yes]) => ({ ...row, id: branch, branch, yes, title: branch, needs: 0, open: 0, pending: false, parked: null, progress: null, ask: "finished" })) } }) })
+  await p.goto(at + "#board", { waitUntil: "networkidle" }); return p
+}
+const card = (branch, more = {}) => ({ branch, title: branch, named: true, area: "Shop", part: null, joined: false, fresh: false, landed: false, tools: false, state: null, why: null, inside: null, files: 9, small: false, changed: now(1), waits: [], ...more })
+const line = (p, name) => p.locator(".h-piece", { has: p.getByText(name, { exact: true }) })
+
+test("PV-07 the board shows what is finished, being worked on and on hold, and a line opens what it is", async t => {
   if (!need(t)) return
   const p = await page({}, "#board")
-  if (!await p.locator(".h-piece", { has: p.getByText("Checkout in three steps", { exact: true }) }).count()) await p.locator(".h-ah", { hasText: "Checkout" }).click()
-  await p.locator(".h-piece", { has: p.getByText("Checkout in three steps", { exact: true }) }).click()
+  await line(p, "Checkout in three steps").click()
   const panel = p.getByRole("dialog")
   await panel.getByRole("button", { name: "The cart opens in a sheet" }).waitFor()
   await p.waitForTimeout(350); await snap(p, "card")
   await panel.getByRole("button", { name: "The cart opens in a sheet" }).click()
-  assert.ok(await panel.getByText("Holds up").isVisible()); assert.ok(await panel.getByText("Part of", { exact: true }).isVisible())
+  assert.ok(await panel.getByText("Goes in with", { exact: true }).isVisible()); assert.ok(await panel.getByText("Holds up").isVisible())
   await panel.getByRole("button", { name: "Checkout in three steps" }).click()
   assert.ok(await panel.getByRole("button", { name: "Cart spacing" }).isVisible(), "a part with no title is inside its group")
-  await p.keyboard.press("Escape")
-  assert.equal(await panel.count(), 0)
-  await p.context().close()
+  await p.keyboard.press("Escape"); assert.equal(await panel.count(), 0)
+  assert.equal(await line(p, "The cart opens in a sheet").count(), 0, "a part has no line of its own")
+  assert.ok(await p.locator("#h-hold").getByText("Nobody needs it before spring").isVisible())
+  await p.getByLabel("Area").selectOption("Checkout")
+  assert.ok(await line(p, "The cart opens in a sheet").isVisible(), "one area shows its own parts")
+  assert.equal(await line(p, "The harbor in the header").count(), 0)
+  assert.deepEqual(p.errors, []); await p.context().close()
 })
 
-test("PV-13 on hold and finished are out of the count, and a part with no title has no line of its own", async t => {
+test("PV-13 finished work is by day, the work on the tools is one line, and the counts add up", async t => {
   if (!need(t)) return
-  const p = await page({}, "#board"), area = p.locator(".h-ah", { hasText: "Checkout" })
-  if (!await p.locator(".h-piece", { has: p.getByText("Checkout in three steps", { exact: true }) }).count()) await area.click()
-  assert.ok(await area.getByText("2 moving", { exact: false }).isVisible())
-  assert.equal(await p.locator(".h-piece", { hasText: /Cart spacing|wrap a gift|summer banner/ }).count(), 0)
-  assert.ok(await p.locator(".h-piece", { has: p.getByText("Checkout in three steps", { exact: true }) }).getByText("2 more branches are in it").isVisible())
-  await p.getByRole("button", { name: "1 on hold" }).click()
-  assert.ok(await p.locator(".h-piece", { hasText: "Three ways to wrap a gift" }).getByText("On hold").isVisible())
-  await snap(p, "board-on-hold")
-  await p.getByRole("button", { name: "1 finished" }).click()
-  assert.ok(await p.locator(".h-piece", { hasText: "The summer banner" }).getByText("Finished").isVisible())
+  const day = n => new Date(Date.now() - n * 864e5).toISOString(), done = (title, n, more) => ({ id: title, title, area: "Shop", at: day(n), tools: false, ...more })
+  const p = await boardWith([card("Moving"), card("Resting", { state: "hold", why: "It can wait", changed: day(3) }), card("Quiet", { changed: day(9) }), card("Test speed", { area: "Tools", tools: true }), card("no name", { named: false, area: null }), card("Gone", { joined: true })],
+    [done("Newest", 0), done("Faster tests", 0, { area: "Tools", tools: true }), done("Quieter logs", 0, { area: "Tools", tools: true }), done("Older", 2), done("Long ago", 8)])
+  assert.match((await p.locator(".h-sum").innerText()).replace(/\s+/g, " "), /2 finished this week 0 joining now 1 being worked on 1 on hold/)
+  assert.deepEqual((await p.locator("#h-finished h2").allInnerTexts()).slice(0, 2), ["Finished", "Today"])
+  assert.equal(await p.getByText("Faster tests").count(), 0)
+  await p.getByRole("button", { name: "and 2 fixes to our tools" }).click(); assert.ok(await p.getByRole("button", { name: "Faster tests" }).isVisible())
+  assert.equal(await p.getByText("Long ago").count(), 0); await p.getByRole("button", { name: "Show earlier" }).click(); assert.ok(await p.getByText("Long ago").isVisible())
+  assert.ok(await p.getByRole("button", { name: "1 branch hasn’t moved in 7 days" }).isVisible()); assert.ok(await p.getByRole("button", { name: "1 branch has no title or area yet" }).isVisible())
+  assert.equal(await p.getByText("Gone").count(), 0)
   assert.deepEqual(p.errors, []); await p.context().close()
 })
 
 test("PV-14 a group with two designs the person said yes to is joining, and so are its parts", async t => {
   if (!need(t)) return
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p = await context.newPage(), changed = now(1)
-  const card = (branch, inside, title) => ({ branch, title: title ?? branch, named: !!title, area: title ? "Shop" : null, part: null, joined: false, state: null, inside, files: 9, small: false, changed, waits: [] })
-  await p.route("**/picks/_board", r => r.fulfill({ json: { at: changed, stale: false, quiet: 14, cards: [card("tonight", null, "Tonight"), card("one", "tonight", "One"), card("two", "tonight", "Two"), card("three", "tonight", "Three"), card("four", "tonight", "Four"), card("idea", null, "An idea")] } }))
-  await p.route("**/picks/_home", async r => { const data = await (await r.fetch()).json(), row = data.rows[0]; await r.fulfill({ json: { ...data, rows: [["one", "go"], ["two", "go"], ["four", "notyet"]].map(([branch, yes]) => ({ ...row, id: branch, branch, yes, title: branch, needs: 0, open: 0, pending: false, parked: null, ask: "finished" })) } }) })
-  await p.goto(at + "#board", { waitUntil: "networkidle" })
-  if (!await p.locator(".h-piece").count()) await p.locator(".h-ah", { hasText: "Shop" }).click()
-  const stage = async name => (await p.locator(".h-piece", { has: p.getByText(name, { exact: true }) }).locator(".h-track").innerText()).trim()
-  assert.deepEqual(await Promise.all(["Tonight", "One", "Three", "Four", "An idea"].map(stage)), ["Joining", "Joining", "Joining", "Drawing", "Drawing"])
-  await context.close()
+  const p = await boardWith([card("Tonight"), card("One", { inside: "Tonight" }), card("Two", { inside: "Tonight" }), card("Three", { inside: "Tonight" }), card("Four", { inside: "Tonight" }), card("An idea")], [], [["One", "go"], ["Two", "go"], ["Four", "notyet"]])
+  const stage = async name => (await line(p, name).locator(".h-track").innerText()).trim()
+  assert.deepEqual([await stage("Tonight"), await stage("An idea"), await line(p, "One").count()], ["Joining", "Drawing", 0])
+  await p.getByLabel("Area").selectOption("Shop")
+  assert.deepEqual(await Promise.all(["One", "Three", "Four"].map(stage)), ["Joining", "Joining", "Drawing"])
+  await p.context().close()
 })
 
 test("PV-08 decisions keep the person's words, by day and by topic", async t => {

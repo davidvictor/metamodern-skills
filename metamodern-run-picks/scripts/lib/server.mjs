@@ -160,7 +160,7 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
       const [, id, action, ...rest] = parts;
       if (isGet) {
         if (id === '_app') { if (action !== 'assets' || rest.length !== 1) return deny(); }
-        else if (id === '_fonts') { if (!action || rest.length) return deny(); }
+        else if (id === '_fonts' || id === '_finished') { if (!action || rest.length) return deny(); }
         else if (!id || ['_list', '_home', '_decisions', '_board', '_theme.js', '_brand.css', '_icon.png', '_share.png', '_manifest.json'].includes(id)) { if (action) return deny(); }
         else {
           const topic = pages.topic(id);
