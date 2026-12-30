@@ -35,7 +35,7 @@ export type Round = {
   decided?: string[];
   none?: string[]; marks?: Record<string, Mark[]>; notWhatIMeant?: string[]; seq?: number; savedAt?: string;
 };
-export type Answers = { rounds?: Record<string, Round>; set?: string };
+export type Answers = { rounds?: Record<string, Round>; set?: string; canceled?: Record<string, string> };
 export type Cur = Required<Omit<Round, "seq" | "savedAt">>;
 
 type Rd = Round | Cur | undefined | null;
@@ -59,6 +59,9 @@ export function canKeepBoth(set: QuestionSet, q: Question): boolean;
 export function answerText(q: Question, v: PickValue, rd?: Rd): string;
 export function step(q: Question): string;
 export function describe(q: Question, rd: Round | Cur): string;
+export function roundKey(round: number): string;
+export function canceledStamp(answers: Answers | undefined): string;
+export function canceledAt(answers: Answers | undefined, id: string): string | null;
 export function openQuestions(set: QuestionSet, answers: Answers | undefined): Question[];
 export function picturesOf(q: Question): Map<string, string | null>;
 export function canExplore(set: QuestionSet, q: Question): boolean;

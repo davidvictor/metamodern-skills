@@ -41,6 +41,9 @@ After `init`, restart open Claude Code and Codex conversations. Codex asks the p
 | `theme.accent` | One color, or one each for Light and Dark. It marks only what acts: the main button, a pick, the count. |
 | `theme.onAccent` | The color of words on the accent. Worked out when left out. |
 | `theme.mark` | The color of picture comments. Keep it different from the accent. |
+| `theme.icon` | A square PNG, best at 512 pixels. It is the icon when someone adds Picks to a Home Screen. Fill the whole square, because the phone rounds the corners. Without one, Picks shows a placeholder. |
+| `theme.share` | A PNG, best at 1200 by 630. It is the picture in a link's preview. Without one, Picks shows a placeholder. |
+| `theme.tab` | The browser tab's own look: `open` and `done` are colors behind the count and behind the finished mark, and `mark` is an SVG on a 132 by 132 box. |
 | `theme.css` | A CSS file loaded after the page's own. |
 | `theme.fonts` | The project's font files that `theme.css` uses: WOFF2, WOFF, TTF or OTF. |
 
@@ -86,7 +89,7 @@ This uses Tailscale, so the page stays private to the person's own devices.
 3. The person runs that command, or approves it. It changes how Tailscale serves this computer, so never run it unasked.
 4. Open the printed address on the phone. `picks link` gives that address from then on, for the computer too.
 
-The phone page takes one login on one address. It can read topics and the three tabs, answer, send, put things off, hold or put back, and turn rules on or off. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. When a project keeps old pictures on another drive, with a link left in their place, add `--pictures=<folder>`. The phone then follows a link into that topic's own place there, and nowhere else. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
+The phone page takes one login on one address. It can read topics and the three tabs, answer, send, put things off, cancel, hold or put back, and turn rules on or off. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. When a project keeps old pictures on another drive, with a link left in their place, add `--pictures=<folder>`. The phone then follows a link into that topic's own place there, and nowhere else. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
 
 ## The browser for checks
 

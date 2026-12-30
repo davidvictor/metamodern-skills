@@ -46,6 +46,8 @@ For one thing that needs no page of its own, use an ask: `picks new <topic> --as
 
 Then `check` and `connect` it like any topic. After a yes, keep `picks progress <topic> "Checks running"` true, and finish with `--done`. If it is on hold, `progress` refuses. Take no further step until the person lets it go on.
 
+The person can cancel a question or answers they never sent, when they have moved on. No message comes. `picks open` and `picks record` list what was canceled. It is neither a yes nor a no: do not wait for it, act on it or ask it again. If your work cannot go on without it, say so in your conversation and take up something else. A new decision is a new question.
+
 Hold, Go on and Put back reach you as a submitted round with a `go`. Do what its `for` says, then say with `progress` what happened. When a check changes how a finished thing looks after a yes, raise the round and ask again with both pictures.
 
 Give each branch its title and area once, when it starts: `picks branch <name> --title "Title" --area "Checkout"`. Git supplies the rest. Add `--waits <branch>` only when the order cannot be read from Git.

@@ -56,7 +56,7 @@ async function page(size = {}, hash = "") {
   await p.goto(at + hash, { waitUntil: "networkidle" }); await p.waitForTimeout(350)
   return p
 }
-const snap = async (p, name) => { if (shots) await p.screenshot({ path: path.join(shots, name + ".png"), fullPage: true }) }
+const snap = async (p, name, fullPage = true) => { if (shots) await p.screenshot({ path: path.join(shots, name + ".png"), fullPage }) }
 const has = (p, text) => p.getByText(text, { exact: false }).first().isVisible()
 
 test("PV-01 every part fits a computer, a phone and a small phone, in Light and Dark, with no errors", async t => {
@@ -195,3 +195,38 @@ test("PV-09 locking the phone or switching apps right after a tap still sends it
   await p.context().close()
 })
 
+
+test("PV-10 something old is let go of after a question, from the dots or a right-click, and comes back", async t => {
+  if (!need(t)) return
+  await ask("sign", "finished", "Homepage", "A sign for the window", { pictures: [{ img: "img/hero-a.svg" }] })
+  await fetch(at + "/sign/answers", { method: "POST", headers: { "content-type": "application/json", origin: new URL(at).origin }, body: JSON.stringify({ round: 1, expectedSeq: 0, seq: 10, picks: { ask: "go" } }) })
+  for (const phone of [false, true]) {
+    const p = await page(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {}), box = p.locator("dialog[data-confirm]"), row = p.locator('div.h-row[data-set="sign"]')
+    await p.getByRole("button", { name: "More for A sign for the window" }).click()
+    await snap(p, "cancel-menu" + (phone ? "-phone" : ""), false)
+    await p.getByRole("menuitem", { name: /Cancel these answers/ }).click()
+    await box.waitFor(); await p.waitForTimeout(250); await snap(p, "cancel-ask" + (phone ? "-phone" : ""), false)
+    assert.equal(await p.evaluate(() => document.activeElement.textContent), "Keep them", "the safe answer has the focus")
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
+    await box.getByRole("button", { name: "Keep them" }).click()
+    assert.ok(await row.isVisible(), "nothing changes until the person says so")
+    if (phone) await p.getByRole("button", { name: "More for A sign for the window" }).click(); else await row.click({ button: "right", position: { x: 200, y: 20 } })
+    await p.getByRole("menuitem", { name: /Cancel these answers/ }).click(); await box.locator("[data-confirm-yes]").click()
+    await row.waitFor({ state: "detached" })
+    await p.getByRole("button", { name: "Undo" }).click(); await row.waitFor()
+    await p.getByRole("button", { name: "More for A sign for the window" }).click(); await p.getByRole("menuitem", { name: /Cancel these answers/ }).click(); await box.locator("[data-confirm-yes]").click(); await row.waitFor({ state: "detached" })
+    await p.locator(".h-tabs").getByText("Decisions").click(); await p.getByText("Canceled before it was sent").waitFor(); await snap(p, "cancel-decisions" + (phone ? "-phone" : ""), false)
+    await p.getByRole("button", { name: "Put back" }).click(); await p.getByText("Canceled before it was sent").waitFor({ state: "detached" })
+    assert.deepEqual(p.errors, []); await p.context().close()
+  }
+  // One question on a topic's own page.
+  const p = await page(); await p.goto(at + "/homepage-hero", { waitUntil: "networkidle" }); const card = p.locator("section.q").filter({ has: p.locator(".q-state .st-open") }).first(), name = await card.getAttribute("data-q"), before = await p.locator("section.q[data-q]").count()
+  await card.locator("[data-dots]").click(); await p.getByRole("menuitem", { name: /Cancel this question/ }).click(); await p.locator("dialog[data-confirm]").waitFor(); await p.waitForTimeout(250); await p.screenshot(shots ? { path: path.join(shots, "cancel-topic.png") } : {})
+  await p.locator("[data-confirm-yes]").click(); await p.locator("[data-canceled]").waitFor(); await p.locator(`#q-${name}`).waitFor({ state: "detached" })
+  assert.equal(await p.locator("section.q[data-q]").count(), before - 1, "only that one")
+  // The same page, already open somewhere else, notices by itself.
+  const other = await page(); await other.goto(at + "/homepage-hero", { waitUntil: "networkidle" }); assert.equal(await other.locator(`#q-${name}`).count(), 0)
+  await p.locator("#settled summary").click(); await p.locator("#settled").getByText(/^Canceled /).waitFor(); await snap(p, "cancel-settled"); await p.locator(`[data-put-back="${name}"]`).click(); await p.locator(`#q-${name}`).waitFor()
+  await other.locator(`#q-${name}`).waitFor({ timeout: 9000 }); await other.context().close()
+  assert.deepEqual(p.errors, []); await p.context().close()
+})

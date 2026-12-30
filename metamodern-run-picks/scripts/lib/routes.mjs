@@ -11,6 +11,7 @@
  * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>
  *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed
  *         POST <topic>/send           submits one saved revision to the conversation that asked
+ *         POST <topic>/cancel         lets go of questions or unsent answers, or takes that back
  *         POST <topic>/park           pauses or restores a topic, on this computer only
  *         POST <topic>/change         holds, goes on with or puts back something done. It asks the conversation, and touches no branch
  *         GET  _home, _decisions, _board    the three tabs of the home page
@@ -18,14 +19,14 @@
 import { existsSync, lstatSync, statSync } from 'node:fs';
 import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { brand, brandCSS, readFont } from './brand.mjs';
+import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from './brand.mjs';
 import { deliveryFor } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { answered, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf } from './rules.mjs';
+import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -106,7 +107,7 @@ function pageData(dir, set, answers, full) {
     if (item.kind !== 'look') {
       let earlier;
       for (let r = round - 1; r >= asked && !earlier; r--) if (answered(item, answers.rounds?.[r])) earlier = r;
-      if (!earlier) return true;
+      if (!earlier && !(canceledAt(answers, item.id) && !answered(item, current))) return true;
       if (answered(item, current)) { rounds[earlier] = answers.rounds[earlier]; return true; }
     }
     settledCount++;
@@ -143,8 +144,42 @@ export function site(project) {
     const next = await change(was, set, () => saveFile(file, was));
     if (next === was) return;
     const round = set.round ?? 1, draft = await delivery.draftFile(id, round);
-    if (draft) await saveFile(draft, next.rounds[round]); else await saveFile(file, next);
+    // Answering again takes back what was let go. A draft is private, so that part is saved on its own.
+    const canceled = Object.fromEntries(Object.entries(next.canceled ?? {}).filter(([key]) => key !== roundKey(round) && !answered({ id: key, options: set.questions.find(q => q.id === key)?.options }, next.rounds[round])));
+    const back = Object.keys(canceled).length !== Object.keys(next.canceled ?? {}).length;
+    if (!draft) return saveFile(file, withCanceled(next, canceled));
+    await saveFile(draft, next.rounds[round]);
+    if (back) await saveFile(file, withCanceled(await savedAnswers(dir), canceled));
   });
+  const withCanceled = ({ canceled: _, ...answers }, canceled) => (Object.keys(canceled).length ? { ...answers, canceled } : answers);
+
+  /** The person moved on from questions, or from answers they never sent. Nothing is answered, sent or deleted, and nobody is told. */
+  async function cancel(id, dir, { to, round, questions, at }) {
+    let result = null;
+    if (questions !== undefined && !(Array.isArray(questions) && questions.every(q => typeof q === 'string'))) return null;
+    await enqueue(id, dir, async () => {
+      const set = await readJSON(path.join(dir, 'questions.json')), answers = await savedAnswers(dir), canceled = { ...answers.canceled }, now = set.round ?? 1;
+      if (to === 'back') {
+        const keys = Object.keys(canceled).filter(key => (questions ? questions.includes(key) : canceled[key] === at));
+        if (!keys.length) return;
+        // One question of an unsent round brings the round's answers back with it.
+        for (const key of keys) delete canceled[key];
+        if (questions && canceled[roundKey(now)]) delete canceled[roundKey(now)];
+        result = { back: keys.length };
+      } else {
+        if (to !== 'canceled' || round !== now || set.done || set.parked) return;
+        const drafted = await delivery.withDraft(id, set, answers), current = drafted.rounds?.[now];
+        const ids = openQuestions(set, questions ? drafted : answers).map(q => q.id).filter(key => !questions || questions.includes(key));
+        const owner = !questions && current && hasFeedback(current) && await delivery.requestInfo(id, set, current.seq), unsent = !!owner && !owner.delivery;
+        if (!ids.length && !unsent) return;
+        const when = new Date().toISOString();
+        for (const key of [...ids, ...(unsent ? [roundKey(now)] : [])]) canceled[key] = when;
+        result = { at: when, canceled: ids.length };
+      }
+      await saveFile(path.join(dir, 'answers.json'), withCanceled({ ...answers, set: id, rounds: answers.rounds ?? {} }, canceled));
+    });
+    return result;
+  }
 
   // Keep only list rows, never a draft or a full topic. A changed file refreshes its row. Delivery is always read live.
   const rows = new Map();
@@ -161,7 +196,9 @@ export function site(project) {
     }
     const { row } = cached, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
-    const set = await readJSON(file), answers = await delivery.withDraft(id, set, await savedAnswers(dir)), current = answers.rounds?.[row.round];
+    const set = await readJSON(file), kept = await savedAnswers(dir);
+    // A canceled draft is not an answer, so nothing here may read as one.
+    const answers = canceledAt(kept, roundKey(row.round)) ? kept : await delivery.withDraft(id, set, kept), current = answers.rounds?.[row.round];
     const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
     return { ...row, ...homeRow(set, answers), open: openQuestions(set, answers).length, requester: from?.name, threadId: from?.app === 'codex' ? from.threadId : undefined,
       delivery: from?.delivery, detail: from?.detail, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
@@ -228,7 +265,13 @@ export function site(project) {
   async function handle(req, res, parts, { phone = false } = {}) {
     const [, id, what, ...rest] = parts, get = req.method === 'GET', post = req.method === 'POST';
     try {
-      if (!id || (!what && get && !id.startsWith('_') && topic(id))) return send(res, 200, await readFile(path.join(PAGE, 'index.html')), TYPES['.html']);
+      if (!id || (!what && get && !id.startsWith('_') && topic(id))) {
+        const now = settings(), page = await readFile(path.join(PAGE, 'index.html'), 'utf8'), title = id && await readJSON(path.join(topic(id).dir, 'questions.json')).then(set => set.title, () => null);
+        const tags = headTags(now, { origin: `${phone ? 'https' : 'http'}://${req.headers.host}`, url: '/picks' + (id ? '/' + encodeURIComponent(id) : ''), title: title && String(title).replaceAll('**', ''), share: (await readLook(now, 'share')).size });
+        return send(res, 200, page.replace('<title>Picks</title>', () => tags), TYPES['.html']);
+      }
+      if (['_icon.png', '_share.png'].includes(id) && !what && get) return send(res, 200, (await readLook(settings(), id.slice(1, -4))).data, TYPES['.png']);
+      if (id === '_manifest.json' && !what && get) return send(res, 200, JSON.stringify(manifest(settings(), (await readLook(settings(), 'icon')).size)), 'application/manifest+json');
       if (id === '_app') {
         const file = path.join(PAGE, ...[what, ...rest].filter(Boolean));
         if (!file.startsWith(PAGE + path.sep) || !existsSync(file) || !statSync(file).isFile()) return send(res, 404, 'Not found');
@@ -236,7 +279,7 @@ export function site(project) {
       }
       if (id === '_theme.js' && get) {
         const { name, person, port, theme } = settings(), { accent, onAccent } = brand(theme);
-        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, port, accent, onAccent })};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
+        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, port, accent, onAccent, tab: (await tabLook(settings())).look }).replaceAll('<', '\\u003c')};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
       }
       if (id === '_brand.css' && get) return send(res, 200, brandCSS(settings()), TYPES['.css']);
       if (id === '_fonts' && get) {
@@ -271,7 +314,7 @@ export function site(project) {
       if (rest.length) return send(res, 404, 'Not found');
       if (what === 'stamp' && get) {
         const now = stamp(), [set, answers] = await load(), seq = answers.rounds?.[set.round ?? 1]?.seq ?? 0;
-        return json(res, 200, { stamp: now, seq, recipient: await delivery.destination(id, set, seq) });
+        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), recipient: await delivery.destination(id, set, seq) });
       }
       if (['data', 'history'].includes(what) && get) {
         const now = stamp(), [set, answers] = await load(), data = pageData(dir, set, answers, what === 'history');
@@ -294,6 +337,10 @@ export function site(project) {
         if (!['parked', 'back'].includes(to)) return send(res, 400, 'Unknown action');
         return json(res, 200, { id, ...await enqueue(id, dir, () => park(file, to)) });
       }
+      if (what === 'cancel' && post) {
+        const result = await cancel(id, dir, await readBody(req));
+        return result ? json(res, 200, result) : send(res, 409, 'It changed since.');
+      }
       if (what === 'change' && post) {
         const { to } = await readBody(req), result = await change(id, dir, to);
         return result ? json(res, 200, result) : send(res, 409, 'Nobody is linked to this.');
@@ -306,7 +353,7 @@ export function site(project) {
           const saved = was.rounds?.[body.round];
           if (body.round !== (set.round ?? 1) || !saved || !Number.isSafeInteger(body.seq) || saved.seq !== body.seq || body.stamp !== stamp()) return was;
           const recipient = await delivery.destination(id, set, body.seq), source = revisitsHistory(set, saved) ? readQuestions(dir, set) : set;
-          if (!recipient || !hasFeedback(saved) || comparisonProblem(source, saved)) return was;
+          if (!recipient || !hasFeedback(saved) || comparisonProblem(source, saved) || canceledAt(was, roundKey(body.round))) return was;
           if (!recipient.delivery) await publish();
           delivered = await delivery.deliver(id, source, saved, body.mode);
           return was;

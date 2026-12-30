@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { readFont } from './brand.mjs';
+import { readFont, readLook, tabLook } from './brand.mjs';
 import { launch, NO_BROWSER } from './browser.mjs';
 import { answered, opts } from './rules.mjs';
 import { startServer } from './server.mjs';
@@ -14,6 +14,8 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
   const problems = [], notes = [], bad = m => problems.push(m), warn = m => notes.push(m);
   const { id, home, dir } = topic, R = Q.round ?? 1, qs = Q.questions;
   for (const name of project.fonts.keys()) { const { problem } = await readFont(project, name); if (problem) bad('theme.fonts: ' + problem); }
+  for (const which of ['icon', 'share']) { const { problem } = await readLook(project, which); if (problem) bad(`theme.${which}: ${problem}`); }
+  const { problem: tabProblem } = await tabLook(project); if (tabProblem) bad('theme.tab.mark: ' + tabProblem);
   const browser = await launch(project.root);
   if (!browser) return { problems: [...problems, NO_BROWSER + ' Or check the file alone with --file.'], notes };
 
@@ -27,6 +29,8 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
   if (home !== dir) link(home, copy, name => name === path.basename(dir));
   const before = structuredClone(A);
   if (before.rounds) delete before.rounds[R];
+  // The page is tried as if nothing was answered or canceled yet.
+  delete before.canceled;
   // A finished or parked topic is still checked as an open page.
   writeFileSync(path.join(copyDir, 'questions.json'), JSON.stringify({ ...Q, done: undefined, parked: undefined }));
   writeFileSync(path.join(copyDir, 'answers.json'), JSON.stringify(before));

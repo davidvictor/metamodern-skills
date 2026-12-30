@@ -1,12 +1,14 @@
 /* What the page works out for itself. What counts as an answer, and how one reads, comes from the server's own rules. */
-import { answered, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts } from "../../../scripts/lib/rules.mjs";
+import { answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
-export { answered, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
+export { answered, canceledAt, canceledStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
 export type { Answers, Cur, Heard, Mark, Opt, Pic, Design, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
 
 /** Whose picks these are, and the project's colors. The server fills this in from picks.config.json. */
-type Project = { name: string; person: string; port?: number; accent: { light: string; dark: string }; onAccent: { light: string; dark: string } };
+type Project = { name: string; person: string; port?: number; accent: { light: string; dark: string }; onAccent: { light: string; dark: string };
+  /** The project's own tab colors, and its mark for when nothing is open. */
+  tab?: { open?: { light: string; dark: string }; done?: { light: string; dark: string }; mark?: string } };
 export const project: Project = (window as { picksProject?: Project }).picksProject
   ?? { name: "", person: "", accent: { light: "#1C1D20", dark: "#ECEAE5" }, onAccent: { light: "#FFFFFF", dark: "#17181A" } };
 
@@ -75,8 +77,11 @@ export class SetView {
     }
     return null;
   }
+  /** When this round's unsent answers were let go of. */
+  get roundCanceled() { return canceledAt(this.A, roundKey(this.R)); }
   band(q: Question): Band {
     if (q.replacedBy) return "gone";
+    if (canceledAt(this.A, q.id) && (this.roundCanceled || !answered(q, this.cur))) return "settled";
     if ((q.round || 1) === this.R) return "open";
     if (q.kind === "look") return "settled";
     if (this.reopened[q.id] || answered(q, this.cur)) return this.earlier(q) ? "changing" : "open";

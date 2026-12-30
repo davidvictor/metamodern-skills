@@ -43,12 +43,25 @@ function insideOf(root, value, field) {
 }
 
 /** An accent is one color for both page colors, or one for each. */
-export function accentPair(accent) {
+export function accentPair(accent, field = 'theme.accent') {
   const pair = typeof accent === 'string' ? { light: accent, dark: accent } : accent;
   if (!pair || !HEX.test(pair.light ?? '') || !HEX.test(pair.dark ?? '')) {
-    throw Error(`${CONFIG}: theme.accent is a color such as "#2F5BEA", or {"light": "#…", "dark": "#…"}.`);
+    throw Error(`${CONFIG}: ${field} is a color such as "#2F5BEA", or {"light": "#…", "dark": "#…"}.`);
   }
   return pair;
+}
+
+/** What the page looks like outside itself: on a Home Screen, in a link's preview and in the browser's tab. */
+function looks(root, { icon, share, tab }) {
+  const picture = (value, field) => {
+    if (value === undefined) return null;
+    if (!/\.png$/i.test(value)) throw Error(`${CONFIG}: theme.${field} is a PNG file inside the project.`);
+    return insideOf(root, value, 'theme.' + field);
+  };
+  if (tab !== undefined && (tab === null || typeof tab !== 'object')) throw Error(`${CONFIG}: theme.tab takes open, done and mark.`);
+  if (tab?.mark !== undefined && !/\.svg$/i.test(tab.mark)) throw Error(`${CONFIG}: theme.tab.mark is an SVG file inside the project.`);
+  return { icon: picture(icon, 'icon'), share: picture(share, 'share'),
+    tab: { open: tab?.open && accentPair(tab.open, 'theme.tab.open'), done: tab?.done && accentPair(tab.done, 'theme.tab.done'), mark: tab?.mark === undefined ? null : insideOf(root, tab.mark, 'theme.tab.mark') } };
 }
 
 /** The font files a project names, by file name. The page asks for them by that name, so it can only be used once. */
@@ -106,7 +119,7 @@ export function readConfig(root) {
     root, name: raw.name.trim(), person: raw.person.trim(), port, theme,
     topics: topics.map(folder => insideOf(root, folder, 'topics')),
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
-    fonts: fontFiles(root, theme.fonts),
+    fonts: fontFiles(root, theme.fonts), looks: looks(root, theme),
     skill: skillName(raw.skill), exploreFirst: raw.exploreFirst === true, board: boardOf(root, raw.board),
     checks: raw.checks === undefined ? null : ownModule(root, raw.checks),
     log: raw.log === false ? null : insideOf(root, raw.log ?? path.join(topics[0], 'decisions.md'), 'log'),

@@ -200,3 +200,50 @@ test("PS-12 a server that answers late is still the running one, and a login ser
     assert.deepEqual([now?.pid, now?.port], [keeper.pid, Number(port)], "at the same address")
   } finally { try { process.kill(pid, "SIGCONT") } catch { /* it has stopped */ } keeper.kill(); await run(sandbox.env, root, "stop") }
 })
+
+const setTheme = async more => { const file = path.join(root, "picks.config.json"), config = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...config, theme: { ...config.theme, ...more } })) }
+const bytes = async route => { const r = await fetch(`http://localhost:${port}${route}`); return [r.status, r.headers.get("content-type"), Buffer.from(await r.arrayBuffer())] }
+
+test("PS-13 a Home Screen and a link's preview get the project's own pictures, or a placeholder", async () => {
+  const kept = name => fs.readFile(new URL("../metamodern-run-picks/assets/icon/" + name, import.meta.url)), [icon, share] = await Promise.all([kept("icon.png"), kept("share.png")])
+  const first = await bytes("/picks/_icon.png")
+  assert.deepEqual([first[0], first[1], first[2].equals(icon), (await bytes("/picks/_share.png"))[2].equals(share)], [200, "image/png", true, true])
+  const page = (await bytes("/picks"))[2].toString()
+  assert.match(page, /<title>Shop picks<\/title>/); assert.match(page, /rel="apple-touch-icon" href="\/picks\/_icon\.png"/); assert.match(page, /apple-mobile-web-app-title" content="Shop"/)
+  assert.ok(page.includes(`property="og:image" content="http://localhost:${port}/picks/_share.png"`)); assert.match(page, /og:image:width" content="1200"/)
+  const [status, type, manifest] = await bytes("/picks/_manifest.json"), said = JSON.parse(manifest)
+  assert.deepEqual([status, type, said.name, said.start_url, said.display, said.icons[0].sizes], [200, "application/manifest+json", "Shop", "/picks", "standalone", "512x512"])
+  // A topic's own title goes in its preview, as words and never as markup.
+  const set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")); await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify({ ...set, title: `The "$&" <b>hero</b>` }))
+  const own = (await bytes("/picks/homepage-hero"))[2].toString()
+  assert.ok(own.includes('property="og:title" content="The &quot;$&amp;&quot; &lt;b&gt;hero&lt;/b&gt; · Shop"')); assert.ok(!own.includes("<b>hero"))
+  // The project's own, without a restart. A picture that isn't one, or a link that leads out, changes nothing.
+  await fs.mkdir(path.join(root, "brand")); await fs.copyFile(new URL("../metamodern-run-picks/assets/icon/share.png", import.meta.url), path.join(root, "brand/share.png"))
+  const mine = Buffer.from(icon); mine[mine.length - 1] ^= 1; await fs.writeFile(path.join(root, "brand/icon.png"), mine)
+  await setTheme({ icon: "brand/icon.png", share: "brand/share.png" })
+  assert.ok((await bytes("/picks/_icon.png"))[2].equals(mine))
+  await fs.writeFile(path.join(root, "brand/icon.png"), "not a picture"); assert.ok((await bytes("/picks/_icon.png"))[2].equals(icon))
+  await fs.copyFile(new URL("../metamodern-run-picks/assets/icon/share.png", import.meta.url), path.join(root, "brand/icon.png")); assert.ok((await bytes("/picks/_icon.png"))[2].equals(icon), "an icon is square")
+  await fs.rm(path.join(root, "brand/icon.png")); await fs.writeFile(path.join(sandbox.home, "private.png"), mine); await fs.symlink(path.join(sandbox.home, "private.png"), path.join(root, "brand/icon.png"))
+  assert.ok((await bytes("/picks/_icon.png"))[2].equals(icon))
+  const read = more => { const text = JSON.stringify({ format: "metamodern-picks/1", name: "Shop", person: "Sam", theme: more }); return fs.writeFile(path.join(root, "picks.config.json"), text).then(() => loadProject(root)) }
+  for (const bad of [{ icon: "brand/icon.jpg" }, { icon: "../icon.png" }, { share: "/tmp/share.png" }, { tab: { open: "teal" } }, { tab: { mark: "mark.png" } }]) await assert.rejects(read(bad), /theme\./)
+})
+
+test("PS-14 the phone page gives them to its one login, and a tab can have its own colors and mark", async () => {
+  await fs.writeFile(path.join(root, "mark.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 132"><path d="M9 9h9"/></svg><!-- </script> -->')
+  await setTheme({ tab: { open: "#11826D", done: { light: "#9E0B32", dark: "#C43D51" }, mark: "mark.svg" } })
+  const script = (await bytes("/picks/_theme.js"))[2].toString(), told = JSON.parse(/picksProject = (.*);/.exec(script)[1])
+  assert.deepEqual([told.tab.open.dark, told.tab.done.dark, /^<svg /.test(told.tab.mark), script.includes("</script>")], ["#11826D", "#C43D51", true, false])
+  const phone = http.createServer(phonePage({ host: "mac.tail1.ts.net", login: "sam@example.com", https: 443 }, server.pages)); await new Promise(done => phone.listen(0, "127.0.0.1", done))
+  const at = phone.address().port, good = { host: "mac.tail1.ts.net", "tailscale-user-login": "sam@example.com" }
+  try {
+    for (const route of ["/picks/_icon.png", "/picks/_share.png", "/picks/_manifest.json"]) {
+      assert.equal((await request(at, route, { headers: good })).status, 200, route)
+      assert.equal((await request(at, route, { headers: { ...good, "tailscale-user-login": "alex@example.com" } })).status, 403, route)
+      assert.equal((await request(at, route + "/x", { headers: good })).status, 404, route)
+    }
+    const page = await new Promise(done => http.get({ port: at, path: "/picks", headers: good }, r => { let text = ""; r.on("data", c => { text += c }); r.on("end", () => done(text)) }))
+    assert.ok(page.includes('og:image" content="https://mac.tail1.ts.net/picks/_share.png"'))
+  } finally { phone.close(); phone.closeAllConnections() }
+})

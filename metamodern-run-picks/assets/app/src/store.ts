@@ -1,7 +1,9 @@
 /* Each save replaces a whole round. Only send it against the version we actually read or last saved.
    Keep an unsent draft on this device until Picks confirms it or the user chooses the saved picks. */
+import { putBack } from "./Cancel";
+import type { Canceling } from "./Cancel";
 import { useSyncExternalStore } from "react";
-import { SetView, answered, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
+import { SetView, answered, canceledStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
 import type { Answers, Cur, Mark, Question, QuestionSet, Round, Stance } from "./logic";
 
 type SendMode = "steer" | "queue" | "again";
@@ -42,10 +44,19 @@ export const S = {
   jump: null as string | null, // a question to scroll to after the next paint
   meta: null as Meta | null,
   parkError: "",
+  canceling: null as Canceling | null,           // waiting for a yes in the box that asks
+  justCanceled: null as { at: string; text: string } | null,
   hiddenSettled: 0,
   history: "idle" as "idle" | "loading" | "loaded" | "error",
 };
 
+export function askCancel(what: Canceling | null) { S.canceling = what; emit(); }
+export async function canceled(at: string, text: string) { S.canceling = null; S.justCanceled = { at, text }; emit(); await load(false).catch(() => {}); }
+export async function bringBack(what: { at: string } | { questions: string[] }) {
+  S.parkError = "";
+  try { await putBack(SET!, what); S.justCanceled = null; await load(false).catch(() => {}); } catch { S.parkError = "Couldn’t put it back. Reload the page and try again."; }
+  emit();
+}
 /** Parking pauses the topic. Its questions stop counting until it is put back. */
 export async function standPicks(to: "parked" | "back"): Promise<boolean> {
   if (!SET || mobile || !S.meta?.canPark) return false;
@@ -377,8 +388,8 @@ export function load(first: boolean): Promise<void> {
 }
 function poll() {
   if (document.hidden || !S.Q || editing()) return;
-  fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { stamp: string; seq: number; recipient?: Recipient | null }) => {
-    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) load(false).catch(() => {});
+  fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; recipient?: Recipient | null }) => {
+    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) load(false).catch(() => {});
   }, () => {});
 }
 export function start() {

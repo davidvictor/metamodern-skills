@@ -28,6 +28,7 @@ function splitQuestions(dir, head, answers, pieces) {
     rounds.get(r).questions.push(question);
   });
   for (const [round, part] of rounds) {
+    // A canceled question stays here, so it can still be put back.
     const settled = q => q.replacedBy || q.kind === 'look' || Object.entries(answers.rounds).some(
       ([r, rd]) => +r >= round && +r < current && answered(q, rd));
     if (part.questions.some(q => !settled(q) || answered(q, answers.rounds[current]))) continue;

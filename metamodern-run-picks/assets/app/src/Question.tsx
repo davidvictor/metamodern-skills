@@ -4,8 +4,9 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
-import { S, SET, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance } from "./store";
-import { canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
+import { RowMenu } from "./Cancel";
+import { S, SET, askCancel, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance } from "./store";
+import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
 import type { Band, Design, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
 import { MarkLayer } from "./Viewer";
 import type { Gallery, Shot } from "./Viewer";
@@ -160,6 +161,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
         <span className="q-n">{n}</span>
         <Html as="h2" text={q.title} />
         <span className="q-state" data-state-for={q.id}><State q={q} /></span>
+        {band === "open" && q.kind !== "look" && !answered(q, c) && !S.meta?.parked && <RowMenu label={q.title} items={[{ name: "Cancel this question…", run: () => askCancel({ id: SET!, round: S.R, title: q.title, questions: [q.id], count: 1, who: S.recipient?.name, waiting: !!v.Q.waiting?.includes(q.id) }) }]} />}
       </div>
       <p className="q-meta"><span>{q.exploring ? "Pick, or take further" : KIND[q.kind]}</span><span aria-hidden>·</span><span className={tag === "New" ? "new" : undefined}>{tag}</span></p>
       {q.why && <Html as="p" className="q-why" text={q.why} />}

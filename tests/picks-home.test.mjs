@@ -195,9 +195,13 @@ test("PH-11 the phone page takes the same answers from its one login, and nothin
   try {
     for (const route of ["_home", "_decisions"]) assert.equal((await request(at, "/picks/" + route, { headers })).status, 200)
     assert.equal(await say("/picks/_later", { id: "cart", until: "tomorrow" }), 200)
+    assert.equal(await say("/picks/cart/cancel", { to: "canceled", round: 1 }), 200)
+    assert.equal((await row("cart")).open, 0)
     assert.equal(await say("/picks/cart/change", { to: "hold" }), 200)
     assert.equal(await say("/picks/_rules", { id: "x", text: "x", on: true }, { "tailscale-user-login": "other@example.com" }), 403)
     assert.equal(await say("/picks/_rules", { id: "x", text: "x", on: true }, { origin: "https://elsewhere.example" }), 403)
+    assert.equal(await say("/picks/cart/cancel", { to: "canceled", round: 2 }, { origin: "https://elsewhere.example" }), 403)
+    assert.equal(await say("/picks/gone/cancel", { to: "canceled", round: 1 }), 403)
     assert.equal(await say("/picks/cart/park", { to: "parked" }), 403)
   } finally { phone.close(); phone.closeAllConnections() }
 })
@@ -209,4 +213,56 @@ test("PH-12 the words someone approved are kept with their yes, and a later edit
   await edit("post", { ask: { kind: "words", quote: "Something else." } })
   const { state } = loadProject(root), sent = JSON.parse(await fs.readFile(path.join(state, "requests/post/1/10.json"), "utf8"))
   assert.deepEqual([sent.ask.quote, sent.answers.picks.ask], ["The cart opens in a sheet.", "go"])
+})
+
+test("PH-13 letting go of a question answers nothing, tells nobody, and can be taken back", async () => {
+  const id = "cart", saved = async () => JSON.parse(await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8")), let_go = body => post(port, "/picks/cart/cancel", body)
+  await ask(id, "finished"); await connect(id)
+  assert.equal((await row(id)).needs, 1)
+  assert.deepEqual([(await let_go({ to: "canceled", round: 9 })).status, (await let_go({ to: "maybe", round: 1 })).status, (await let_go({ to: "canceled", round: 1, questions: ["nothing"] })).status], [409, 409, 409], "only what is open in this round")
+  const gone = await let_go({ to: "canceled", round: 1 })
+  assert.equal(gone.status, 200)
+  assert.deepEqual([(await row(id)).needs, (await row(id)).open, (await saved()).rounds], [0, 0, {}])
+  assert.equal((await fs.readdir(path.join(sandbox.env.PICKS_HOME, "inbox")).catch(() => [])).length, 0, "nobody was told")
+  const listed = (await run(mine, root, "open", id)).stdout
+  assert.match(listed, /Nothing is open\.\nCanceled by Sam\. Don't wait for these/)
+  const [entry] = (await get("/picks/_decisions")).data.decisions
+  assert.deepEqual([entry.canceled, entry.yes, entry.at], [true, false, gone.data.at]); assert.match(entry.lines[0].answer, /^Canceled/)
+  // The topic stays open to a new question.
+  const set = await read(id)
+  await edit(id, { round: 2, questions: [...set.questions, { id: "again", round: 2, kind: "go", for: "join this to main", title: "The cart, closer" }], waiting: ["again"] })
+  assert.deepEqual([(await row(id)).open, (await row(id)).question, (await connect(id)).code], [1, "The cart, closer", 0])
+  assert.equal((await let_go({ to: "back", at: gone.data.at })).status, 200)
+  assert.deepEqual([(await row(id)).open, (await saved()).canceled], [2, undefined])
+  assert.equal((await let_go({ to: "back", at: gone.data.at })).status, 409)
+  // Tidying a long topic never moves a canceled question where it can't be put back.
+  const again = await let_go({ to: "canceled", round: 2, questions: ["ask"] }), full = await read(id)
+  await edit(id, { questions: full.questions.map(q => ({ ...q, why: "A long account. ".repeat(9000) })) })
+  await run(mine, root, "rotate", id, "--write")
+  assert.equal((await row(id)).open, 1)
+  assert.equal((await let_go({ to: "back", at: again.data.at })).status, 200)
+  assert.equal((await row(id)).open, 2)
+})
+
+test("PH-14 answers nobody sent are kept, never sent while canceled, and come back as they were", async () => {
+  await ask("cart", "finished"); await connect("cart")
+  await post(port, "/picks/cart/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { ask: "notyet" }, notes: { ask: "The total is too far away" } })
+  assert.equal((await row("cart")).pending, true)
+  const { at } = (await post(port, "/picks/cart/cancel", { to: "canceled", round: 1 })).data, stamp = async () => (await get("/picks/cart/stamp")).data.stamp
+  assert.deepEqual([(await row("cart")).pending, (await row("cart")).open, (await row("cart")).yes], [false, 0, null], "and it never reads as sent")
+  assert.equal((await post(port, "/picks/cart/send", { round: 1, seq: 10, mode: "steer", stamp: await stamp() })).status, 409)
+  const everywhere = JSON.stringify((await get("/picks/_decisions")).data) + await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8") + (await run(mine, root, "open")).stdout
+  assert.doesNotMatch(everywhere, /too far away|notyet/, "a private answer stays private")
+  assert.match(everywhere, /Canceled before it was sent/)
+  assert.equal((await post(port, "/picks/cart/cancel", { to: "back", at })).status, 200)
+  assert.equal((await row("cart")).pending, true)
+  assert.equal((await get("/picks/cart/data")).data.answers.rounds[1].notes.ask, "The total is too far away")
+  // Answering again also takes it back.
+  await post(port, "/picks/cart/cancel", { to: "canceled", round: 1 })
+  assert.equal((await post(port, "/picks/cart/answers", { round: 1, expectedSeq: 10, seq: 20, picks: { ask: "go" } })).status, 200)
+  assert.equal((await row("cart")).pending, true)
+  assert.equal((await post(port, "/picks/cart/send", { round: 1, seq: 20, mode: "steer", stamp: await stamp() })).status, 200)
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8")).rounds[1].picks, { ask: "go" })
+  // Something already sent is not here to cancel.
+  assert.equal((await post(port, "/picks/cart/cancel", { to: "canceled", round: 1 })).status, 409)
 })

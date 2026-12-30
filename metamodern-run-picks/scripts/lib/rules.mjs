@@ -82,10 +82,16 @@ export function describe(q, rd) {
 }
 
 /** Which questions still wait on an answer, across rounds. A look never waits. */
+/** What the person let go of without answering, by question. "round:3" stands for everything they had not sent in that round. */
+export const roundKey = round => 'round:' + round;
+export const canceledAt = (answers, id) => answers?.canceled?.[id] ?? null;
+/** Changes whenever something is canceled or put back, so a page open elsewhere knows to look again. */
+export const canceledStamp = answers => Object.entries(answers?.canceled ?? {}).map(([id, at]) => id + '=' + at).sort().join();
+
 export function openQuestions(set, answers) {
   const round = set.round ?? 1, rounds = answers?.rounds ?? {};
   return (set.questions ?? []).filter(q => {
-    if (q.replacedBy || q.kind === 'look' || answered(q, rounds[round])) return false;
+    if (q.replacedBy || q.kind === 'look' || answered(q, rounds[round]) || canceledAt(answers, q.id)) return false;
     for (let r = q.round ?? 1; r < round; r++) if (answered(q, rounds[r])) return false;
     return true;
   });
