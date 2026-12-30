@@ -11,7 +11,7 @@ const label = project => 'com.metamodern.picks.' + path.basename(project.state);
 export const hasJob = project => existsSync(jobFile(project));
 const domain = () => 'gui/' + process.getuid();
 /** Only what the server and the apps it messages need. Anything else in a conversation's environment can be a secret, and this is a file. */
-const KEEP = /^(HOME|USER|LOGNAME|PATH|SHELL|TMPDIR|LANG|LC_\w+|CLAUDE_CONFIG_DIR|CODEX_HOME|PICKS_\w+)$/;
+const KEEP = /^(HOME|USER|LOGNAME|PATH|SHELL|TMPDIR|LANG|LC_\w+|CLAUDE_CONFIG_DIR|CODEX_HOME|T3CODE_CLI_PATH|T3CODE_HOME|XDG_CACHE_HOME|PLAYWRIGHT_BROWSERS_PATH|PICKS_\w+)$/;
 
 const xml = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const string = text => `<string>${xml(text)}</string>`;

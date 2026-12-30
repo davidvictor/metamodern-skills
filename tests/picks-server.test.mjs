@@ -262,13 +262,16 @@ if (verb === "bootstrap") {
   const child = spawn(node, args, { cwd: part("WorkingDirectory", "string"), env, detached: true, stdio: "ignore" }); child.unref(); fs.writeFileSync(pids, String(child.pid))
 } else if (verb === "bootout") { try { process.kill(Number(fs.readFileSync(pids, "utf8")), "SIGTERM"); fs.rmSync(pids) } catch { process.exit(3) } }
 `, { mode: 0o755 })
-  const env = { ...sandbox.env, PICKS_LAUNCHCTL: tool, SECRET_TOKEN: "not for a file", CLAUDE_CODE_SESSION_ID: "11111111-2222-4333-8444-555555555555" }, said = async () => (await fs.readFile(jobs, "utf8").catch(() => "")).trim().split("\n").map(l => l.split(" ")[0])
+  // Where the server finds T3's command, its data and the browser that draws cut-outs. The one before inherited these.
+  const places = { T3CODE_CLI_PATH: "/opt/t3 code/t3", T3CODE_HOME: "/opt/t3-home", XDG_CACHE_HOME: "/opt/cache", PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers" }
+  const env = { ...sandbox.env, PICKS_LAUNCHCTL: tool, SECRET_TOKEN: "not for a file", T3CODE_THREAD_ID: "not-this-thread", ...places, CLAUDE_CODE_SESSION_ID: "11111111-2222-4333-8444-555555555555" }, said = async () => (await fs.readFile(jobs, "utf8").catch(() => "")).trim().split("\n").map(l => l.split(" ")[0])
   const state = loadProject(root).state, job = path.join(state, "server.plist")
   assert.match((await run(env, root, "start")).stdout, /^Started: /)
   assert.deepEqual(await said(), ["bootstrap"])
   const text = await fs.readFile(job, "utf8")
   assert.match(text, /<key>SuccessfulExit<\/key>\s*<false\/>/, "it comes back after a crash, and stays away once stopped")
-  assert.doesNotMatch(text, /not for a file|CLAUDE_CODE_SESSION_ID|RunAtLogin/)
+  for (const [key, value] of Object.entries(places)) assert.ok(text.includes(`<key>${key}</key><string>${value}</string>`), key)
+  assert.doesNotMatch(text, /not for a file|not-this-thread|CLAUDE_CODE_SESSION_ID|RunAtLogin/)
   assert.equal((await fs.stat(job)).mode & 0o777, 0o600)
   assert.ok(!job.includes("LaunchAgents"), "nothing starts at login")
   assert.match((await run(env, root, "start")).stdout, /^Already running/)
