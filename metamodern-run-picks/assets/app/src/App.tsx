@@ -8,6 +8,7 @@ import type { SetEntry } from "./store";
 import { describe, fmt, glance, letter, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
 import { Html, NoteBox, QuestionCard, SourceLine, fileSrc, openIn } from "./Question";
+import { Home } from "./Home";
 import { Viewer } from "./Viewer";
 import { setTabIcon } from "./tabIcon";
 import type { Gallery } from "./Viewer";
@@ -21,7 +22,7 @@ export const glyphIcon = (g: Glyph) =>
 
 export default function App() {
   useStore();
-  if (!SET) return <ListPage />;
+  if (!SET) return <Home archive={query => <Archive query={query} />} theme={<ThemeSwitch />} />;
   if (S.failed) return <Shell title={project.name || "Picks"}><header className="top"><h1>Couldn’t load these picks</h1><p className="lede">Check the link for {SET} or <a href="/picks">see every picks page</a>.</p></header></Shell>;
   if (!S.Q) return <Shell title={project.name || "Picks"}><header className="top"><p className="muted">Loading</p></header></Shell>;
   return <SetPage />;
@@ -47,20 +48,12 @@ function Shell({ title, children, right }: { title: string; children: ReactNode;
 const dayOf = (s: SetEntry) => { const t = Date.parse(s.date); return isNaN(t) ? 0 : t; };
 const monthOf = (t: number) => t ? new Date(t).toLocaleDateString("en-US", { month: "long", year: "numeric" }) : "No date";
 
-/** Every topic: what is still open first, then the rest by month, newest first, then the parked ones. */
-function ListPage() {
-  const list = S.list;
-  const [q, setQ] = useState("");
-  const find = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "/" && document.activeElement?.tagName !== "INPUT") { e.preventDefault(); find.current?.focus(); } };
-    addEventListener("keydown", k); return () => removeEventListener("keydown", k);
-  }, []);
-  if (S.failed) return <Shell title={project.name || "Picks"}><header className="top"><h1>Picks</h1><p className="lede">Couldn’t load the list. <a href="/picks">Try again</a>.</p></header></Shell>;
-  if (!list) return <Shell title={project.name || "Picks"}><p className="muted">Loading</p></Shell>;
+/** Every topic there has ever been: what is still open first, then the rest by month, newest first, then the parked ones. */
+function Archive({ query: q }: { query: string }) {
+  const [list, setList] = useState<SetEntry[] | null>(null);
+  useEffect(() => { let on = true; fetch("/picks/_list", { cache: "no-store" }).then(r => r.json()).then(l => { if (on) setList(l); }, () => { if (on) setList([]); }); return () => { on = false; }; }, []);
+  if (!list) return <p className="muted">Loading</p>;
   const live = (s: SetEntry) => !s.parked && !s.done;
-  const open = list.filter(s => live(s) && s.open > 0).reduce((n, s) => n + s.open, 0);
-  setTabIcon(open);
   const query = q.trim().toLowerCase();
   const shown = list.filter(s => [s.title, s.id, s.requester].some(value => value?.toLowerCase().includes(query))).sort((a, b) => dayOf(b) - dayOf(a) || a.title.localeCompare(b.title));
   const active = (s: SetEntry) => live(s) && (s.open > 0 || s.pending || s.delivery === "waiting" || s.delivery === "unconfirmed");
@@ -78,13 +71,12 @@ function ListPage() {
     <span className="set-m">{(s.date ? s.date.replace(/, \d{4}$/, "") + " · " : "") + "Round " + s.round}</span>
     {active(s) && <span className="to-pick">{s.delivery === "waiting" ? "Submitted" : s.delivery === "unconfirmed" ? "Check conversation" : s.open ? s.open + " to pick" : "Ready to send"}</span>}
   </div>;
-  return <Shell title={project.name || "Picks"} right={<input ref={find} className="find" type="search" placeholder="Search" aria-label="Find picks by topic or conversation" value={q} onChange={e => setQ(e.target.value)} />}>
-    {!query && <header className="top"><h1>{open ? "Yours to pick" : toPick.length ? "In progress" : "You’re caught up"}</h1></header>}
+  return <div className="h-stack">
     {!!toPick.length && <section className="sets current" aria-label="Current picks"><div className="set-list">{toPick.map(row)}</div></section>}
     {months.map(([m, l]) => <section className="sets" key={m}><h2 className="sets-h">{m}</h2><div className="set-list">{l.map(row)}</div></section>)}
     {!!parked.length && <section className="sets"><h2 className="sets-h">Parked</h2><p className="muted small">These pages no longer need an answer.</p><div className="set-list">{parked.map(row)}</div></section>}
     {!shown.length && <p className="muted">{list.length ? "No picks page matches." : "No picks pages yet."}</p>}
-  </Shell>;
+  </div>;
 }
 
 /** Use a real app link on the original tap. If the browser stays here,

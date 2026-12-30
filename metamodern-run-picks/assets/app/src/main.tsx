@@ -3,6 +3,7 @@ import "./fonts.css";
 import "@/components/arc/foundation.css";
 import "./styles.css";
 import "./mocks.css";
+import "./home.css";
 import App from "./App";
 import { start } from "./store";
 

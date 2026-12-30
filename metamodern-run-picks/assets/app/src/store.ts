@@ -38,7 +38,6 @@ export const S = {
   recipient: null as Recipient | null,
   sending: false,
   sendError: "",
-  list: null as SetEntry[] | null,
   copyText: "" as string,      // shown in a box when the clipboard refuses
   jump: null as string | null, // a question to scroll to after the next paint
   meta: null as Meta | null,
@@ -383,14 +382,7 @@ function poll() {
   }, () => {});
 }
 export function start() {
-  if (!SET) {
-    document.title = "Picks";
-    const refresh = () => fetch("/picks/_list", { cache: "no-store" }).then(r => r.json()).then((l: SetEntry[]) => { S.failed = false; S.list = l; emit(); }, () => { S.failed = true; emit(); });
-    refresh();
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-    addEventListener("pageshow", event => { if (event.persisted) refresh(); });
-    return;
-  }
+  if (!SET) return; // The home page loads itself.
   load(true).catch(() => { S.failed = true; emit(); });
   setInterval(poll, 4000);
   document.addEventListener("visibilitychange", poll);

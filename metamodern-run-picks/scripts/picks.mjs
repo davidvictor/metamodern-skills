@@ -141,7 +141,8 @@ const commands = {
   },
   async connect() {
     const project = loadProject(), topic = topicIn(project), set = JSON.parse(readFileSync(path.join(topic.dir, 'questions.json'), 'utf8')), round = set.round ?? 1;
-    if (set.done || set.parked) throw Error('This topic is closed.');
+    // Something already done can still be put back, so it needs someone to ask.
+    if ((set.done && !set.ask) || set.parked) throw Error('This topic is closed.');
     const { deliveryFor } = await import('./lib/delivery.mjs'), { ensureRunning, linkTo } = await import('./lib/server.mjs');
     const name = await deliveryFor(project).register(id, round, rest.join(' '));
     const { port } = await ensureRunning(project);
