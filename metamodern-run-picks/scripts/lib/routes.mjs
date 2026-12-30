@@ -131,8 +131,8 @@ export function site(project) {
   let live = project;
   const settings = () => { if (!project.fixed) try { live = { ...readConfig(project.root), state: project.state, port: project.port }; } catch { /* keep it */ } return live; };
 
-  let topics = new Map(), unread = [];
-  const find = () => { ({ topics, unread } = findTopics(settings())); return topics; };
+  let topics = new Map(), unread = [], clashes = [];
+  const find = () => { ({ topics, unread, clashes } = findTopics(settings())); return topics; };
   /** A topic, or null. Looks again before saying no, so one added since the server started is found. */
   const topic = id => {
     const known = topics.get(id);
@@ -229,9 +229,9 @@ export function site(project) {
       return null;
     }
   }
-  /** Every topic's row. One that cannot be read is left out and named in `missed`, with the folders that did not open, and the rest still show. */
+  /** Every topic's row. One that cannot be read is left out and named in `missed`, with the folders that did not open and any second topic of the same name, and the rest still show. */
   async function listAll() {
-    const all = [...find().values()], list = [], missed = unread.map(folder => ({ title: folder }));
+    const all = [...find().values()], list = [], missed = [...unread, ...clashes.map(folder => folder + ' (another topic has this name)')].map(title => ({ title }));
     // A topic in a folder that did not open is still remembered by name.
     for (const known of rows.keys()) if (!topics.has(known) && !unread.length) rows.delete(known);
     for (let i = 0; i < all.length; i += 12) {

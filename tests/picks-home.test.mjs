@@ -432,6 +432,16 @@ test("PH-21 the inbox says when something could not be opened, and still shows t
   assert.equal((await slow).complete, true, "one caught while it is being written is read again")
 })
 
+test("PH-24 a second topic with the same name is named, not left out in silence", async () => {
+  await ask("cart", "question")
+  await fs.cp(path.join(root, "picks/cart"), path.join(root, "picks/spring/cart"), { recursive: true })
+  const { rows, complete, missed } = (await get("/picks/_home")).data
+  assert.deepEqual([rows.map(r => r.id), complete, missed], [["cart"], false, [{ title: "picks/spring/cart (another topic has this name)" }]])
+  await fs.rename(path.join(root, "picks/spring/cart"), path.join(root, "picks/spring/basket"))
+  const after = (await get("/picks/_home")).data
+  assert.deepEqual([after.rows.length, after.complete], [2, true])
+})
+
 test("PH-22 an inbox folder that cannot be read is not an empty one", { skip: process.getuid?.() === 0 && "root reads everything" }, async () => {
   const waiting = path.join(sandbox.env.PICKS_HOME, "inbox")
   await fs.mkdir(waiting, { recursive: true })
