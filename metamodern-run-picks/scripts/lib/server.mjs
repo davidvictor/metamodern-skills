@@ -124,7 +124,7 @@ export async function startServer(project, { quiet = false, port: wanted } = {})
 }
 
 /** Tailscale Serve ends the HTTPS connection and adds the verified login. Only this page faces it, and it takes one login.
- * It has no parking, and gives out only pictures a question names and fonts the project names. */
+ * It cannot park a topic, and gives out only pictures a question names and fonts the project names. */
 export function phonePage({ host: name, login, https }, pages) {
   const host = phoneHost({ host: name, https }), origin = 'https://' + host;
   async function named({ home, dir }, file) {
@@ -148,14 +148,16 @@ export function phonePage({ host: name, login, https }, pages) {
       if (isGet) {
         if (id === '_app') { if (action !== 'assets' || rest.length !== 1) return deny(); }
         else if (id === '_fonts') { if (!action || rest.length) return deny(); }
-        else if (!id || ['_list', '_theme.js', '_brand.css'].includes(id)) { if (action) return deny(); }
+        else if (!id || ['_list', '_home', '_decisions', '_board', '_theme.js', '_brand.css'].includes(id)) { if (action) return deny(); }
         else {
           const topic = pages.topic(id);
           if (!topic) return deny();
           if (action === 'files') { if (!await named(topic, rest.join('/'))) return deny(); }
           else if (rest.length || (action && !['data', 'stamp', 'history'].includes(action))) return deny();
         }
-      } else if (req.method !== 'POST' || !['answers', 'send'].includes(action) || rest.length || !pages.topic(id) || req.headers.origin !== origin) return deny(403);
+      } else if (req.method !== 'POST' || req.headers.origin !== origin) return deny(403);
+      else if (['_later', '_rules'].includes(id)) { if (action) return deny(403); }
+      else if (!['answers', 'send', 'change'].includes(action) || rest.length || !pages.topic(id)) return deny(403);
       await pages.handle(req, res, parts, { phone: true });
     } catch { if (!res.headersSent) deny(); else res.destroy(); }
   };

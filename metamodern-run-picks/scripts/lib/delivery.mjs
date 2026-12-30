@@ -59,6 +59,16 @@ export function deliveryFor(project) {
     return owner.name;
   }
 
+  /** The person's own Hold or Put back opens a round for the conversation that owns the last one. Nobody else is named. */
+  async function carry(id, from, to) {
+    const owner = await ownerOf(id, from);
+    if (!owner) return null;
+    const dir = folder(id, to);
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFile(path.join(dir, 'recipient.json'), JSON.stringify(owner), { flag: 'wx', mode: 0o600 });
+    return owner.name;
+  }
+
   /** A connected round keeps its draft here, outside the project, until the person submits it. */
   const draftFile = async (id, round) => (await ownerOf(id, round) ? path.join(folder(id, round), 'draft.json') : null);
   async function withDraft(id, set, answers) {
@@ -220,7 +230,7 @@ export function deliveryFor(project) {
     await claim(signal, stem + '.steered.json');
   }
 
-  return { register, draftFile, withDraft, requestInfo, destination, deliver, sweep, settled, markRecorded };
+  return { register, carry, draftFile, withDraft, requestInfo, destination, deliver, sweep, settled, markRecorded };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */

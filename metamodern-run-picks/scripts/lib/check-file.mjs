@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { readAnswers, readQuestions } from './history.mjs';
+import { ASKS } from './home.mjs';
 import { pictureFile } from './routes.mjs';
 import { comparisonProblem, opts, picturesOf, sourceLink } from './rules.mjs';
 
@@ -59,7 +60,8 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
         values.add(o.v);
         if (q.kind === 'one' && !/^[a-z]$/.test(o.v ?? '')) bad(`${at}: a pick-one option's v is a single letter: a, b, c.`);
         if (!filled(o.name)) bad(`${at}: no name.`);
-        if (design && !o.img) bad(`${at}: no picture. In a design topic every option shows one.`);
+        if (Q.ask) { /* a short question can be answered from its words */ }
+        else if (design && !o.img) bad(`${at}: no picture. In a design topic every option shows one.`);
         else if (!o.img && !filled(o.mock)) bad(`${at}: no picture and no drawing.`);
         source(o.source, at);
       }
@@ -108,6 +110,19 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
   }
   if (Object.keys(A.rounds ?? {}).some(r => Number(r) > R)) bad(`There are answers for a round after ${R}. Never move a topic back a round.`);
 
+  if (Q.ask !== undefined) {
+    const now = all.filter(q => !q.replacedBy && (q.round ?? 1) === R), [q] = now, kind = Q.ask?.kind;
+    if (!ASKS.includes(kind)) bad(`ask.kind is one of ${ASKS.join(', ')}.`);
+    else {
+      if (now.length !== 1) bad('An ask has one question. Use an ordinary topic for more.');
+      if (!filled(Q.area)) bad('"area" says whose work this is, such as "Checkout".');
+      const want = { finished: 'go', question: 'one', words: 'go', told: 'look' }[kind];
+      if (q && q.kind !== want && R === 1) bad(`A ${kind} ask is a "${want}" question.`);
+      if (kind === 'finished' && R === 1 && !q?.pictures?.length) bad('A finished design shows its pictures.');
+      if (kind === 'words' && !filled(Q.ask.quote)) bad('"ask.quote" holds the exact words that will go out.');
+      if (Q.ask.habit && (!ID.test(Q.ask.habit.id ?? '') || !filled(Q.ask.habit.rule))) bad('"ask.habit" is {id, rule}: what to offer once the person has said yes enough times.');
+    }
+  }
   const asked = all.filter(q => !q.replacedBy && q.kind !== 'look' && (q.round ?? 1) === R);
   if (!asked.length) warn(`Nothing new to pick in round ${R}.`);
   if (!Q.done) {

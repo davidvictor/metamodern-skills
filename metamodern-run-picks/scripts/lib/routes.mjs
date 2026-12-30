@@ -11,13 +11,18 @@
  * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>
  *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed
  *         POST <topic>/send           submits one saved revision to the conversation that asked
- *         POST <topic>/park           pauses or restores a topic, on this computer only */
+ *         POST <topic>/park           pauses or restores a topic, on this computer only
+ *         POST <topic>/change         holds, goes on with or puts back something done. It asks the conversation, and touches no branch
+ *         GET  _home, _decisions, _board    the three tabs of the home page
+ *         POST _later, _rules         puts something off, and turns a rule on or off */
 import { existsSync, lstatSync, statSync } from 'node:fs';
 import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { brand, brandCSS, readFont } from './brand.mjs';
 import { deliveryFor } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
+import { boardFor } from './board.mjs';
+import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
 import { answered, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf } from './rules.mjs';
@@ -111,7 +116,7 @@ function pageData(dir, set, answers, full) {
 }
 
 export function site(project) {
-  const delivery = deliveryFor(project);
+  const delivery = deliveryFor(project), later = laterFor(project), rules = rulesFor(project), board = boardFor(project);
   /** Colors and topic folders follow the config file while the server runs. A half-written file keeps the last good one. */
   let live = project;
   const settings = () => { if (!project.fixed) try { live = { ...readConfig(project.root), state: project.state, port: project.port }; } catch { /* keep it */ } return live; };
@@ -151,15 +156,68 @@ export function site(project) {
     if (cached?.key !== key) {
       const [set, answers] = await Promise.all([readJSON(file), savedAnswers(dir)]), round = set.round ?? 1;
       cached = { key, seq: answers.rounds?.[round]?.seq,
-        row: { id, title: set.title ?? id, round, date: set.date ?? '', open: openQuestions(set, answers).length, done: !!set.done, parked: set.parked ?? null } };
+        row: { id, title: set.title ?? id, round, date: set.date ?? '', open: openQuestions(set, answers).length, done: !!set.done, parked: set.parked ?? null, ...homeRow(set, answers) } };
       rows.set(id, cached);
     }
     const { row } = cached, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
     const set = await readJSON(file), answers = await delivery.withDraft(id, set, await savedAnswers(dir)), current = answers.rounds?.[row.round];
     const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
-    return { ...row, open: openQuestions(set, answers).length, requester: from?.name, threadId: from?.app === 'codex' ? from.threadId : undefined,
-      delivery: from?.delivery, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
+    return { ...row, ...homeRow(set, answers), open: openQuestions(set, answers).length, requester: from?.name, threadId: from?.app === 'codex' ? from.threadId : undefined,
+      delivery: from?.delivery, detail: from?.detail, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
+  }
+
+  /** Every topic's row. One that cannot be read is left out, and the rest still show. */
+  async function listAll() {
+    const all = [...find().values()], list = [];
+    for (const known of rows.keys()) if (!topics.has(known)) rows.delete(known);
+    for (let i = 0; i < all.length; i += 12) {
+      list.push(...await Promise.all(all.slice(i, i + 12).map(t => listRow(t.id, t.dir).catch(error => { console.warn('Could not list', t.id, error.message); }))));
+    }
+    return list.filter(Boolean);
+  }
+  /** Answers already read, by file, so only a changed topic is read again. */
+  const read = new Map();
+  async function decided() {
+    const all = [...find().values()], out = [];
+    for (let i = 0; i < all.length; i += 12) out.push(...await Promise.all(all.slice(i, i + 12).map(async ({ id, dir }) => {
+      const files = await Promise.all(['questions.json', 'answers.json'].map(name => stat(path.join(dir, name)).catch(() => null)));
+      if (!files[1]) return [];
+      const key = files.map(f => `${f?.mtimeMs}:${f?.size}`).join();
+      if (read.get(id)?.key !== key) {
+        const [set, answers] = await Promise.all([readJSON(path.join(dir, 'questions.json')), savedAnswers(dir)]).catch(() => [{}, {}]);
+        read.set(id, { key, rows: decisionsIn(id, set, answers), habit: set.ask?.habit });
+      }
+      return read.get(id).rows.map(row => ({ ...row, habit: read.get(id).habit }));
+    })));
+    return out.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  }
+  async function homeData() {
+    const [list, off, set, all] = await Promise.all([listAll(), later.read(), rules.read(), decided()]);
+    // What the rest of the work waits for: a branch on the board that is built on this topic's branch.
+    const held = new Set((board && (await board.board()).cards.flatMap(c => c.waits)) || []);
+    const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: list.find(r => r.id === d.id)?.yes }));
+    return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board };
+  }
+  /** Hold, Go on and Put back: a round of its own, already answered, sent to the conversation that did the work. */
+  async function change(id, dir, to) {
+    const what = CHANGES[to], file = path.join(dir, 'questions.json');
+    let result = null;
+    await enqueue(id, dir, async () => {
+      const set = await readJSON(file), answers = await savedAnswers(dir), from = set.round ?? 1, round = from + 1, now = new Date();
+      if (!what || set.parked || (!set.ask && !set.progress)) return;
+      const name = await delivery.carry(id, from, round);
+      if (!name) return;
+      const question = { id: `${to}-r${round}`, round, kind: 'go', for: what.for, title: what.title };
+      const { done, ...rest } = set;
+      const next = { ...rest, round, questions: [...set.questions, question], waiting: [], meanwhile: set.meanwhile || 'the rest of the work',
+        progress: [...(set.progress ?? []), { at: now.toISOString(), text: what.text, state: what.state }] };
+      const saved = { ...clean(next, { picks: { [question.id]: 'go' } }), seq: now.getTime() * 1000, savedAt: now.toISOString() };
+      await saveFile(file, next);
+      await saveFile(path.join(dir, 'answers.json'), { ...answers, set: id, rounds: { ...answers.rounds, [round]: saved } });
+      result = { delivery: await delivery.deliver(id, next, saved, 'steer'), name };
+    });
+    return result;
   }
 
   async function handle(req, res, parts, { phone = false } = {}) {
@@ -180,13 +238,15 @@ export function site(project) {
         const { data } = rest.length ? {} : await readFont(settings(), what);
         return data ? send(res, 200, data, TYPES[path.extname(what).toLowerCase()]) : send(res, 404, 'Not found');
       }
-      if (id === '_list' && get) {
-        const all = [...find().values()], list = [];
-        for (const known of rows.keys()) if (!topics.has(known)) rows.delete(known);
-        for (let i = 0; i < all.length; i += 12) {
-          list.push(...await Promise.all(all.slice(i, i + 12).map(t => listRow(t.id, t.dir).catch(error => { console.warn('Could not list', t.id, error.message); }))));
-        }
-        return json(res, 200, list.filter(Boolean));
+      if (id === '_list' && get) return json(res, 200, await listAll());
+      if (id === '_home' && get) return json(res, 200, await homeData());
+      if (id === '_decisions' && get) return json(res, 200, { decisions: (await decided()).slice(0, 400).map(({ habit, ...d }) => d), rules: await rules.read() });
+      if (id === '_board' && get) return board ? json(res, 200, await board.board()) : send(res, 404, 'No board');
+      if (['_later', '_rules'].includes(id) && post) {
+        if (req.headers['content-type']?.split(';')[0] !== 'application/json' || !req.headers.origin) return send(res, 403, 'Not here');
+        const body = await readBody(req), known = id === '_later' && typeof body.id === 'string' && topic(body.id);
+        const done = await enqueue(id, project.topics[0], async () => id === '_rules' ? rules.set(body) : !!known && later.put(body.id, (await readJSON(path.join(known.dir, 'questions.json'))).round ?? 1, body.until));
+        return done ? json(res, 200, { saved: true }) : send(res, 400, 'Not saved');
       }
       const found = topic(id);
       if (!found) return send(res, 404, 'No picks page named ' + id);
@@ -228,6 +288,10 @@ export function site(project) {
         const { to } = await readBody(req);
         if (!['parked', 'back'].includes(to)) return send(res, 400, 'Unknown action');
         return json(res, 200, { id, ...await enqueue(id, dir, () => park(file, to)) });
+      }
+      if (what === 'change' && post) {
+        const { to } = await readBody(req), result = await change(id, dir, to);
+        return result ? json(res, 200, result) : send(res, 409, 'Nobody is linked to this.');
       }
       if (what === 'send' && post) {
         const body = await readBody(req);
@@ -272,5 +336,5 @@ export function site(project) {
       return res.headersSent ? res.destroy() : send(res, error.status ?? 500, error.status ? error.message : 'Could not read or save this page.');
     }
   }
-  return { handle, topic, topics: find, delivery };
+  return { handle, topic, topics: find, delivery, board };
 }

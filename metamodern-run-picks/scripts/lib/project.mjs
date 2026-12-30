@@ -64,6 +64,15 @@ function fontFiles(root, list = []) {
   return fonts;
 }
 
+/** The board reads one Git repository: this project's own, or one inside it. */
+function boardOf(root, value) {
+  if (value === undefined || value === false) return null;
+  const { repo = '.', main = 'main', small = 15, quiet = 4 } = value === true ? {} : value;
+  if (!/^[\w][\w./-]*$/.test(main)) throw Error(`${CONFIG}: board.main is a branch name, such as "main".`);
+  for (const [key, n] of Object.entries({ small, quiet })) if (!Number.isInteger(n) || n < 1) throw Error(`${CONFIG}: board.${key} is a whole number.`);
+  return { repo: insideOf(root, repo, 'board.repo'), main, small, quiet };
+}
+
 export function readConfig(root) {
   let raw;
   try { raw = JSON.parse(readFileSync(path.join(root, CONFIG), 'utf8')); }
@@ -86,7 +95,7 @@ export function readConfig(root) {
     topics: topics.map(folder => insideOf(root, folder, 'topics')),
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
     fonts: fontFiles(root, theme.fonts),
-    exploreFirst: raw.exploreFirst === true,
+    exploreFirst: raw.exploreFirst === true, board: boardOf(root, raw.board),
     log: raw.log === false ? null : insideOf(root, raw.log ?? path.join(topics[0], 'decisions.md'), 'log'),
     state: path.join(stateHome(), 'projects', stateKey(root)),
   };
