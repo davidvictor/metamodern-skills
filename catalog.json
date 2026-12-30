@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "collectionVersion": "1.37.0",
+  "collectionVersion": "1.38.0",
   "skills": [
     {
       "name": "metamodern-bootstrap-app",
@@ -131,14 +131,14 @@
     {
       "name": "metamodern-run-picks",
       "path": "metamodern-run-picks",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "category": "brand-and-design",
       "summary": "Put decisions, finished work and questions in one inbox, with a board read from Git, and bring the answers back."
     },
     {
       "name": "metamodern-run-threads",
       "path": "metamodern-run-threads",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "category": "brand-and-design",
       "summary": "Give each piece of work one manager conversation, with shared base rules and few messages."
     },

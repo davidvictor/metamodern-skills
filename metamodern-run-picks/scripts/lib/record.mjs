@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { MARK } from './brand.mjs';
-import { caller, deliveryFor } from './delivery.mjs';
+import { deliveryFor } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { logDecision } from './log.mjs';
 import { drawCuts } from './marks.mjs';
@@ -44,7 +44,7 @@ export async function record(project, topic, { seq, log = true } = {}) {
   const request = await delivery.requestInfo(id, Q, rd?.seq);
   if (request) {
     if (!rd || !request.delivery) throw Error('This round has not been submitted to this conversation. Draft picks are still private.');
-    if (request.threadId !== caller()?.thread) throw Error(`Only the conversation that asked (${request.name}) can record this submission.`);
+    if (!await delivery.mine(id, R)) throw Error(`Only the conversation that asked (${request.name}) can record this submission.`);
     if (seq === undefined) throw Error('A connected round needs --seq=<the delivered revision>. Read that submission first.');
   }
   if (!rd) throw Error(`Nothing is saved for round ${R} yet.`);

@@ -164,6 +164,9 @@ const deliveryLabel = { waiting: "Submitted", sent: "Sent", unconfirmed: "Check 
 
 const waitingFor = {
   turn: (app: string) => `${app} gets your picks at its next step, usually within a few seconds.`,
+  off: () => "T3 Code isn’t running. Your picks are saved, and go to the conversation when it opens.",
+  lost: () => "Nobody has your picks yet. The conversation that asked is archived or not in T3 Code. They’re saved.",
+  asking: () => "The conversation is waiting for you to answer its own question in T3 Code. It gets your picks after that.",
   problem: (app: string) => `Picks can’t reach ${app} right now and keeps trying. Typing anything in the conversation brings them in too.`,
   closed: () => "The conversation is closed. Open it, or tap Send now to continue it in the background.",
   held: (app: string) => `${app} is holding the message for your OK. Open the conversation and let it through, or type anything there.`,
@@ -183,7 +186,7 @@ function FeedbackReceipt() {
     {state === "waiting" && <p>{waitingFor[S.recipient!.detail ?? "turn"](S.recipient!.app === "claude" ? "Claude" : "Codex")}</p>}
     {state === "sent" && <p>Sent to the original conversation. It hasn’t recorded this revision yet.</p>}
     {state === "unconfirmed" && <p>Your picks are saved, but Picks can’t see them in the conversation yet. If they aren’t there, tap Resend. Each version is recorded once, even if it arrives twice.</p>}
-    {state === "queued" && <p>Waiting for Codex to confirm the message.</p>}
+    {state === "queued" && <p>{S.recipient!.t3 ? "In line in T3 Code. The conversation gets it after its current turn." : "Waiting for Codex to confirm the message."}</p>}
   </div>;
 }
 
@@ -213,7 +216,7 @@ function SendMenu() {
         <span>Steer</span><span className="menu-h">Guide the current work. If the conversation is idle, send now.</span>
       </button>
       <button type="button" className="menu-i" disabled={!canSend("queue")} onClick={() => send("queue")}>
-        <span>Queue</span><span className="menu-h">{S.recipient?.app === "claude" ? "Send now if idle. A busy Claude conversation gets this at its next step." : "Send after the current turn, or now if idle."}</span>
+        <span>Queue</span><span className="menu-h">{S.recipient?.t3 ? "Send after the current turn, or now if idle." : S.recipient?.app === "claude" ? "Send now if idle. A busy Claude conversation gets this at its next step." : "Send after the current turn, or now if idle."}</span>
       </button>
     </div>}
   </div>;

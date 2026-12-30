@@ -26,11 +26,11 @@ Set it up only when there is enough going on: three or more conversations that l
 ## Set it up in a project
 
 1. Look at the conversations and the folders first. Work out which areas exist and who touches which files. Show the person the list of managers, in plain names, before writing anything.
-2. When the person agrees, run `threads init --person "<name>"`. Show `--dry-run` first when the project has other people's settings in it. It adds a `threads/` folder, a short marked block in the instruction file and one hook in `.claude/settings.json`. It keeps everything already there.
+2. When the person agrees, run `threads init --person "<name>"`. Show `--dry-run` first when the project has other people's settings in it. It adds a `threads/` folder, a short marked block in the instruction file and one hook each in `.claude/settings.json` and `.codex/hooks.json`. Codex runs a project's hook only after the person trusts it once. It keeps everything already there.
 3. Add each manager: `threads add "Checkout Manager" --owns "src/checkout,tests/checkout" --about "everything between the cart and the receipt"`. Then fill in the rest of its page.
 4. Run `threads check`. It names files two managers both own, and pages that miss something.
 5. Put rules that hold only in this project in `threads/README.md`, under Rules of this project. Do not copy the base rules there.
-6. Each manager's conversation runs `threads claim "Checkout Manager"` once. After that the hook gives it its page whenever it starts, is reopened or is shortened. The claim goes by the conversation's own id, so renaming it changes nothing.
+6. Each manager's conversation runs `threads claim "Checkout Manager"` once. After that the hook gives it its page whenever it starts, is reopened or is shortened. The claim goes by the conversation's own id, so renaming it changes nothing. In T3 Code it goes by the T3 thread, which stays the same when T3 starts a new session in it. A claim made before a conversation moved to T3 still holds.
 
 Renaming, moving, messaging or archiving existing conversations needs the person's yes. Start with a few managers, and add the rest once it helps.
 
@@ -40,6 +40,12 @@ Renaming, moving, messaging or archiving existing conversations needs the person
 - A worker is started by its manager and sits under it. There the wake-up helps.
 - Give all managers the same permission mode. Claude can hold a message for approval when two differ.
 - Moving a conversation out from under another cannot be undone. Ask first.
+
+## Link them in T3 Code
+
+- T3 runs Claude Code and Codex, and starts a closed conversation again when a message arrives. Send with T3's own thread tools.
+- Do not open the same conversation in its old app as well. It would run in two places.
+- When T3 gives a manager's thread a new session, run `threads claim` once more there. It needs no `--replace`. Claude is reminded to. Codex is not, because T3 does not tell its hooks which thread they run in.
 
 ## While working
 

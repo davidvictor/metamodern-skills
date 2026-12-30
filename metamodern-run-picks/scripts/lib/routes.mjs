@@ -189,6 +189,8 @@ export function site(project) {
     return result;
   }
 
+  /** The page links to a thread in the Codex app. One that runs in T3 Code would open twice there. */
+  const codexLink = from => (from?.app === 'codex' && !from.t3 ? from.threadId : undefined);
   // Keep only list rows, never a draft or a full topic. A changed file refreshes its row. Delivery is always read live.
   const rows = new Map();
   async function listRow(id, dir) {
@@ -205,13 +207,13 @@ export function site(project) {
     const { row } = cached, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
     // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
-    if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: first.app === 'codex' ? first.threadId : undefined,
+    if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: codexLink(first),
       delivery: first.delivery, detail: first.detail, pending: !row.done && !row.parked && cached.said && !first.delivery };
     const set = await readJSON(file), kept = await savedAnswers(dir);
     // A canceled draft is not an answer, so nothing here may read as one.
     const answers = canceledAt(kept, roundKey(row.round)) ? kept : await delivery.withDraft(id, set, kept), current = answers.rounds?.[row.round];
     const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
-    return { ...row, ...homeRow(set, answers), open: openQuestions(set, answers).length, requester: from?.name, threadId: from?.app === 'codex' ? from.threadId : undefined,
+    return { ...row, ...homeRow(set, answers), open: openQuestions(set, answers).length, requester: from?.name, threadId: codexLink(from),
       delivery: from?.delivery, detail: from?.detail, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
   }
 

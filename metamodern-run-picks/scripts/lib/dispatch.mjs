@@ -190,6 +190,23 @@ async function claudeFolder(thread) {
   throw final('This Claude Code session has no history on this computer');
 }
 
+/** Whether a conversation last ran inside T3 Code, from its own history. Both apps write down what started them.
+ * Such a conversation is never started again outside T3, even when its thread can't be found there. */
+export async function ranInT3(app, thread) {
+  if (!uuid.test(thread)) return false;
+  if (app === 'claude') {
+    const history = await claudeHistory(thread);
+    let last = '';
+    if (history) for await (const line of createInterface({ input: createReadStream(history.file, { start: Math.max(0, history.size - 4_000_000) }) })) last = /"entrypoint":"([^"]*)"/.exec(line)?.[1] ?? last;
+    return last === 't3-code';
+  }
+  const sessions = path.join(process.env.CODEX_HOME || path.join(homedir(), '.codex'), 'sessions');
+  const file = (await readdir(sessions, { recursive: true }).catch(() => [])).find(name => name.endsWith(thread + '.jsonl'));
+  if (!file) return false;
+  for await (const line of createInterface({ input: createReadStream(path.join(sessions, file)) })) return /"originator":"T3 Code"/.test(line);
+  return false;
+}
+
 /** How much history a conversation has now, so a later look reads only what came after. */
 export const historyLength = async (app, thread) => (app === 'claude' && uuid.test(thread) && (await claudeHistory(thread))?.size) || 0;
 

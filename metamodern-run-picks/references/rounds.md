@@ -22,12 +22,26 @@ What the page shows, and what it means:
 | --- | --- |
 | Submitted | The picks are saved and on their way. A working conversation's hook takes them at its next step. If none has after a few seconds, the server sends them itself and keeps trying. The page says when the conversation is closed, can't be reached, or is holding the message for the person's OK. |
 | Sent | The message is in the conversation. For Claude Code, Picks looks for it in the conversation's own history. |
-| Queued | Codex accepted the message. |
+| Queued | Codex accepted the message, or it is in line in T3 Code until the current turn ends. |
 | Delivered | The hook handed the picks to the working conversation. |
 | Recorded | `picks record` ran for that revision. |
 | Check conversation | The send could not be confirmed. The picks may have arrived. Nothing is sent twice by itself. Resend looks for them first. |
 
 An idle Claude Code or Codex conversation is told at once. A closed one resumes in its own history. A resumed conversation runs without anyone at the keyboard, so it cannot ask for permissions. If it stops for that reason, say so and let the person open it.
+
+### Conversations in T3 Code
+
+T3 Code runs Claude Code and Codex, and closes an idle one after a few minutes. Picks sends to the T3 thread, so T3 starts it again and the reply shows there. It uses T3's own `t3` command, and finds the thread by itself:
+
+- **`connect` run inside T3** notes the thread. A new session in the same thread keeps the round.
+- **A round asked before the conversation moved to T3** goes to the thread T3 made for it. While the conversation has never run in T3 and is still open in its own app, it is told there.
+- **T3 is not running:** the picks wait, the page says so, and they go when it opens. A conversation that runs in T3 is never resumed outside it.
+- **T3 has no thread for the conversation, or the person archived it:** a conversation that never ran in T3 and is open in its own app is told there. Any other waits, and the page says nobody has the picks yet. They go once T3 has the conversation again. An archived thread is never reopened.
+- **To take over a topic whose conversation is archived:** raise `round` in its `questions.json`, add the new questions, and run `picks connect` from the conversation that takes over. A new round has no owner until then. Earlier rounds keep theirs, so bring up an earlier answer that never arrived as a new question.
+- **The conversation waits for an answer to its own question:** the picks wait too. T3 would take them as that answer.
+- **A send was cut off:** Picks looks in the thread. It repeats the message once, and only when the thread is idle and does not have it.
+
+Someone who has T3 Code but does not use it for this work runs `picks stop`, then starts the page with `PICKS_T3=off`. A page that is already running keeps the old setting. Closed conversations then resume as they do without T3. A round already tied to a T3 thread still waits, because resuming it elsewhere could run one conversation in two places. So remove the setting before a conversation moves to T3.
 
 Then:
 

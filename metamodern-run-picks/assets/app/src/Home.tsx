@@ -43,9 +43,14 @@ const unsent = (r: Row) => live(r) && !!r.pending;
 const needsNow = (r: Row) => live(r) && !unsent(r) && r.needs > 0 && !r.later;
 const canWait = (r: Row) => live(r) && !unsent(r) && r.open > 0 && !needsNow(r);
 const recent = (at: string) => Date.now() - Date.parse(at) < 4 * 864e5;
+const stuck: Record<string, (who: string) => string> = {
+  off: who => `${who} gets your answer when T3 Code is open`,
+  asking: who => `${who} asked you something in T3 Code. Your answer here goes in after that`,
+  lost: () => "Nobody has your answer yet. The conversation that asked is archived or not in T3 Code",
+};
 /** What happened to something since the person's yes. An answer that has not arrived comes before anything else. */
 function stands(r: Row): { text: string; state: State; at?: string } | null {
-  if (r.delivery === "waiting" && (r.detail || r.ask)) return { text: r.detail ? `${who(r)} hasn’t got your answer. Trying again` : `On its way to ${who(r)}`, state: r.detail ? "stuck" : "doing" };
+  if (r.delivery === "waiting" && (r.detail || r.ask)) return { text: r.detail ? stuck[r.detail]?.(who(r)) ?? `${who(r)} hasn’t got your answer. Trying again` : `On its way to ${who(r)}`, state: r.detail ? "stuck" : "doing" };
   if (r.delivery === "unconfirmed") return { text: `Checking that ${who(r)} got your answer`, state: "doing" };
   if (r.progress) return { text: r.progress.text, state: r.progress.state, at: r.progress.at };
   return r.ask && r.yes ? { text: r.yes === "notyet" ? `${who(r)} has your answer` : `Sent to ${who(r)}`, state: "doing" } : null;
@@ -176,7 +181,7 @@ async function sendDraft(r: Row, note: (t: string) => void, refresh: () => Promi
 
 function InboxRow({ r, onOpen, onCancel }: { r: Row; onOpen?: () => void; onCancel: () => void }) {
   const about = r.ask ? KIND[r.ask] : `${r.exploring ? "Exploring, round" : "Round"} ${r.round}${r.ideas ? `, ${r.ideas} ${r.exploring ? "ideas" : "options"}` : ""}`;
-  const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span></span></>;
+  const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span>{r.delivery === "waiting" && r.detail && <span className="h-st stuck">{stateIcon("stuck")}{stands(r)!.text}</span>}</span></>;
   const row = onOpen ? <button type="button" className="h-row" data-set={r.id} onClick={onOpen}>{inside}<ChevronDown {...I} /></button> : <a className="h-row" data-set={r.id} href={url(r.id)}>{inside}<ChevronRight {...I} /></a>;
   return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: r.open > 1 ? `Cancel ${r.open} questions…` : "Cancel this question…", run: onCancel }]}>{row}</RowMenu>;
 }

@@ -1,11 +1,12 @@
-/** Sends one exact submission to the conversation that asked for it.
+/** Sends one exact submission to the conversation that asked for it, in T3 Code when it runs there.
  * Only that conversation can register itself, from this computer. Neither the page nor a topic file can
  * supply a command, a destination or a prompt. The message names a saved snapshot, never the person's own words. */
 import { mkdir, readFile, readdir, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { claudeReceived, codexReceived, dispatch, historyLength } from './dispatch.mjs';
+import { claudeReceived, codexReceived, dispatch, historyLength, ranInT3 } from './dispatch.mjs';
 import { CLI, TOPIC_ID, stateHome } from './project.mjs';
 import { optionNotes } from './rules.mjs';
+import { importedAs, t3Caller, t3Received, t3Send, t3Thread } from './t3.mjs';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const STALE = 180_000;
@@ -13,6 +14,9 @@ const STALE = 180_000;
 const DOUBT = 60_000, DAY = 86_400_000;
 const inbox = () => path.join(stateHome(), 'inbox');
 const SIGNAL = /^([\da-f-]{36})\.([a-z0-9-]+)\.(\d+)\.(\d+)\.([A-Za-z0-9][A-Za-z0-9._-]*)$/i;
+/** Why a submission still waits, when the person can do something about it: the conversation is closed, or holds the message for an OK,
+ * T3 Code isn't running, has no thread for it or an archived one, or the thread waits for an answer to its own question. Anything else is a problem. */
+const WHY = ['closed', 'held', 'off', 'lost', 'asking', 'problem'];
 /** A running turn's hook gets the first few seconds. Each try after that waits longer, up to half a minute. */
 const pause = tries => Math.min(3000 * 2 ** tries, 30_000);
 
@@ -26,12 +30,23 @@ async function claim(from, to) {
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
 
-/** Codex names its thread. Claude Code names its session. A conversation has one or the other. */
+/** Codex names its thread. Claude Code names its session. A conversation has one or the other.
+ * Inside T3 Code it also has T3's thread, which stays the same when T3 starts a new session in it. */
 export function caller() {
-  const thread = process.env.CODEX_THREAD_ID;
-  if (uuid.test(thread)) return { thread, app: 'codex' };
+  const t3 = t3Caller(), thread = process.env.CODEX_THREAD_ID;
+  if (uuid.test(thread)) return { thread, app: 'codex', t3 };
   const session = process.env.CLAUDE_CODE_SESSION_ID;
-  return uuid.test(session) ? { thread: session, app: 'claude' } : null;
+  return uuid.test(session) ? { thread: session, app: 'claude', t3 } : null;
+}
+/** A round asked before the conversation moved to T3 Code names only the session. T3's thread carries that id. */
+const same = (owner, me) => !!owner && !!me && (owner.thread === me.thread || (!!me.t3 && me.t3 === (owner.t3 ?? importedAs(owner))));
+
+/** Writes down the T3 thread of a round that names only a session. The rest of the file stays as it was. */
+async function moved(file, owner, t3) {
+  const next = { ...owner, t3 }, temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(temp, JSON.stringify(next), { mode: 0o600 });
+  await rename(temp, file);
+  return next;
 }
 
 export function deliveryFor(project) {
@@ -41,22 +56,30 @@ export function deliveryFor(project) {
     return path.join(project.state, 'requests', id, String(round));
   };
   const waitingFile = (thread, id, round, seq) => path.join(inbox(), [thread, key, round, seq, id].join('.'));
+  const ownerFile = (id, round) => path.join(folder(id, round), 'recipient.json');
   const ownerOf = async (id, round) => {
-    const owner = await read(path.join(folder(id, round), 'recipient.json'));
+    const owner = await read(ownerFile(id, round));
     return owner && uuid.test(owner.thread) ? owner : null;
   };
 
   async function register(id, round, name) {
-    const { thread, app } = caller() ?? {};
+    const me = caller(), { thread, app, t3 } = me ?? {};
     if (!thread) throw Error('Run this from the Codex or Claude Code conversation that is asking the questions.');
     if (!name?.trim() || name.length > 80) throw Error('Add the conversation\'s short name, up to 80 characters.');
     const dir = folder(id, round), file = path.join(dir, 'recipient.json');
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    try { await writeFile(file, JSON.stringify({ thread, name: name.trim(), app }), { flag: 'wx', mode: 0o600 }); }
+    try { await writeFile(file, JSON.stringify({ thread, name: name.trim(), app, t3 }), { flag: 'wx', mode: 0o600 }); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
     const owner = await read(file);
-    if (owner.thread !== thread) throw Error('This round already belongs to ' + owner.name + '.');
+    if (!await mine(id, round, me)) throw Error('This round already belongs to ' + owner.name + '.');
     return owner.name;
+  }
+  /** Whether a round belongs to this conversation. Asking from inside T3 Code also notes where it runs now. */
+  async function mine(id, round, me = caller()) {
+    const owner = await ownerOf(id, round);
+    if (!same(owner, me)) return false;
+    if (me.t3 && !owner.t3) await moved(ownerFile(id, round), owner, me.t3);
+    return true;
   }
 
   /** The person's own Hold or Put back opens a round for the conversation that owns the last one. Nobody else is named. */
@@ -91,8 +114,10 @@ export function deliveryFor(project) {
     const { stem, pending, unsure, signal } = places(owner.thread, id, round, seq);
     // Look at the inbox first, so a claim happening now cannot look like an unsent draft.
     const kept = await read(signal);
-    if (kept) return { delivery: 'waiting', detail: ['closed', 'held', 'problem'].find(why => kept[why]) };
-    for (const delivery of ['recorded', 'steered', 'queued', 'sent']) if (await read(`${stem}.${delivery}.json`)) return { delivery };
+    if (kept) return { delivery: 'waiting', detail: WHY.find(why => kept[why]) };
+    for (const delivery of ['recorded', 'steered', 'sent']) if (await read(`${stem}.${delivery}.json`)) return { delivery };
+    const queued = await read(stem + '.queued.json');
+    if (queued) return { delivery: queued.t3 && await turnedUp(owner, queued, stem, stem + '.queued.json') ? 'sent' : 'queued' };
     const claimed = await stat(pending).catch(() => null);
     if (claimed && Date.now() - claimed.mtimeMs <= STALE) return { delivery: 'waiting' };
     // A server that stopped halfway leaves its claim behind. The message may have gone.
@@ -100,15 +125,20 @@ export function deliveryFor(project) {
     const note = await read(unsure);
     if (!note) return {};
     // It can still turn up.
-    if (owner.app === 'claude' && Date.now() - (looked.get(stem) ?? 0) > 3000) {
-      looked.set(stem, Date.now());
-      if (await claudeReceived(owner.thread, note.message, note.from).catch(() => false) && await claim(unsure, stem + '.sent.json')) return { delivery: 'sent' };
-    }
-    return { delivery: 'unconfirmed' };
+    return { delivery: (note.t3 || owner.app === 'claude') && await turnedUp(owner, note, stem, unsure) ? 'sent' : 'unconfirmed' };
+  }
+  /** Whether a message is in its conversation: true, false, or null when nothing can say. A send through T3 Code is looked for there. */
+  const received = ({ app, thread }, { t3, items, message, from }) => (t3 ? t3Received(t3, message, items) : app === 'claude' ? claudeReceived(thread, message, from) : codexReceived(thread, message));
+  /** Asks at most every few seconds, because the page asks this often. T3's command takes longer, so the page never waits for it. */
+  async function turnedUp(owner, note, stem, file) {
+    if (Date.now() - (looked.get(stem) ?? 0) <= (note.t3 ? 10_000 : 3000) || (note.t3 && Date.now() - Date.parse(note.at) > DAY)) return false;
+    looked.set(stem, Date.now());
+    const look = received(owner, note).then(there => there === true && claim(file, stem + '.sent.json')).catch(() => false);
+    return note.t3 ? false : look;
   }
   async function requestInfo(id, set, seq) {
     const round = set.round ?? 1, owner = await ownerOf(id, round);
-    return owner && { name: owner.name, threadId: owner.thread, app: owner.app, ...await stateOf(owner, id, round, seq) };
+    return owner && { name: owner.name, threadId: owner.thread, app: owner.app, t3: owner.t3, ...await stateOf(owner, id, round, seq) };
   }
   const destination = async (id, set, seq) => (set.done || set.parked ? null : requestInfo(id, set, seq));
 
@@ -125,7 +155,7 @@ export function deliveryFor(project) {
     const round = set.round ?? 1, { seq } = saved;
     const recipient = await destination(id, set, seq);
     if (!recipient || !['steer', 'queue', 'again'].includes(mode)) throw Error('Invalid delivery');
-    const { threadId, app, delivery } = recipient, files = places(threadId, id, round, seq), { stem, pending } = files;
+    const { threadId, app, delivery } = recipient, owner = await ownerOf(id, round), files = places(threadId, id, round, seq), { stem, pending } = files;
     // Only a tap on Resend repeats what may already be there. A repeat of the first tap never does.
     const again = delivery === 'unconfirmed' && mode === 'again';
     if (delivery && delivery !== 'waiting' && !again) return delivery;
@@ -139,14 +169,15 @@ export function deliveryFor(project) {
       try { await writeFile(stem + '.json', JSON.stringify(snapshot, null, 2), { mode: 0o600 }); }
       catch (error) { await unlink(pending); throw error; }
     }
-    return hand(app, threadId, files, mode === 'again' ? 'steer' : mode, { first: !delivery, now: !!delivery, look: again });
+    return hand(owner, ownerFile(id, round), files, mode === 'again' ? 'steer' : mode, { first: !delivery, now: !!delivery, look: again });
   }
 
   /** Takes a claimed submission to its conversation, then leaves one receipt or puts it back in the inbox. */
-  async function hand(app, thread, { stem, pending, unsure, signal }, mode, { first, look, quiet, now }) {
+  async function hand(owner, ownedIn, { stem, pending, unsure, signal }, mode, { first, look, quiet, now }) {
     await utimes(pending, new Date(), new Date());
-    const { at, message, from, tries = 0, held, look: doubt, retried } = await read(pending), check = look || doubt;
-    const put = async (file, more) => { await writeFile(pending, JSON.stringify({ at, message, from, retried, ...more }), { mode: 0o600 }); await rename(pending, file); };
+    const note = await read(pending), { at, message, from, tries = 0, held, look: doubt, retried } = note, check = look || doubt;
+    let { t3, items } = note;
+    const put = async (file, more) => { await writeFile(pending, JSON.stringify({ at, message, from, retried, t3, items, ...more }), { mode: 0o600 }); await rename(pending, file); };
     const keep = async why => {
       if (await read(stem + '.recorded.json')) { await rename(pending, stem + '.steered.json'); return 'recorded'; }
       await mkdir(inbox(), { recursive: true, mode: 0o700 });
@@ -154,14 +185,37 @@ export function deliveryFor(project) {
       await put(signal, { held, look: check, ...why, tries: first ? 0 : tries + 1 });
       return 'waiting';
     };
+    /** T3 Code when the conversation runs there, else Claude Code or Codex directly. It is never started again outside T3 once it is there. */
+    async function reach() {
+      const id = owner.t3 ?? importedAs(owner), place = await t3Thread(id), listed = ['idle', 'busy', 'asking'].includes(place.state);
+      if (!owner.t3 && !(listed && place.ran)) {
+        if (!listed && place.state !== 'none' && await ranInT3(owner.app, owner.thread)) return place.state === 'off' ? 'off' : 'lost';
+        if (held && quiet) return 'held';
+        // T3 also lists conversations that still run in their own app. An open one is told there. A closed one goes to T3, or waits
+        // until T3 has it. Resuming it here would say "sent" while nobody sees the reply.
+        const elsewhere = listed || ['off', 'missing', 'archived'].includes(place.state);
+        const direct = await dispatch(owner.app, owner.thread, message, mode, project.name, { now, quiet: quiet || elsewhere, from });
+        if (direct !== 'closed' || !elsewhere) return direct;
+      }
+      if (!listed) return place.state === 'off' ? 'off' : 'lost';
+      if (!owner.t3) await moved(ownedIn, owner, id);
+      if (place.state === 'asking') return 'asking'; // T3 would take the message as the answer to the conversation's own question.
+      if (place.state === 'busy' && mode === 'steer' && !now) return 'waiting';
+      // Written down first, so a send cut off here is looked for in T3.
+      ({ t3, items } = { t3: id, items: place.items });
+      await writeFile(pending, JSON.stringify({ ...note, t3, items }), { mode: 0o600 });
+      return t3Send(id, message);
+    }
     const log = error => console.error(new Date().toISOString(), 'delivery', path.relative(project.state, stem), error.message);
     let there, result;
     // Look before a second send. A held message may have been let through, and an unconfirmed one may have been there all along.
-    try { there = (check || held) && await (app === 'claude' ? claudeReceived(thread, message, from) : codexReceived(thread, message)); }
+    try { there = (check || held) && await received(owner, note); }
     catch (error) { log(error); return keep({ problem: error.message }); }
+    // T3 may have it in a queue that doesn't show, or be closed. Asking again later costs nothing, and sending again could repeat it.
+    if (t3 && there === null) return keep({ problem: 'T3 Code cannot say yet whether the message arrived' });
     if (await read(stem + '.recorded.json')) return keep(); // Recorded while this was on its way.
     try {
-      result = there ? 'sent' : held && quiet ? 'held' : await dispatch(app, thread, message, mode, project.name, { now, quiet, from });
+      result = there ? 'sent' : await reach();
     } catch (error) {
       log(error);
       if (error.uncertain) { await put(unsure, { problem: error.message }); return 'unconfirmed'; }
@@ -170,35 +224,36 @@ export function deliveryFor(project) {
     }
     if (result === 'waiting') return keep();
     // The hook ignores a hold, so the next step or prompt there still brings these in.
-    if (result === 'closed' || result === 'held') return keep({ [result]: true });
+    if (WHY.includes(result)) return keep({ [result]: true });
     await rename(pending, `${stem}.${result}.json`);
-    if (result === 'queued') confirmLater(thread, message, stem);
+    if (result === 'queued' && !t3) confirmLater(owner.thread, message, stem);
     return result;
   }
 
   /** A hook runs only while a turn does, and a background task keeps a finished conversation busy.
    * So whatever is still in the inbox after a few seconds goes to its conversation directly. */
-  let sweeping = false, lookedAt = 0;
+  let sweeping = false, lookedAt = 0, looking = null;
   const going = new Set(); // A slow one never holds up the rest. Each starts Claude Code, so only a few go at once.
   async function sweep(clock = Date.now()) {
     if (sweeping) return;
     sweeping = true;
     try {
-      if (clock - lookedAt >= 30_000) { lookedAt = clock; await lookAgain(clock); }
+      // On its own, because T3 Code or a long history can take a while to answer, and the inbox shouldn't wait for that.
+      if (!looking && clock - lookedAt >= 30_000) { lookedAt = clock; looking = lookAgain(clock).finally(() => { looking = null; }); }
       for (const file of await readdir(inbox()).catch(() => [])) {
-        const [, thread, owner, round, seq, id] = SIGNAL.exec(file) ?? [];
+        const [, thread, place, round, seq, id] = SIGNAL.exec(file) ?? [];
         if (going.size >= 3) break;
-        if (owner !== key) continue;
-        const files = places(thread, id, Number(round), Number(seq)), { app, thread: asked } = await ownerOf(id, Number(round)) ?? {};
+        if (place !== key) continue;
+        const files = places(thread, id, Number(round), Number(seq)), owner = await ownerOf(id, Number(round));
         const kept = await stat(files.signal).catch(() => null), note = kept && await read(files.signal);
-        if (asked !== thread || !note || clock - kept.mtimeMs < pause(note.tries ?? 0) || !await claim(files.signal, files.pending)) continue;
-        const job = hand(app, thread, files, 'steer', { now: true, quiet: true }).catch(() => {}).finally(() => going.delete(job)); // Already logged and kept.
+        if (owner?.thread !== thread || !note || clock - kept.mtimeMs < pause(note.tries ?? 0) || !await claim(files.signal, files.pending)) continue;
+        const job = hand(owner, ownerFile(id, Number(round)), files, 'steer', { now: true, quiet: true }).catch(() => {}).finally(() => going.delete(job)); // Already logged and kept.
         going.add(job);
       }
     } finally { sweeping = false; }
   }
   /** Everything a sweep started has finished. */
-  const settled = () => Promise.all(going);
+  const settled = () => Promise.all([looking, ...going]);
 
   /** A send that was cut off may have arrived. Nobody should have to notice and tap Resend, so look in the conversation's history.
    * If it isn't there, it goes back in the inbox, once. The recorder takes a revision only once, so a late copy changes nothing. */
@@ -209,14 +264,14 @@ export function deliveryFor(project) {
       if (!id) continue;
       try {
         const owner = await ownerOf(id, Number(round));
-        if (owner?.app !== 'claude') continue;
+        if (!owner) continue;
         const { stem, pending, unsure, signal } = places(owner.thread, id, Number(round), Number(seq));
         const age = clock - (await stat(unsure)).mtimeMs, note = await read(unsure);
-        if (!note?.message || note.retried || age < DOUBT || age > DAY) continue;
+        if (!note?.message || !(note.t3 || owner.app === 'claude') || note.retried || age < DOUBT || age > DAY) continue;
         if (await read(stem + '.recorded.json')) { await claim(unsure, stem + '.steered.json'); continue; }
         const newer = other => path.dirname(other) === path.dirname(file) && Number(/^(\d+)\.json$/.exec(path.basename(other))?.[1]) > Number(seq);
         if (kept.some(newer)) continue; // The person has sent a newer one.
-        const there = await claudeReceived(owner.thread, note.message, note.from);
+        const there = await received(owner, note);
         if (there) await claim(unsure, stem + '.sent.json');
         if (there !== false || !await claim(unsure, pending)) continue;
         await mkdir(inbox(), { recursive: true, mode: 0o700 });
@@ -233,7 +288,7 @@ export function deliveryFor(project) {
     await claim(signal, stem + '.steered.json');
   }
 
-  return { register, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, sweep, settled, markRecorded };
+  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, sweep, settled, markRecorded };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */
@@ -244,7 +299,8 @@ function confirmLater(thread, message, stem) {
   }, 4000).unref();
 }
 
-/** The hook's side. Every project shares one inbox, because a conversation's id is unique on this computer. */
+/** The hook's side. Every project shares one inbox, because a conversation's id is unique on this computer. It goes only by that id. A separate
+ * run started inside a T3 thread carries the thread's name too, and must not take its answers. A new session gets them from T3. */
 export async function receive(thread) {
   if (!uuid.test(thread)) return [];
   const messages = [];

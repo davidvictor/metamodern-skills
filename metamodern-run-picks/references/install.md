@@ -101,7 +101,7 @@ The phone page takes one login on one address. It can read topics and the three 
 
 ## Move a project in that has its own Picks
 
-Do this only when the person asks. Rehearse it on a copy of the project first, with `PICKS_HOME`, `PICKS_CLAUDE` and `PICKS_CODEX` pointing at stand-ins, so nothing reaches a real conversation.
+Do this only when the person asks. Rehearse it on a copy of the project first, with `PICKS_HOME`, `PICKS_CLAUDE`, `PICKS_CODEX` and `PICKS_T3` pointing at stand-ins, so nothing reaches a real conversation.
 
 1. Compare every topic before and after: rounds, answers, notes, picture comments, pictures, unsent drafts and deliveries.
 2. Keep the address and the port, so links and open tabs keep working.

@@ -8,7 +8,7 @@ import type { Answers, Cur, Mark, Question, QuestionSet, Round, Stance } from ".
 
 type SendMode = "steer" | "queue" | "again";
 type Delivery = "waiting" | "sent" | "unconfirmed" | "queued" | "steered" | "recorded";
-type Recipient = { name: string; app: "codex" | "claude"; delivery?: Delivery | null; detail?: "closed" | "held" | "problem" };
+type Recipient = { name: string; app: "codex" | "claude"; delivery?: Delivery | null; detail?: "closed" | "held" | "off" | "lost" | "asking" | "problem"; t3?: string };
 type Status = { text: string; tone: "ok" | "busy" | "bad" | "idle" };
 export type SetEntry = { delivery?: Delivery | null; requester?: string; threadId?: string; pending?: boolean; id: string; title: string; round: number; date: string; open: number; done: boolean; parked?: string | null };
 type Meta = { canPark: boolean; parked: string | null };
@@ -391,7 +391,7 @@ function poll() {
   if (document.hidden || !S.Q || polling || editing()) return;
   polling = true;
   fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; recipient?: Recipient | null }) => {
-    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail) && !editing()) return load(false); // The next look waits for this too.
+    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
   }).catch(() => {}).finally(() => { polling = false; });
 }
 export function start() {
