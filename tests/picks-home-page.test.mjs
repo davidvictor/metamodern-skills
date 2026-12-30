@@ -190,7 +190,8 @@ test("PV-13 finished work is by day, the work on the tools is one line, and the 
   const day = n => new Date(Date.now() - n * 864e5).toISOString(), done = (title, n, more) => ({ id: title, title, area: "Shop", at: day(n), tools: false, ...more })
   const p = await boardWith([card("Moving"), card("Resting", { state: "hold", why: "It can wait", changed: day(3) }), card("Quiet", { changed: day(9) }), card("Test speed", { area: "Tools", tools: true }), card("no name", { named: false, area: null }), card("Gone", { joined: true })],
     [done("Newest", 0), done("Faster tests", 0, { area: "Tools", tools: true }), done("Quieter logs", 0, { area: "Tools", tools: true }), done("Older", 2), done("Long ago", 8)])
-  assert.match((await p.locator(".h-sum").innerText()).replace(/\s+/g, " "), /2 finished this week 0 joining now 1 being worked on 1 on hold/)
+  assert.match((await p.locator(".h-sum").innerText()).replace(/\s+/g, " "), /0 joining now 1 being worked on 2 finished this week 1 on hold/)
+  assert.deepEqual(await p.locator(".h-part > h2").allInnerTexts(), ["Being worked on", "Finished", "On hold"])
   assert.deepEqual((await p.locator("#h-finished h2").allInnerTexts()).slice(0, 2), ["Finished", "Today"])
   assert.equal(await p.getByText("Faster tests").count(), 0)
   await p.getByRole("button", { name: "and 2 fixes to our tools" }).click(); assert.ok(await p.getByRole("button", { name: "Faster tests" }).isVisible())

@@ -32,7 +32,7 @@ Read the project's decision log first. Do not ask what is already settled.
 The link without a topic opens three tabs. `picks link` prints it.
 
 - **Inbox.** What needs the person comes first and opens in place. Then what can wait, answers they never sent, and what was done for them. An ordinary topic needs them only while one of its questions is in `waiting`.
-- **Board.** How the work is going, read from Git: what is finished, by day, what is being worked on, and what is on hold and why. It shows only when `picks.config.json` has `board`. Nobody moves a card.
+- **Board.** How the work is going, read from Git: what is being worked on, what is finished, by day, and what is on hold and why. It shows only when `picks.config.json` has `board`. Nobody moves a card.
 - **Decisions.** What they decided, in their own words, and the rules they set.
 
 For one thing that needs no page of its own, use an ask: `picks new <topic> --ask <kind> --area "<whose work>"`.
