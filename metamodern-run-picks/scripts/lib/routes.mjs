@@ -230,8 +230,8 @@ export function site(project) {
         return send(res, 200, await readFile(file), TYPES[path.extname(file)] ?? 'application/octet-stream');
       }
       if (id === '_theme.js' && get) {
-        const { name, person, theme } = settings(), { accent, onAccent } = brand(theme);
-        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, accent, onAccent })};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
+        const { name, person, port, theme } = settings(), { accent, onAccent } = brand(theme);
+        return send(res, 200, `window.picksProject = ${JSON.stringify({ name, person, port, accent, onAccent })};\n` + await readFile(new URL('../../assets/theme.js', import.meta.url), 'utf8'), TYPES['.js']);
       }
       if (id === '_brand.css' && get) return send(res, 200, brandCSS(settings()), TYPES['.css']);
       if (id === '_fonts' && get) {

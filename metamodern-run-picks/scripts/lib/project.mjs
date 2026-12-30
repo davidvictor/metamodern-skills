@@ -73,6 +73,12 @@ function boardOf(root, value) {
   return { repo: insideOf(root, repo, 'board.repo'), main, small, quiet };
 }
 
+/** A project's own code, for rules only it has. It runs with the check and record commands, never in the page's server. */
+function ownModule(root, value) {
+  if (!/\.mjs$/.test(value)) throw Error(`${CONFIG}: checks is a .mjs file inside the project.`);
+  return insideOf(root, value, 'checks');
+}
+
 export function readConfig(root) {
   let raw;
   try { raw = JSON.parse(readFileSync(path.join(root, CONFIG), 'utf8')); }
@@ -96,6 +102,7 @@ export function readConfig(root) {
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
     fonts: fontFiles(root, theme.fonts),
     exploreFirst: raw.exploreFirst === true, board: boardOf(root, raw.board),
+    checks: raw.checks === undefined ? null : ownModule(root, raw.checks),
     log: raw.log === false ? null : insideOf(root, raw.log ?? path.join(topics[0], 'decisions.md'), 'log'),
     state: path.join(stateHome(), 'projects', stateKey(root)),
   };

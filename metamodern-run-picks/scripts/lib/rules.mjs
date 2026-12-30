@@ -188,9 +188,16 @@ export function clean(set, body) {
 
 /** Where a picture came from: a label, and a link when there is one. Only https links are ever followed. */
 export function sourceLink(source) {
+  if (typeof source === 'string') source = { url: source };
   if (!source || typeof source !== 'object') return null;
   let url = null;
   try { const u = new URL(source.url); if (u.protocol === 'https:' && !u.username && !u.password) url = u.href; } catch { /* a label alone is fine */ }
   const label = typeof source.label === 'string' ? source.label.trim() : '';
   return label || url ? { label: label || new URL(url).host, url } : null;
+}
+
+/** The branch and commit a picture was made from, in words. */
+export function madeFrom(design) {
+  if (!design?.branch || !/^[0-9a-f]{7,40}$/.test(design.commit ?? '')) return null;
+  return [`Drawn on ${design.branch} at ${design.commit.slice(0, 7)}`, design.screen].filter(Boolean).join(' · ');
 }

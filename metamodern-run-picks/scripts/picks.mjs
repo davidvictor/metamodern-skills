@@ -2,6 +2,7 @@
 /** The one command for picks pages. Run it from anywhere inside a project that has picks.config.json. */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findTopics, loadProject, slug, TOPIC_ID, VERSION } from './lib/project.mjs';
 
@@ -12,6 +13,7 @@ Set up
        [--no-hooks] [--no-instructions] [--track-pictures] [--dry-run]
   example                                  two sample topics to try the page with
   phone [--https=443] | phone --off        open the pages on your phone through Tailscale
+        [--pictures=<folder>]              also show pictures moved there, with a link left in their place
   install-browser                          one headless Chromium, for check and the comment cut-outs
 
 A round
@@ -34,11 +36,12 @@ The board
 Keep it tidy
   park <topic> | unpark <topic>
   rotate <topic> [--write]                 move settled rounds out of a long topic
-  start | stop | status | serve            the page's server`;
+  start | stop | status | serve            the page's server
+  serve --keep                             for a login service: waits while another one runs`;
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
   person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
-  https: { type: 'string' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
+  https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
   'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
 const [command, id, ...rest] = positionals;
@@ -129,6 +132,11 @@ const commands = {
   async check() {
     const project = loadProject(), topic = topicIn(project), { checkFile } = await import('./lib/check-file.mjs');
     const file = checkFile(topic, project), { set } = file;
+    if (project.checks) {
+      const { default: own } = await import(pathToFileURL(project.checks).href), { readAnswers } = await import('./lib/history.mjs');
+      const more = await own(set, { id, home: topic.home, dir: topic.dir, answers: readAnswers(topic.dir) }) ?? {};
+      file.problems.push(...more.problems ?? []); file.notes.push(...more.notes ?? []);
+    }
     console.log(`${set.title ?? id} · round ${set.round ?? 1} · ${set.questions?.length ?? 0} question${set.questions?.length === 1 ? '' : 's'}, ${file.asked} new to pick`);
     show(file);
     if (file.problems.length) { process.exitCode = 1; return; }
@@ -186,7 +194,13 @@ const commands = {
     console.log(parked ? `${id} is parked.` : `${id} is back.`);
   },
   async serve() {
-    const { startServer } = await import('./lib/server.mjs'), server = await startServer(loadProject());
+    const project = loadProject(), { running, startServer } = await import('./lib/server.mjs');
+    let server = await startServer(project);
+    // A login service stays, and takes over when the other one stops. That one may be an update's.
+    while (!server.close && flags.keep) {
+      do await new Promise(done => setTimeout(done, 3000)); while (await running(project));
+      server = await startServer(project);
+    }
     if (server.close) for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { server.close(); process.exit(0); });
   },
   async start() {
@@ -213,7 +227,7 @@ const commands = {
     }
     if (flags.https !== undefined && !/^\d{2,5}$/.test(flags.https)) throw Error('--https is a port, such as 443.');
     const { port } = await ensureRunning(project), { setUpPhone } = await import('./lib/phone.mjs');
-    const { ready, command: line } = setUpPhone(project, port, flags.https ? Number(flags.https) : undefined);
+    const { ready, command: line } = setUpPhone(project, port, flags.https ? Number(flags.https) : undefined, flags.pictures && path.resolve(flags.pictures));
     await stop(project);
     const again = await ensureRunning(project);
     if (!ready) console.log(`Run this once, so Tailscale sends the address to the page:\n  ${line}`);

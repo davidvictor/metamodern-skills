@@ -2,7 +2,7 @@
  * It never changes Tailscale itself. The person runs the printed command. */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { savePhone } from './server.mjs';
+import { phone, savePhone } from './server.mjs';
 
 function tailscale(...args) {
   const bin = ['tailscale', '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']
@@ -13,13 +13,14 @@ function tailscale(...args) {
   return JSON.parse(run.stdout || '{}');
 }
 
-export function setUpPhone(project, port, https = port + 1) {
+export function setUpPhone(project, port, https = port + 1, pictures = phone(project)?.pictures) {
   const { Self, User, BackendState } = tailscale('status', '--json');
   const host = Self?.DNSName?.replace(/\.$/, ''), login = User?.[Self?.UserID]?.LoginName;
   if (BackendState !== 'Running' || !host || !login) throw Error('Sign in to Tailscale on this computer first.');
   const target = `http://127.0.0.1:${port + 1}`, served = tailscale('serve', 'status', '--json');
   const now = Object.entries(served.Web ?? {}).find(([name]) => name.endsWith(':' + https))?.[1]?.Handlers?.['/']?.Proxy;
   if ((now && now !== target) || (!now && served.TCP?.[https])) throw Error(`Tailscale already serves something else on HTTPS port ${https}. Pick another with --https=<port>.`);
-  savePhone(project, { host, login, https, port: port + 1 });
+  if (pictures && !existsSync(pictures)) throw Error('There is no folder at ' + pictures + '.');
+  savePhone(project, { host, login, https, port: port + 1, ...(pictures && { pictures }) });
   return { ready: now === target, command: `tailscale serve --bg --https=${https} ${target}` };
 }

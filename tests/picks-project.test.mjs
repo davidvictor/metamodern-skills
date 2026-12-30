@@ -124,3 +124,21 @@ test("PP-09 theme.fonts names font files inside the project, once each", async (
   }
   assert.equal((await status(["brand/Shop.woff2", "brand/Shop Bold.OTF"])).code, 0)
 })
+
+test("PP-10 a project adds its own checks and keeps its own decision log", async () => {
+  await run(env, root, "init", "--person", "Sam"); await run(env, root, "example")
+  await write("tools/checks.mjs", `export default (set, { id, answers }) => ({ problems: set.questions.some(q => q.title.includes("first")) ? [id + ": say what first means"] : [], notes: ["Rounds answered: " + Object.keys(answers.rounds).length] })`)
+  await write("tools/log.mjs", `import fs from "node:fs"; export default ({ record, ...entry }) => { fs.writeFileSync("own-log.json", JSON.stringify(entry)); return "Logged in own-log.json. Say what it replaces." }`)
+  await write("picks.config.json", { ...JSON.parse(await read("picks.config.json")), checks: "tools/checks.mjs", log: "tools/log.mjs" })
+  const checked = await run(env, root, "check", "homepage-hero", "--file")
+  assert.equal(checked.code, 1)
+  assert.match(checked.stdout, /homepage-hero: say what first means/); assert.match(checked.stdout, /Rounds answered: 0/)
+  await write("picks/homepage-hero/answers.json", { set: "homepage-hero", rounds: { 1: { seq: 5, savedAt: "2026-01-02T10:00:00Z", picks: { opening: "b" } } } })
+  const recorded = await run(env, root, "record", "homepage-hero")
+  assert.equal(recorded.code, 0, recorded.stderr); assert.match(recorded.stdout, /Say what it replaces/)
+  const entry = JSON.parse(await read("own-log.json"))
+  assert.deepEqual([entry.id, entry.round, entry.seq, entry.answers.length], ["homepage-hero", 1, 5, 1]); assert.match(entry.answers[0].answer, /^B · /)
+  await assert.rejects(read("picks/decisions.md"), "and only there")
+  await write("picks.config.json", { ...JSON.parse(await read("picks.config.json")), checks: "../outside.mjs" })
+  assert.match((await run(env, root, "check", "homepage-hero", "--file")).stderr, /inside the project/)
+})

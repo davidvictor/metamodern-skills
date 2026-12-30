@@ -1,7 +1,9 @@
 export type Kind = "one" | "several" | "go" | "look";
 /** Where the pictures came from: a label such as "Homepage, version 3", and an https link when there is one. */
-export type Source = { label?: string; url?: string };
-export type Opt = { v: string; name: string; words?: string; img?: string; caption?: string; alt?: string; maxWidth?: number; rec?: boolean; mock?: string; source?: Source };
+export type Source = string | { label?: string; url?: string };
+/** What the pictures were made from, when they come out of a repository. */
+export type Design = { branch: string; commit: string; screen?: string };
+export type Opt = { v: string; name: string; words?: string; img?: string; caption?: string; alt?: string; maxWidth?: number; rec?: boolean; mock?: string; source?: Source; design?: Design };
 export type Pic = { img: string; caption?: string; alt?: string; maxWidth?: number };
 export type Question = {
   id: string; round?: number; kind: Kind; title: string; why?: string; layout?: string; options?: Opt[]; calls?: string; for?: string;
@@ -9,14 +11,14 @@ export type Question = {
   exploring?: boolean;
   /** The person's words that narrowed this part, when the project explores first. */
   narrowed?: string;
-  replacedBy?: string; items?: string[]; goLabel?: string; notYetLabel?: string; pictures?: Pic[]; source?: Source;
+  replacedBy?: string; items?: string[]; goLabel?: string; notYetLabel?: string; pictures?: Pic[]; source?: Source; design?: Design;
 };
 export type Block = { tag?: string; tone?: string; title?: string; items?: string[]; quotes?: { text: string; who?: string }[] };
 export type NoteField = { id: string; label: string; short?: string };
 /** A picture comment from the last round, its detail and what changed. */
 export type Heard = { id: string; cut?: string; said: string; did: string };
 export type QuestionSet = {
-  heard?: Heard[]; source?: Source; parked?: string | null;
+  heard?: Heard[]; source?: Source; design?: Design; parked?: string | null;
   title: string; kind?: string; round?: number; date?: string; heading?: string; lede?: string; blocks?: Block[]; blocksTitle?: string;
   questions: Question[]; after?: string[]; waiting?: string[]; meanwhile?: string; noteFields?: NoteField[]; done?: boolean;
 };
@@ -63,3 +65,4 @@ export function canExplore(set: QuestionSet, q: Question): boolean;
 export function comparisonProblem(set: QuestionSet, rd: Rd, options?: { historical?: boolean }): string | null;
 export function clean(set: QuestionSet, body: unknown): Cur;
 export function sourceLink(source: Source | undefined): { label: string; url: string | null } | null;
+export function madeFrom(design: Design | undefined | null): string | null;

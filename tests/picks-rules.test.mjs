@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { brand, brandCSS, contrast } from "../metamodern-run-picks/scripts/lib/brand.mjs"
-import { answered, canKeepBoth, clean, comparisonProblem, describe, openQuestions, optionNotes, sourceLink } from "../metamodern-run-picks/scripts/lib/rules.mjs"
+import { answered, canKeepBoth, clean, comparisonProblem, describe, openQuestions, optionNotes, madeFrom, sourceLink } from "../metamodern-run-picks/scripts/lib/rules.mjs"
 
 const one = { id: "a", round: 1, kind: "one", title: "One", options: [{ v: "a", name: "First", img: "img/a.png" }, { v: "b", name: "Second", img: "img/b.png" }] }
 const several = { id: "s", round: 1, kind: "several", title: "Several", options: [{ v: "x", name: "X" }, { v: "y", name: "Y" }, { v: "z", name: "Z" }] }
@@ -49,6 +49,10 @@ test("PR-06 follows only plain https sources", () => {
   assert.deepEqual(sourceLink({ url: "https://example.com/x" }), { label: "example.com", url: "https://example.com/x" })
   assert.equal(sourceLink({ label: "File", url: "javascript:alert(1)" }).url, null)
   assert.equal(sourceLink({ url: "https://user:pw@example.com" }), null)
+  assert.equal(sourceLink("https://example.com/x").url, "https://example.com/x")
+  assert.equal(sourceLink("javascript:alert(1)"), null)
+  assert.equal(madeFrom({ branch: "cart-sheet", commit: "1f26a876c0", screen: "pages/cart" }), "Drawn on cart-sheet at 1f26a87 · pages/cart")
+  assert.equal(madeFrom({ branch: "cart-sheet" }), null)
 })
 
 test("PR-07 any accent gives readable words in Light and Dark", () => {

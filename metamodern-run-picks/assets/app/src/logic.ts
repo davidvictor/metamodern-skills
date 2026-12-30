@@ -2,11 +2,11 @@
 import { answered, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
-export { answered, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
-export type { Answers, Cur, Heard, Mark, Opt, Pic, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
+export { answered, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
+export type { Answers, Cur, Heard, Mark, Opt, Pic, Design, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
 
 /** Whose picks these are, and the project's colors. The server fills this in from picks.config.json. */
-type Project = { name: string; person: string; accent: { light: string; dark: string }; onAccent: { light: string; dark: string } };
+type Project = { name: string; person: string; port?: number; accent: { light: string; dark: string }; onAccent: { light: string; dark: string } };
 export const project: Project = (window as { picksProject?: Project }).picksProject
   ?? { name: "", person: "", accent: { light: "#1C1D20", dark: "#ECEAE5" }, onAccent: { light: "#FFFFFF", dark: "#17181A" } };
 
@@ -24,7 +24,12 @@ export function esc(s: unknown): string {
 /** Plain text with **bold** and [words](https://link). Nothing else is read as markup. */
 export function fmt(s: unknown): string {
   return esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, url: string) => {
+      // A link to this page's own address also has to open on a phone. Anything else that address once served is gone.
+      const own = project.port ? new RegExp(`^http://(?:localhost|127\\.0\\.0\\.1):${project.port}(/.*)?$`).exec(url) : null;
+      if (own && !/^\/picks(?:[/?#]|$)/.test(own[1] ?? "")) return label + " (archived)";
+      return `<a href="${own ? own[1] : url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    });
 }
 
 export const goWord = (q: Question, v: "go" | "notyet") =>
