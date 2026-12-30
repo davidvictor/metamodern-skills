@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.36.1 — 2026-12-29
+
+- `metamodern-run-picks` 0.5.1 keeps the inbox quick on a busy computer. The page waits for one look before it asks for the next, where slow ones used to pile up and slow each other down. Looks that overlap share one reading, which always starts after they were asked for. A long topic is read again only when it changed or has unsent answers, and the board only when something was put off until it's needed. With 190 topics on an overloaded computer, a look that took up to several seconds takes well under one. Tests: PH-15, PH-16, PV-11, PV-12.
+
 ## 1.36.0 — 2026-12-29
 
 - `metamodern-run-picks` 0.5.0 lets the person cancel something they moved on from. Every row in the inbox, every open topic in the list and every open question on a topic's page has a menu with Cancel, and a right-click on a row opens the same one. It asks first. Canceling answers nothing, sends nothing and tells nobody. Answers that were never sent are kept, and Undo or Put back in Decisions brings everything back. The topic stays open to new questions. It works on the phone. `picks open` and `picks record` say what was canceled, so a conversation doesn't wait for it or ask it again. Tests: PH-13, PH-14, PV-10, PG-08.

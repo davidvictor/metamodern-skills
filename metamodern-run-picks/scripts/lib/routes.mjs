@@ -44,6 +44,13 @@ const savedAnswers = dir => readJSON(path.join(dir, 'answers.json')).catch(error
 });
 
 /** A picture's stamp: its size and time. A comment keeps the stamp its picture had, so a later reader can tell it changed. */
+/** Runs a slow reading once at a time. A call during one waits for the next, which starts after it, and shares that with everyone else waiting. */
+export function oneAtATime(work) {
+  let now = null, next = null;
+  const run = () => (now = work().finally(() => { now = null; }));
+  return () => next ?? (now ? (next = now.catch(() => {}).then(() => { next = null; return run(); })) : run());
+}
+
 export function pictureStamp(file) {
   try { const s = statSync(file); return `${s.size}:${Math.round(s.mtimeMs)}`; } catch { return ''; }
 }
@@ -189,13 +196,16 @@ export function site(project) {
     const key = [dir, q.ino, q.mtimeMs, q.size, a?.ino, a?.mtimeMs, a?.size].join(':');
     let cached = rows.get(id);
     if (cached?.key !== key) {
-      const [set, answers] = await Promise.all([readJSON(file), savedAnswers(dir)]), round = set.round ?? 1;
-      cached = { key, seq: answers.rounds?.[round]?.seq,
+      const [set, answers] = await Promise.all([readJSON(file), savedAnswers(dir)]), round = set.round ?? 1, saved = answers.rounds?.[round];
+      cached = { key, seq: saved?.seq, said: !!saved && hasFeedback(saved), canceled: !!canceledAt(answers, roundKey(round)),
         row: { id, title: set.title ?? id, round, date: set.date ?? '', open: openQuestions(set, answers).length, done: !!set.done, parked: set.parked ?? null, ...homeRow(set, answers) } };
       rows.set(id, cached);
     }
     const { row } = cached, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
+    // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
+    if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: first.app === 'codex' ? first.threadId : undefined,
+      delivery: first.delivery, detail: first.detail, pending: !row.done && !row.parked && cached.said && !first.delivery };
     const set = await readJSON(file), kept = await savedAnswers(dir);
     // A canceled draft is not an answer, so nothing here may read as one.
     const answers = canceledAt(kept, roundKey(row.round)) ? kept : await delivery.withDraft(id, set, kept), current = answers.rounds?.[row.round];
@@ -234,13 +244,14 @@ export function site(project) {
     })));
     return out.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   }
-  async function homeData() {
+  /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
+  const homeData = oneAtATime(async () => {
     const [list, off, set, all] = await Promise.all([listAll(), later.read(), rules.read(), decided()]);
-    // What the rest of the work waits for: a branch on the board that is built on this topic's branch.
-    const held = new Set((board && (await board.board()).cards.flatMap(c => c.waits)) || []);
+    // What the rest of the work waits for: a branch on the board that is built on this topic's branch. Only something put off until then needs it.
+    const until = board && list.some(row => off[row.id]?.until === 'needed'), held = new Set(until ? (await board.board()).cards.flatMap(c => c.waits) : []);
     const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
     return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board };
-  }
+  });
   /** Hold, Go on and Put back: a round of its own, already answered, sent to the conversation that did the work. */
   async function change(id, dir, to) {
     const what = CHANGES[to], file = path.join(dir, 'questions.json');

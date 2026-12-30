@@ -27,7 +27,7 @@ type Ask = { stamp: string; questions: QuestionSet & { ask?: { kind: string; quo
 
 const url = (id: string, more = "") => "/picks/" + encodeURIComponent(id) + more;
 const file = (id: string, img: string) => url(id, "/files/" + img.split("/").map(encodeURIComponent).join("/"));
-const load = async <T,>(route: string): Promise<T> => { const r = await fetch(route, { cache: "no-store" }); if (!r.ok) throw Error(String(r.status)); return r.json(); };
+const load = async <T,>(route: string): Promise<T> => { const r = await fetch(route, { cache: "no-store", signal: AbortSignal.timeout(60_000) }); if (!r.ok) throw Error(String(r.status)); return r.json(); };
 const say = (route: string, body: unknown, keepalive = false) => fetch(route, { method: "POST", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const who = (r: Row) => r.area ?? r.requester ?? r.title;
 const time = (at: string) => { const d = new Date(at), today = d.toDateString() === new Date().toDateString(); return d.toLocaleString("en-US", today ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric" }); };
@@ -73,11 +73,17 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const pending = useRef<Pending | null>(null), timer = useRef<number | undefined>(undefined), search = useRef<HTMLInputElement>(null);
 
-  const refresh = () => load<HomeData>("/picks/_home").then(d => { setData(d); setFailed(false); }, () => setFailed(true));
+  // The regular look waits for the one before it, so a slow computer never gets a pile of them. An older answer never replaces a newer one.
+  const asked = useRef(0), got = useRef(0), busy = useRef(0);
+  const refresh = () => {
+    const turn = ++asked.current; busy.current++;
+    const newest = (then: () => void) => () => { busy.current--; if (turn > got.current) { got.current = turn; then(); } };
+    return load<HomeData>("/picks/_home").then(d => newest(() => { setData(d); setFailed(false); })(), newest(() => setFailed(true)));
+  };
   useEffect(() => {
     document.title = project.name || "Picks";
     void refresh();
-    const beat = setInterval(() => { if (!document.hidden && !pending.current) void refresh(); }, 5000);
+    const beat = setInterval(() => { if (!document.hidden && !pending.current && !busy.current) void refresh(); }, 5000);
     const shown = () => { if (document.hidden) leave(); else void refresh(); }, hash = () => setTab(location.hash.slice(1) || "inbox");
     // Leaving the page sends what was tapped, and so does locking a phone, which pauses the page. Undo is only for the person looking at it.
     const leave = () => { const p = pending.current; if (!p) return; pending.current = null; setToast(null); void p.send(true); };
@@ -281,7 +287,7 @@ type Work = Card & { stage: 0 | 1 | 2 | 3; row?: Row };
 const STAGES = ["Drawing", "With you", "Joining", "On main"];
 function BoardTab({ rows }: { rows: Row[] }) {
   const [board, setBoard] = useState<Board | null>(null), [shut, setShut] = useState<string[] | null>(null), [card, setCard] = useState<string | null>(null), [old, setOld] = useState(false);
-  useEffect(() => { const read = () => { if (!document.hidden) void load<Board>("/picks/_board").then(setBoard, () => setBoard(b => b && { ...b, stale: true })); }; read(); const beat = setInterval(read, 15_000); return () => clearInterval(beat); }, []);
+  useEffect(() => { let busy = false; const read = () => { if (document.hidden || busy) return; busy = true; void load<Board>("/picks/_board").then(setBoard, () => setBoard(b => b && { ...b, stale: true })).finally(() => { busy = false; }); }; read(); const beat = setInterval(read, 15_000); return () => clearInterval(beat); }, []);
   useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === "Escape") setCard(null); }; addEventListener("keydown", key); return () => removeEventListener("keydown", key); }, []);
   if (!board) return <><h1>Where the work is</h1><p className="muted">Reading the branches</p></>;
   const topicOf = (branch: string) => rows.filter(r => r.branch === branch && !r.parked).sort((a, b) => b.needs - a.needs || b.open - a.open)[0];

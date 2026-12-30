@@ -77,6 +77,9 @@ export function deliveryFor(project) {
     return { ...answers, rounds: { ...answers.rounds, [round]: draft } };
   }
 
+  /** Whether something unsent is newer than what was saved. */
+  const newerDraft = async (id, round, seq) => { const draft = await read(path.join(folder(id, round), 'draft.json')); return !!draft && draft.seq > (seq ?? 0); };
+
   const places = (thread, id, round, seq) => {
     const stem = path.join(folder(id, round), String(seq));
     return { stem, pending: stem + '.pending', unsure: stem + '.unconfirmed.json', signal: waitingFile(thread, id, round, seq) };
@@ -230,7 +233,7 @@ export function deliveryFor(project) {
     await claim(signal, stem + '.steered.json');
   }
 
-  return { register, carry, draftFile, withDraft, requestInfo, destination, deliver, sweep, settled, markRecorded };
+  return { register, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, sweep, settled, markRecorded };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */

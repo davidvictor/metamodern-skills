@@ -6,6 +6,7 @@ import test, { afterEach, beforeEach } from "node:test"
 import { boardFor } from "../metamodern-run-picks/scripts/lib/board.mjs"
 import { decisionsIn, offers, putOff } from "../metamodern-run-picks/scripts/lib/home.mjs"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
+import { oneAtATime } from "../metamodern-run-picks/scripts/lib/routes.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
@@ -265,4 +266,36 @@ test("PH-14 answers nobody sent are kept, never sent while canceled, and come ba
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8")).rounds[1].picks, { ask: "go" })
   // Something already sent is not here to cancel.
   assert.equal((await post(port, "/picks/cart/cancel", { to: "canceled", round: 1 })).status, 409)
+})
+
+test("PH-15 readings that overlap share one, and nobody gets what was true before they asked", async () => {
+  let runs = 0, value = "before", release
+  const look = oneAtATime(async () => { runs++; const seen = value; await new Promise(done => { release = done }); return seen })
+  const settle = () => new Promise(done => setImmediate(done)), first = look()
+  await settle(); value = "after"
+  const later = [look(), look(), look()]
+  await settle(); assert.equal(runs, 1, "one at a time")
+  release(); assert.equal(await first, "before")
+  await settle(); assert.equal(runs, 2); release()
+  assert.deepEqual(await Promise.all(later), ["after", "after", "after"])
+  // One that fails does not stop the next.
+  let bad = true
+  const shaky = oneAtATime(async () => { await settle(); if (bad) { bad = false; throw Error("no") } return "ok" }), a = shaky(), b = shaky()
+  await assert.rejects(a, /no/); assert.equal(await b, "ok"); assert.equal(await shaky(), "ok")
+})
+
+test("PH-16 a list row follows every change: a draft, a send, a new round and an answer saved elsewhere", async () => {
+  await ask("cart", "finished"); await connect("cart")
+  const now = async () => { const r = await row("cart"); return [r.open, !!r.pending, r.delivery ?? null, r.requester] }
+  assert.deepEqual(await now(), [1, false, null, "Checkout"])
+  await post(port, "/picks/cart/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { ask: "go" } })
+  assert.deepEqual(await now(), [0, true, null, "Checkout"], "an unsent answer")
+  await post(port, "/picks/cart/answers", { round: 1, expectedSeq: 10, seq: 20, picks: {} })
+  assert.deepEqual((await now()).slice(0, 2), [1, false], "taken back")
+  await post(port, "/picks/cart/answers", { round: 1, expectedSeq: 20, seq: 30, picks: { ask: "go" } })
+  await post(port, "/picks/cart/send", { round: 1, seq: 30, mode: "steer", stamp: (await get("/picks/cart/stamp")).data.stamp })
+  const sent = await now(); assert.deepEqual([sent[0], sent[1], !!sent[2]], [0, false, true], "sent")
+  const set = await read("cart")
+  await edit("cart", { round: 2, questions: [...set.questions, { ...set.questions[0], id: "ask2", round: 2 }] })
+  assert.deepEqual(await now(), [1, false, null, undefined], "a new round starts clean")
 })
