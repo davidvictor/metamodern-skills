@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.39.0 — unreleased
+## 1.39.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.8.0 fixes four things found in daily use.
   - **The inbox says when it isn't complete.** A topic whose file couldn't be read, or a folder that didn't open, was left out with a line in the log, so the inbox could say nothing was waiting. Now the page names what it couldn't open and never calls that done, and `/picks/_home` has `complete` and `missed`. The folder for answers on their way counts too, and so does a second topic with a name that's taken. A new project without a topics folder is complete. `/picks/_list` is the same plain list. Tests: PH-21, PH-22, PH-24, PV-16.
