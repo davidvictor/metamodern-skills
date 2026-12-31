@@ -4,7 +4,7 @@ import { cancelIt, putBack } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { useSyncExternalStore } from "react";
 import { SetView, answered, canceledStamp, lookedStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
-import type { Answers, Cur, Looks, Mark, Question, QuestionSet, Round, Stance } from "./logic";
+import type { Answers, Cur, Look, Looks, Mark, Question, QuestionSet, Round, Stance } from "./logic";
 
 type SendMode = "steer" | "queue" | "again";
 type Delivery = "waiting" | "sent" | "unconfirmed" | "queued" | "steered" | "recorded";
@@ -290,9 +290,13 @@ export async function tapLook(id: string, to: "good" | "back" | "again") {
     if (S.R !== round) { S.looking = null; emit(); return; }
     if (now?.saved) {
       if (to !== "again") S.tapped.add(id);
-      // Another thing's picture may have been replaced meanwhile. This reply brings no pictures, so what the page still shows keeps its own print.
-      if (now.looks) S.looks = Object.fromEntries(Object.entries(now.looks as Looks).map(([other, l]) => [other, other !== id && S.looks[other] && S.looks[other].print !== l.print ? S.looks[other] : l])); else if (now.print === it.print) S.looks = { ...S.looks, [id]: { print: now.print, looked: now.looked, before: now.before, telling: now.telling } };
-      else if (!editing()) await load(false).catch(() => {}); // Its picture was replaced. The new print comes only with the new picture.
+      // A picture may have been replaced meanwhile, also the tapped one. This reply brings no pictures, so what the page still shows keeps its own
+      // print, and the page loads the new picture with the new one.
+      const stale = (other: string, l: Look) => !!S.looks[other] && S.looks[other].print !== l.print;
+      const all: Looks = now.looks ?? { [id]: { print: now.print, looked: now.looked, before: now.before, telling: now.telling } };
+      const old = stale(id, all[id]);
+      S.looks = { ...S.looks, ...Object.fromEntries(Object.entries(all).filter(([other, l]) => !stale(other, l))) };
+      if (old && !editing()) await load(false).catch(() => {});
     } else {
       // Show what is there now, unless that would take away something being written.
       if (!editing()) await load(false).catch(() => {});

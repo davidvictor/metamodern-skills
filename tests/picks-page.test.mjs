@@ -322,6 +322,13 @@ test("PG-11 finished work looks good in one tap, stays in place with Undo, and c
     await page.goto(at + "/shown", { waitUntil: "networkidle" })
     assert.match(await cart.locator("[data-changed]").innerText(), /New version\s*Now in navy/)
     if (process.env.PICKS_SHOTS) await page.screenshot({ path: process.env.PICKS_SHOTS + "/look-phone.png", fullPage: true })
+    // Replaced in the moment between the tap and its answer. The tap was for the old one, and the page shows the new one before the next.
+    const four = path.join(root, "picks/four"); await fs.cp(topic, four, { recursive: true }); await fs.rm(path.join(four, "answers.json"))
+    await page.goto(at + "/four", { waitUntil: "networkidle" }); await page.route("**/stamp", r => r.abort()); const seen = await cart.locator("img").first().getAttribute("src")
+    await page.route("**/four/looked", async r => { const reply = await r.fetch(), d = await reply.json(); await fs.writeFile(path.join(four, "img/cart.svg"), pic("teal")); d.looks = (await (await fetch(at + "/four/data")).json()).looks; await r.fulfill({ response: reply, json: d }) }, { times: 1 })
+    await cart.locator("[data-look-good]").click(); await page.waitForFunction(was => document.querySelector("#q-cart img")?.getAttribute("src") !== was, seen)
+    await cart.locator("[data-changed]", { hasText: "New version" }).waitFor(); await cart.locator("[data-look-good]").waitFor()
+    await page.unroute("**/stamp"); await page.goto(at + "/shown", { waitUntil: "networkidle" })
     // The same topic on another device. A tap and an Undo there show here by themselves.
     const phone = await (await here.newContext()).newPage(); await phone.goto(at + "/shown", { waitUntil: "networkidle" })
     await phone.locator("#q-cart [data-look-good]").click(); await phone.locator("#q-cart [data-look-undo]").waitFor()
