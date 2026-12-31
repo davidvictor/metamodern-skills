@@ -3,14 +3,19 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { readAnswers, readQuestions } from './history.mjs';
 import { ASKS } from './home.mjs';
+import { gzipSync } from 'node:zlib';
+import { MOST, hashText, playFile } from './play.mjs';
 import { pictureFile } from './routes.mjs';
-import { comparisonProblem, madeFrom, opts, picturesOf, sourceLink } from './rules.mjs';
+import { PLAY, comparisonProblem, fitsKnob, madeFrom, opts, picturesOf, sourceLink } from './rules.mjs';
 
 const KINDS = ['one', 'several', 'go', 'look'];
+const DEVICES = ['iphone', 'duo-closed', 'duo-open', 'duo-upright'], LOOKS = ['light', 'dark'], IN_PLAY = ['format', 'file', 'hash', 'devices', 'looks', 'knobs', 'pictures'];
+/** What a sealed frame doesn't allow, so the prototype would break or stay silent. The frame is the protection. This is only a hint. */
+const CANT = /\b(fetch\(|XMLHttpRequest|WebSocket|EventSource|RTCPeerConnection|localStorage|sessionStorage|indexedDB|document\.cookie|window\.open|eval\(|new Function)|<iframe/g;
 const ID = /^[a-z0-9][a-z0-9-]*$/i;
 const filled = text => typeof text === 'string' && text.trim() !== '';
 
-export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
+export function checkFile({ home, dir }, { exploreFirst = false, play: plays = false } = {}) {
   const problems = [], notes = [], bad = m => problems.push(m), warn = m => notes.push(m);
   const Q = readQuestions(dir), A = readAnswers(dir), R = Q.round ?? 1, all = Array.isArray(Q.questions) ? Q.questions : [], ids = new Map();
   const design = (Q.kind ?? 'design') === 'design';
@@ -32,6 +37,44 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
     if (kb > 1500) warn(`${where}: ${img} is ${kb} KB. Recompress it, at most 1,600 px on the long side.`);
   };
 
+  const prototype = (q, where) => {
+    const p = q.play, at = where + ', play', among = (list, all) => Array.isArray(list) && list.length && list.every(v => all.includes(v));
+    if (!plays) return bad(`${at}: this project doesn't take prototypes in a decision yet. Open it from a private link instead, and keep the pictures here. See references/prototypes.md.`);
+    if (!p || typeof p !== 'object' || p.format !== PLAY) return bad(`${at}: format must be "${PLAY}".`);
+    if (!['one', 'several'].includes(q.kind)) return bad(`${at}: only a question with options can have a prototype.`);
+    for (const key of Object.keys(p)) if (!IN_PLAY.includes(key)) bad(`${at}: there is no "${key}".`);
+    for (const o of q.options ?? []) if (!o.img) bad(`${at}: option ${o.v} needs a still picture, for when the prototype can't open.`);
+    if (p.devices !== undefined && !among(p.devices, DEVICES)) bad(`${at}: devices is a list of ${DEVICES.join(', ')}.`);
+    if (p.looks !== undefined && !among(p.looks, LOOKS)) bad(`${at}: looks is a list of light and dark.`);
+    const knobs = p.knobs ?? [], own = new Set();
+    if (!Array.isArray(knobs)) bad(`${at}: knobs is a list.`);
+    else {
+      if (knobs.length > 4) bad(`${at}: four settings at most. Settle the rest yourself.`);
+      for (const k of knobs) {
+        const on = `${at}, setting "${k?.id ?? '?'}"`;
+        if (!ID.test(k?.id ?? '') || own.has(k.id)) { bad(`${on}: needs its own id.`); continue; }
+        own.add(k.id);
+        if (!filled(k.name)) bad(`${on}: no name.`);
+        if (k.kind === 'choice' && !(Array.isArray(k.options) && k.options.length >= 2 && k.options.every(o => Array.isArray(o) && filled(o[0]) && filled(o[1])))) { bad(`${on}: options is a list of at least two ["id", "Name"].`); continue; }
+        if (!fitsKnob(k, k.value)) bad(`${on}: kind is range with min and max, choice with options, or switch, and value is one it can have.`);
+        const text = v => typeof v === 'string' && filled(v), keys = k.kind === 'switch' ? ['on', 'off'] : (k.options ?? []).map(([id]) => id);
+        if (k.says !== undefined && !(k.kind === 'range' ? text(k.says) && k.says.includes('{value}') : k.says && typeof k.says === 'object' && Object.entries(k.says).every(([key, v]) => keys.includes(key) && text(v)))) bad(`${on}: says is a text with {value} for a range, or one text for each value.`);
+      }
+    }
+    if (p.pictures === undefined) warn(`${at}: no list of the pictures inside it, so it opens only on the Mac.`);
+    else if (!Array.isArray(p.pictures)) bad(`${at}: pictures is a list, [] when there are none inside.`);
+    else for (const img of p.pictures) if (!(typeof img === 'string' && pictureFile(home, img) && existsSync(pictureFile(home, img)))) warn(`${at}: ${img} isn't a picture in the topic's folder, so the prototype opens only on the Mac.`);
+    const file = playFile(home, p);
+    if (!file || !existsSync(file)) return bad(`${at}: ${p.file} must be an HTML file inside the topic's folder.`);
+    const { size } = statSync(file);
+    if (size > MOST) return bad(`${at}: ${p.file} is ${(size / 1e6).toFixed(1)} MB. 3 MB is the most, and 300 KB when sent is the goal.`);
+    const data = readFileSync(file), sent = Math.round(gzipSync(data).length / 1024);
+    if (hashText(data) !== p.hash) bad(`${at}: ${p.file} isn't the file "hash" names. Pack it again, under a new name when someone has already seen it.`);
+    if (size > 1e6) warn(`${at}: ${p.file} is ${(size / 1e6).toFixed(1)} MB. A phone has to hold all of it.`);
+    if (sent > 300) warn(`${at}: ${p.file} is ${sent} KB when sent. The goal is 300.`);
+    const cant = [...new Set(data.toString('utf8').match(CANT) ?? [])];
+    if (cant.length) warn(`${at}: it has ${cant.map(c => c.replace(/\($/, '')).join(', ')}, which doesn't work in the sealed frame it plays in.`);
+  };
   if (!filled(Q.title)) bad('The topic has no title.');
   if (!Number.isInteger(R) || R < 1) bad('round must be a whole number from 1.');
   if (Q.kind && !['design', 'plan'].includes(Q.kind)) bad('kind is "design" (the default) or "plan".');
@@ -75,6 +118,8 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
       if (q.kind === 'one' && options.filter(o => o.rec).length > 1) bad(`${where}: more than one option is Recommended.`);
     }
     for (const img of picturesOf(q).keys()) picture(img, where);
+    if (q.play !== undefined) prototype(q, where);
+    for (const o of q.options ?? []) if (o?.try !== undefined && !(q.play && filled(o.try) && o.try.length <= 160)) bad(`${where}, option ${o.v}: "try" says what to try in a prototype, in up to 160 characters.`);
     if (q.exploring !== undefined && typeof q.exploring !== 'boolean') bad(`${where}: exploring is true or false.`);
     if (q.exploring && q.narrowed) bad(`${where}: it is exploring or narrowed, not both.`);
     if (q.exploring && q.kind !== 'several') bad(`${where}: an exploring question is "several", so any number of ideas can go further.`);

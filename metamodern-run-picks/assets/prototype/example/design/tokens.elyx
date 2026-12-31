@@ -1,0 +1,14 @@
+import "./tokens-dark.elyx" as dark
+
+@variants(dark.night)
+export ink = tokens {
+  text: #1b1d1a,
+  soft: #60655d,
+  page: #eef0ea,
+  card: .white,
+  line: #dfe3da,
+  leaf: #2f7d4f,
+  on-leaf: .white,
+  handle: #b9beb4,
+  shade: #0000002e
+}

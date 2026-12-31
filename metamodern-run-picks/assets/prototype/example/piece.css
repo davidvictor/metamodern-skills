@@ -1,0 +1,9 @@
+/* What the drawing can't say: how it fills other phones, and what lies over what. */
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none }
+body > [data-name=wateringPage] { width: 100%; height: 100%; position: absolute; inset: 0 }
+[data-name=wateringPage] > [data-name=plants], [data-name=plants] > * { width: calc(100vw - 32px); cursor: pointer }
+#dim { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none }
+body > [data-name=plantCard] { position: absolute; left: 8px; top: 0; width: calc(100vw - 16px); visibility: hidden; will-change: transform; cursor: pointer }
+[data-name=plantCard] > [data-name=grab] { left: calc(50% - 18px) }
+[data-name=plantCard] > :is([data-name=words], [data-name=done], [data-name=notes]) { width: calc(100% - 48px) } [data-name=plantCard] :is([data-name=words], [data-name=notes]) > * { width: 100% }
+.watered [data-name=spot] > * { opacity: .25 } .watered [data-name=name] { text-decoration: line-through; opacity: .5 }

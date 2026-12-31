@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Circle, CircleAlert, CircleSlash, House, List, LoaderCircle, MessageSquare, MoreHorizontal, X } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
-import { ConfirmCancel, RowMenu } from "./Cancel";
+import { ConfirmCancel, RowMenu, remove } from "./Cancel";
 import type { Canceling } from "./Cancel";
-import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, tapLook, useStore, view } from "./store";
+import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, closeCancel, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, tapLook, useStore, view } from "./store";
 import type { SetEntry } from "./store";
-import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
+import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours, plain } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
 import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, Telling, fileSrc, openIn } from "./Question";
 import { Home } from "./Home";
@@ -16,7 +16,6 @@ import { setTabIcon } from "./tabIcon";
 import type { Gallery } from "./Viewer";
 
 /** A title as plain words, for places a link can't go (the bar, the side list). */
-const plain = (t: string) => t.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1");
 export const I = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 export const glyphIcon = (g: Glyph) =>
   g === "picked" ? <Check {...I} /> : g === "note" ? <MessageSquare {...I} /> : g === "none" ? <CircleSlash {...I} /> :
@@ -72,7 +71,7 @@ function Archive({ query: q, onCancel, turn }: { query: string; onCancel: (what:
     </div>
     <span className="set-m">{(s.date ? s.date.replace(/, \d{4}$/, "") + " · " : "") + "Round " + s.round}</span>
     {active(s) && <span className="to-pick">{s.delivery === "waiting" ? "Submitted" : s.delivery === "unconfirmed" ? "Check conversation" : s.open ? s.open + " to pick" : "Ready to send"}</span>}
-    {active(s) && !s.delivery && <RowMenu label={s.title} items={[{ name: s.pending ? "Cancel these answers…" : "Cancel…", run: () => onCancel({ id: s.id, round: s.round, title: s.title, count: s.open, unsent: s.pending, who: s.requester }) }]} />}
+    {active(s) && !s.delivery && <RowMenu label={s.title} items={[remove(() => onCancel({ id: s.id, round: s.round, title: s.title, count: s.open, unsent: s.pending, who: s.requester }))]} />}
   </div>;
   return <div className="h-stack">
     {!!toPick.length && <section className="sets current" aria-label="Current picks"><div className="set-list">{toPick.map(row)}</div></section>}
@@ -149,7 +148,7 @@ function PageMenu() {
       {source?.url && <a role="menuitem" className="menu-i" href={source.url} target="_blank" rel="noreferrer">{openIn(source.url)}</a>}
       {S.recipient && <button role="menuitem" type="button" className="menu-i" data-copy onClick={() => { setOpen(false); copy(); }}>Copy my picks</button>}
       <a role="menuitem" className="menu-i" href="/picks"><span>Every picks page</span></a>
-      {!!left && !m?.parked && <button role="menuitem" type="button" className="menu-i" data-cancel-all onClick={() => { setOpen(false); askCancel({ id: SET!, round: S.R, title: plain(S.Q!.title || SET!), count: left, unsent, who: S.recipient?.name, waiting: !!S.Q!.waiting?.length }); }}><span>{unsent ? "Cancel these answers…" : "Cancel what’s open…"}</span></button>}
+      {!!left && !m?.parked && <button role="menuitem" type="button" className="menu-i" data-cancel-all onClick={() => { setOpen(false); askCancel({ id: SET!, round: S.R, title: plain(S.Q!.title || SET!), count: left, unsent, who: S.recipient?.name, waiting: !!S.Q!.waiting?.length }); }}><span>{unsent ? "Remove these answers…" : "Remove what’s open…"}</span></button>}
       {m?.canPark && <><div className="menu-sep" />
       {m?.parked
         ? <button role="menuitem" type="button" className="menu-i" disabled={busy} onClick={() => park("back")} data-unpark><span>Put back with yours to pick</span></button>
@@ -302,9 +301,9 @@ function SetPage() {
       <Button size="sm" variant="primary" className="accentBtn" onClick={reloadSaved}>Reload saved picks</Button>
     </div>}
     {S.stale > 0 && <div className="banner" data-stale role="alert"><p>This page moved to round {S.stale}. Your edits here weren’t saved. Copy them before you reload.</p><Button size="sm" variant="primary" className="accentBtn" onClick={() => location.reload()}>Show the new round</Button></div>}
-    {(v.roundCanceled || S.justCanceled) && <div className="banner quiet" data-canceled role="status"><p>{v.roundCanceled ? `You canceled these answers on ${new Date(v.roundCanceled).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. They weren’t sent.` : S.justCanceled!.text}</p>
+    {(v.roundCanceled || S.justCanceled) && <div className="banner quiet" data-canceled role="status"><p>{v.roundCanceled ? `You removed these answers on ${new Date(v.roundCanceled).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. They weren’t sent.` : S.justCanceled!.text}</p>
       <Button size="sm" variant="secondary" onClick={() => void bringBack({ at: v.roundCanceled ?? S.justCanceled!.at })}>{v.roundCanceled ? "Put them back" : "Undo"}</Button></div>}
-    {S.canceling && <ConfirmCancel what={S.canceling} send={cancelHere} onClose={() => askCancel(null)} onDone={at => void canceled(at, S.canceling!.count > 1 ? "Canceled. They’re under Settled." : "Canceled. It’s under Settled.")} />}
+    {S.canceling && <ConfirmCancel what={S.canceling} send={what => (what.look ? tapLook(what.questions![0], "removed").then(done => { if (!done) throw Error("Not removed"); return { at: "" }; }) : cancelHere(what))} onClose={closeCancel} onDone={at => (S.canceling!.look ? askCancel(null) : void canceled(at, S.canceling!.count > 1 ? "Removed. They’re under Settled." : "Removed. It’s under Settled."))} />}
     {S.parkError && <div className="banner" role="alert"><p>{S.parkError}</p></div>}
     {!!S.meta?.parked && <div className="banner quiet" data-parked><p>Parked on {new Date(S.meta.parked + "T12:00").toLocaleDateString("en-US", { month: "long", day: "numeric" })}. Its questions don’t count as yours, and your taps still save.</p>{S.meta.canPark && <Button size="sm" variant="secondary" onClick={() => standPicks("back")} data-unpark-banner>Put it back</Button>}</div>}
     <div className="cols">
@@ -312,7 +311,7 @@ function SetPage() {
         {!!Q.heard?.length && <button type="button" className="rail-i quiet" onClick={() => jump("_heard")} data-rail="heard"><span className="rail-g"><MessageSquare {...I} /></span><span className="rail-t">What I heard</span><span className="rail-n">{Q.heard.length}</span></button>}
         <Rail v={v} open={open} active={active} jump={jump} />
         <div className="rail-h rail-s">Settled</div>
-        <button type="button" className="rail-i quiet" onClick={toSettled}><span className="rail-g">{!!settledCount && <Check {...I} />}</span><span className="rail-t">{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or canceled" : settledCount ? "See what’s settled" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</button>
+        <button type="button" className="rail-i quiet" onClick={toSettled}><span className="rail-g">{!!settledCount && <Check {...I} />}</span><span className="rail-t">{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or removed" : settledCount ? "See what’s settled" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</button>
       </nav>
       {listOpen && <button type="button" className="rail-scrim" aria-label="Close the list" onClick={() => setListOpen(false)} />}
       <main className="main">
@@ -352,7 +351,7 @@ function SetPage() {
         {(Q.noteFields || []).map(f => <section key={f.id} className="q q-field"><NoteBox id={f.id} label={f.label} /></section>)}
         {!!Q.after?.length && <section className="after"><h2>After you pick</h2><ol className="plain small">{Q.after.map((t, i) => <Html as="li" key={i} text={t} />)}</ol></section>}
         <details className="settled" ref={settledRef} id="settled" onToggle={e => { if (e.currentTarget.open) void loadHistory(); }}>
-          <summary><span>{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or canceled" : settledCount ? "Settled" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</summary>
+          <summary><span>{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or removed" : settledCount ? "Settled" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</summary>
           {S.history === "error" ? <p role="alert">Couldn’t load earlier rounds. <button type="button" className="linkish" onClick={() => loadHistory()}>Try again</button></p>
             : S.hiddenSettled ? <p className="muted small" role="status">Loading earlier rounds…</p>
             : settled.length ? <SettledList settled={settled} v={v} onOpen={setGallery} />
@@ -426,7 +425,7 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
   const marks = marksOf(answer, q.id);
   return <div className="done-r">
     <Html as="span" className="done-q" text={q.title} />
-    {gone ? <span className="done-a">Canceled {new Date(gone).toLocaleDateString("en-US", { month: "long", day: "numeric" })}</span> : q.kind === "look" ? <span className={"done-a" + (now ? "" : " quiet")}>{lookWord(q, v.A)}{now && now.looked?.how === "cleared" ? " " + new Date(now.looked.at).toLocaleDateString("en-US", { month: "long", day: "numeric" }) : ""}</span>
+    {gone ? <span className="done-a">Removed {new Date(gone).toLocaleDateString("en-US", { month: "long", day: "numeric" })}</span> : q.kind === "look" ? <span className={"done-a" + (now ? "" : " quiet")}>{lookWord(q, v.A)}{now && now.looked?.how === "cleared" ? " " + new Date(now.looked.at).toLocaleDateString("en-US", { month: "long", day: "numeric" }) : ""}</span>
       : answer && <span className="done-a">{describeShort(q, answer)}</span>}
     {answer && optionNotes(q, answer).map(n => <span className="done-n" key={n.v}>{letter(q, n.v)}: {n.text}</span>)}
     {now && !gone && <Telling id={q.id} />}

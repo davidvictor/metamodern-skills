@@ -65,7 +65,10 @@ async function holding<T extends { at?: string; stands?: string }>(work: () => P
   try { await flight; const done = await work(); canceledNow = seen(done.stands, done.at); return done; }
   finally { held--; if (!held && dirty && !writing) { dirty = false; save(); } }
 }
-export const cancelHere = (what: Canceling) => holding(() => cancelIt(what));
+/** While the box asks, this page stands still, so what it says it saw is what the person saw. Its own save may still land first. */
+export const cancelHere = (what: Canceling) => holding(() => cancelIt({ ...what, shown: { stamp: S.STAMP, expectedSeq: savedSeq, expectedCanceled: canceledNow } }));
+/** Closes the box, and shows the topic as it is now. */
+export function closeCancel() { askCancel(null); void load(false).catch(() => {}); }
 export async function bringBack(what: { at: string } | { questions: string[] }) {
   S.parkError = "";
   try { await holding(() => putBack(SET!, what)); S.justCanceled = null; await load(false).catch(() => {}); } catch { S.parkError = "Couldn’t put it back. Reload the page and try again."; }
@@ -236,6 +239,8 @@ export function setStance(q: Question, v: string, next: Stance | undefined) {
   if (q.exploring && c.picks[id] && (next === "pick" || (wasDecided && next !== "further"))) c.decided.push(id);
   changed();
 }
+/** The settings tried in a prototype stay out of this answer. */
+export function leaveTried(q: Question) { delete S.cur.tried[q.id]; changed(); }
 /** Go or not yet: one of two, and a second tap clears it. */
 export function setGo(q: Question, v: "go" | "notyet" | undefined) {
   if (v) S.cur.picks[q.id] = v; else delete S.cur.picks[q.id];
@@ -275,10 +280,11 @@ export function setNotWhatIMeant(id: string, on: boolean) {
 /** Looks good, taking that back, or looking again for a message nobody could confirm. It is saved apart from the round, so it never sends an
  * answer that isn't finished. */
 let lookTurn = 0;
-export async function tapLook(id: string, to: "good" | "back" | "again") {
+export async function tapLook(id: string, to: "good" | "back" | "again" | "removed"): Promise<boolean> {
   const it = S.looks[id];
-  if (!it || S.looking) return;
+  if (!it || S.looking) return false;
   const round = S.R;
+  let done = false;
   S.looking = id; S.lookError = null; lookTurn++; emit();
   try {
     await flight; // An answer on its way lands first.
@@ -288,8 +294,9 @@ export async function tapLook(id: string, to: "good" | "back" | "again") {
     const now = r.ok || r.headers.get("content-type")?.includes("json") ? await r.json() : null;
     lookTurn++;
     // The page moved to a new round meanwhile. This reply is about the one before.
-    if (S.R !== round) { S.looking = null; emit(); return; }
+    if (S.R !== round) { S.looking = null; emit(); return false; }
     if (now?.saved) {
+      done = true;
       if (to !== "again") S.tapped.add(id);
       // A picture may have been replaced meanwhile, also the tapped one. This reply brings no pictures, so what the page still shows keeps its own
       // print, and the page loads the new picture with the new one.
@@ -305,6 +312,7 @@ export async function tapLook(id: string, to: "good" | "back" | "again") {
     }
   } catch { S.lookError = { id, text: "Couldn’t save it. Try again." }; }
   S.looking = null; emit();
+  return done;
 }
 export function change(id: string) { S.reopened[id] = true; S.jump = id; emit(); }
 export function keep(id: string) {
@@ -400,7 +408,7 @@ export async function loadHistory() {
 }
 function editing() {
   return S.sending || S.conflict || S.stale || writing || lastSeq !== savedSeq ||
-    document.activeElement?.matches("textarea, input, [contenteditable]") || document.querySelector("[data-viewer], dialog[data-explore-dialog][open]");
+    !!S.canceling || document.activeElement?.matches("textarea, input, [contenteditable]") || document.querySelector("[data-viewer], dialog[data-explore-dialog][open]");
 }
 export function load(first: boolean): Promise<void> {
   const startedAt = lastSeq, round = S.R, looked = lookTurn;

@@ -3,7 +3,15 @@ export type Kind = "one" | "several" | "go" | "look";
 export type Source = string | { label?: string; url?: string };
 /** What the pictures were made from, when they come out of a repository. */
 export type Design = { branch: string; commit: string; screen?: string };
-export type Opt = { v: string; name: string; words?: string; img?: string; caption?: string; alt?: string; maxWidth?: number; rec?: boolean; mock?: string; source?: Source; design?: Design };
+export type Opt = { v: string; name: string; words?: string; img?: string; caption?: string; alt?: string; maxWidth?: number; rec?: boolean; mock?: string; source?: Source; design?: Design;
+  /** On a prototype: what to try in this version. */
+  try?: string };
+/** A setting of a prototype. `says` is how it reads in an answer: a text with {value} for a range, or one text for each value. */
+export type Knob = { id: string; name: string } & ({ kind: "range"; min: number; max: number; step?: number; value: number; says?: string }
+  | { kind: "choice"; value: string; options: [string, string][]; says?: Record<string, string> } | { kind: "switch"; value: boolean; says?: { on?: string; off?: string } });
+export type Play = { format: string; file: string; hash: string; devices?: string[]; looks?: string[]; knobs?: Knob[]; pictures?: string[] };
+/** Settings changed in a prototype, by option, and which file it was. */
+export type Tried = { hash: string; choices: Record<string, { knobs: Record<string, string | number | boolean> }> };
 export type Pic = { img: string; caption?: string; alt?: string; maxWidth?: number };
 export type Question = {
   id: string; round?: number; kind: Kind; title: string; why?: string; layout?: string; options?: Opt[]; calls?: string | string[]; for?: string;
@@ -13,7 +21,7 @@ export type Question = {
   narrowed?: string;
   replacedBy?: string; items?: string[];
   /** On a look: what is new in this version, in a few words. */
-  changed?: string; goLabel?: string; notYetLabel?: string; pictures?: Pic[]; source?: Source; design?: Design;
+  changed?: string; goLabel?: string; notYetLabel?: string; pictures?: Pic[]; source?: Source; design?: Design; play?: Play;
 };
 export type Block = { tag?: string; tone?: string; title?: string; items?: string[]; quotes?: { text: string; who?: string }[] };
 export type NoteField = { id: string; label: string; short?: string };
@@ -38,6 +46,7 @@ export type Round = {
   none?: string[]; marks?: Record<string, Mark[]>; notWhatIMeant?: string[]; seq?: number; savedAt?: string;
   /** What each commented look showed at the time. The server writes it. */
   prints?: Record<string, string>;
+  tried?: Record<string, Tried>;
 };
 /** Someone looked at a finished thing: one tap, a comment, or it left the list with an answer or in the one clearing, which says nothing about whether they liked it, or they put it back by hand. */
 export type Looked = { print: string; at: string; how: "good" | "comment" | "answered" | "cleared" | "open"; was?: Looked | null };
@@ -64,6 +73,10 @@ export function keptBoth(q: Question, rd: Rd): boolean;
 export function canKeepBoth(set: QuestionSet, q: Question): boolean;
 export function answerText(q: Question, v: PickValue, rd?: Rd): string;
 export function step(q: Question): string;
+export const PLAY: string;
+export function playable(q: Question): boolean;
+export function fitsKnob(k: Knob, v: unknown): boolean;
+export function triedOn(q: Question, rd: Rd): { v: string; earlier: boolean; text: string }[];
 export function describe(q: Question, rd: Round | Cur): string;
 export function roundKey(round: number): string;
 export function canceledStamp(answers: Answers | undefined): string;

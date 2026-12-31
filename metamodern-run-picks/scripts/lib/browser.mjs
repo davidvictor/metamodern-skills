@@ -11,10 +11,19 @@ const cache = () => process.env.XDG_CACHE_HOME || path.join(homedir(), '.cache')
 const own = () => path.join(cache(), 'metamodern-picks', 'browser-' + PLAYWRIGHT);
 
 function playwright(root) {
-  const canvases = path.join(cache(), 'metamodern-canvas-tooling');
-  const places = [own(), ...(existsSync(canvases) ? readdirSync(canvases).map(name => path.join(canvases, name)) : []), root].filter(Boolean);
-  for (const place of places) for (const name of ['playwright-core', 'playwright']) {
+  for (const place of places(root)) for (const name of ['playwright-core', 'playwright']) {
     try { return createRequire(path.join(place, 'package.json'))(name).chromium; } catch { /* try the next place */ }
+  }
+  return null;
+}
+function places(root) {
+  const canvases = path.join(cache(), 'metamodern-canvas-tooling');
+  return [own(), ...(existsSync(canvases) ? readdirSync(canvases).map(name => path.join(canvases, name)) : []), root].filter(Boolean);
+}
+/** Safari's engine, or null when none is installed. `install-browser` doesn't bring it. */
+export async function launchSafari(root) {
+  for (const place of places(root)) for (const name of ['playwright-core', 'playwright']) {
+    try { return await createRequire(path.join(place, 'package.json'))(name).webkit.launch(); } catch { /* try the next place */ }
   }
   return null;
 }

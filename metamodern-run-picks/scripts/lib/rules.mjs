@@ -63,8 +63,35 @@ export function answerText(q, v, rd) {
 /** The one step a go allows, ready to end a sentence. A single word is a label a project uses, not a step. */
 export const step = q => { const text = (q.for ?? '').trim().replace(/\.$/, ''); return text.includes(' ') ? text : ''; };
 
-/** "B · The pass; keep going with A; no to C", "none of these", "no pick, a note", or "". */
-export function describe(q, rd) {
+/** A prototype someone can play inside a question. Its options are its versions. */
+export const PLAY = 'play/1';
+export const playable = q => q?.play?.format === PLAY && (q.kind === 'one' || q.kind === 'several');
+const KNOBS = {
+  range: (k, v) => typeof v === 'number' && Number.isFinite(v) && v >= k.min && v <= k.max,
+  choice: (k, v) => typeof v === 'string' && (k.options ?? []).some(([id]) => id === v),
+  switch: (k, v) => typeof v === 'boolean',
+};
+/** Whether a setting can have this value. */
+export const fitsKnob = (k, v) => Object.hasOwn(KNOBS, k?.kind) && !!KNOBS[k.kind](k, v);
+/** One setting in the words the question gives it: "with bounce at 0.35", or "Day: Busy" when it gives none. */
+function knobText(k, v) {
+  if (k.kind === 'range') return typeof k.says === 'string' ? k.says.replaceAll('{value}', String(v)) : `${k.name}: ${v}`;
+  const key = k.kind === 'switch' ? (v ? 'on' : 'off') : v;
+  return (k.says && Object.hasOwn(k.says, key) && k.says[key]) || `${k.name}: ${k.kind === 'switch' ? key : k.options.find(([id]) => id === v)?.[1] ?? v}`;
+}
+/** Whether they picked an option, kept it going or wrote about it. Settings go only with such a one. */
+const spokeOf = (q, rd, v) => [].concat(rd.picks?.[q.id] ?? [], rd.more?.[q.id] ?? []).includes(v) || !!String(rd.notes?.[noteKey(q, v)] ?? '').trim() || marksOf(rd, q.id).some(m => m.option === v);
+/** The settings that go with an answer, by option, in words. `earlier` when the prototype has changed since: its settings may mean something else now, so they are given as they were sent. */
+export function triedOn(q, rd) {
+  const it = rd?.tried?.[q.id], earlier = it?.hash !== q.play?.hash, byId = new Map((q.play?.knobs ?? []).map(k => [k.id, k]));
+  return Object.entries(it?.choices ?? {}).filter(([v]) => spokeOf(q, rd, v)).map(([v, { knobs }]) => ({ v, earlier,
+    text: Object.entries(knobs ?? {}).map(([id, value]) => (!earlier && byId.has(id) && fitsKnob(byId.get(id), value) ? knobText(byId.get(id), value) : `${id}: ${value}`)).join(', ') })).filter(t => t.text);
+}
+const triedText = (q, rd) => { const all = triedOn(q, rd); return all.length ? `; tried${all[0].earlier ? ' on an earlier version' : ''}: ` + all.map(t => `${letter(q, t.v)} ${t.text}`).join('; ') : ''; };
+
+/** "B · The pass; keep going with A; no to C", "none of these", "no pick, a note", or "". With the settings they tried, when there are any. */
+export const describe = (q, rd) => { const text = answerOf(q, rd); return text && text + triedText(q, rd); };
+function answerOf(q, rd) {
   if ((rd.none ?? []).includes(q.id)) return 'none of these';
   const parts = [];
   const v = rd.picks?.[q.id];
@@ -185,12 +212,28 @@ export function clean(set, body) {
     }
     if (out.length) marks[id] = out;
   }
+  const more = stances(body.more), tried = {};
+  // Settings go with an option they picked, kept going or wrote about. Trying one is never an answer, and a setting that doesn't fit never costs them the rest.
+  for (const [id, it] of Object.entries(object(body.tried))) {
+    const q = byId.get(id);
+    if (!choosy(q) || !/^sha256-[0-9a-f]{64}$/.test(it?.hash)) continue;
+    const same = playable(q) && it.hash === q.play.hash, byKnob = new Map((q.play?.knobs ?? []).map(k => [k.id, k])), choices = [];
+    for (const v of values(q)) {
+      const sent = Object.entries(object(object(object(it.choices)[v]).knobs)).slice(0, 20);
+      // An earlier version may have had other settings, so those stay as they were sent.
+      const knobs = Object.fromEntries(sent.filter(([key, value]) => (same ? byKnob.has(key) && fitsKnob(byKnob.get(key), value) && value !== byKnob.get(key).value
+        : /^[\w-]{1,60}$/.test(key) && key !== '__proto__' && (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 120)))));
+      if (spokeOf(q, { picks, more, notes, marks }, v) && Object.keys(knobs).length) choices.push([v, { knobs }]);
+    }
+    if (choices.length) tried[id] = { hash: it.hash, choices: Object.fromEntries(choices) };
+  }
   const heard = new Set((Array.isArray(set.heard) ? set.heard : []).map(h => h?.id).filter(Boolean));
   return {
-    picks, notes, more: stances(body.more), no: stances(body.no), marks,
+    picks, notes, more, no: stances(body.no), marks,
     decided: [...new Set((Array.isArray(body.decided) ? body.decided : []).filter(id => byId.get(id)?.exploring && picks[id]))],
     none: [...new Set((Array.isArray(body.none) ? body.none : []).filter(id => choosy(byId.get(id))))],
     notWhatIMeant: [...new Set((Array.isArray(body.notWhatIMeant) ? body.notWhatIMeant : []).filter(id => heard.has(id)))],
+    ...(Object.keys(tried).length && { tried }),
   };
 }
 

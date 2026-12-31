@@ -9,12 +9,14 @@
  *         /picks/_theme.js, _brand.css  Light and Dark, and the project's colors
  *         /picks/_fonts/<file>        a font the project names in theme.fonts, and no other file
  * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>[?w=320|1280][&for=phone]
+ *              <topic>/play/<question>[?for=phone]   a question's prototype, as a download (play.mjs)
  *              <topic>/round/<round>[?seq=|?canceled=]   one answer from before, as it was (past.mjs)
  *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed. A page can also send
  *                                     `expectedCanceled` and `stamp`, as it got them, to be refused when something was canceled or asked anew since
  *         POST <topic>/send           submits one saved revision to the conversation that asked
- *         POST <topic>/looked         finished work looks good, or not after all (looks.mjs). GET _looked lists everything looked at
- *         POST <topic>/cancel         lets go of questions or unsent answers, or takes that back
+ *         POST <topic>/looked         finished work looks good, is taken off the list, or not after all (looks.mjs). GET _looked lists everything looked at
+ *         POST <topic>/cancel         lets go of questions or unsent answers, or takes that back. Refused with 409 when `expectedSeq`, `stamp` or
+ *                                     `expectedCanceled` is given and something changed since
  *         POST <topic>/park           pauses or restores a topic, on this computer only
  *         POST <topic>/change         holds, goes on with or puts back something done. It asks the conversation, and touches no branch
  *         GET  _home, _decisions, _board    the three tabs of the home page
@@ -30,11 +32,12 @@ import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } fro
 import { park } from './park.mjs';
 import { copyOf, fingerprints, picturesIn, savedRound, since, stillOpens } from './past.mjs';
 import { phonePictures } from './phone-pictures.mjs';
+import { playFile, playNow, readPlay, hashText, PLAYS } from './play.mjs';
 import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
 import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, within } from './looks.mjs';
-import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, roundKey } from './rules.mjs';
+import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -78,6 +81,8 @@ async function readBody(req) {
   try { return JSON.parse(Buffer.concat(parts).toString()); } catch { throw Object.assign(Error('Not JSON'), { status: 400 }); }
 }
 
+/** Letting go of unsent answers leaves the finished work beside them on the list, until the person looks at it or removes it. Before this moment it went away with them, and what went then stays gone. */
+const HUSHED = '2026-12-31T07:00:00.000Z';
 /** Reopen an earlier choice only when the current answers refer to it. Notes can also belong to the note fields. */
 function revisitsHistory(set, current) {
   if (!set.questionHistory?.length || !current) return false;
@@ -124,6 +129,10 @@ export function site(project, onPhone = phonePictures()) {
     return known && existsSync(path.join(known.dir, 'questions.json')) ? known : find().get(id) ?? null;
   };
 
+  /** Whether a topic really lies outside the project's own folder, through a link. When that can't be read, it counts as outside. */
+  async function outside({ home, dir }) {
+    try { const root = await realpath(project.root) + path.sep; return !(await Promise.all([home, path.join(dir, 'questions.json')].map(p => realpath(p)))).every(p => p.startsWith(root)); } catch { return true; }
+  }
   // One write at a time per topic, always from what is in the file now, through a temporary file.
   const queues = new Map();
   const saveFile = async (file, data) => { await writeFile(file + '.tmp', JSON.stringify(data, null, 2) + '\n', { mode: 0o600 }); await rename(file + '.tmp', file); };
@@ -191,14 +200,43 @@ export function site(project, onPhone = phonePictures()) {
       return { ...after, ...after.looks[q.id], ...(!good && { sent }) };
     });
   }
+  /** Takes finished work off the list because the person doesn't want to see it, or puts several back at once. `prints` is what they saw, by question. One that
+   * changed since stays, and is named. Nobody is told: it is no liking, and what they liked before stays said. */
+  async function lookAway({ id, home, dir }, { to, round, prints, ...body }, stamp) {
+    return enqueue(id, dir, async () => {
+      const set = await readJSON(path.join(dir, 'questions.json')), kept = await savedAnswers(dir), said = await delivery.withDraft(id, set, kept), now = set.round ?? 1, here = new Map(looksNow(set).map(q => [q.id, q]));
+      const refuse = message => ({ saved: false, round: now, stamp: stamp(), canceled: canceledStamp(kept), message });
+      if (round !== now) return refuse('This page is on an older round.');
+      if (set.done || set.parked) return refuse('This topic is closed or parked.');
+      if (body.stamp !== undefined && body.stamp !== stamp()) return refuse('The questions changed since.');
+      const looked = { ...kept.looked }, at = new Date().toISOString(), done = [], changed = [];
+      for (const [key, seen] of Object.entries(prints)) {
+        const q = here.get(key), print = q && await printOf(home, q), was = kept.looked?.[key], meant = nameless(print) ? seen : print;
+        // One the page couldn't show was not seen, also when it can be read by now.
+        if (!q || !samePrint(seen, print) || nameless(meant) || (to === 'removed' && seen !== meant)) { changed.push(key); continue; }
+        // A comment they wrote meanwhile already took it off, also while it isn't sent.
+        if (to === 'removed' ? lookedAt(q, said, print) : was?.how !== 'removed') continue;
+        const older = own(was);
+        looked[key] = { print: meant, at, how: to === 'removed' ? 'removed' : 'open', ...(older && { was: older }) }; done.push(key);
+      }
+      if (done.length) await saveFile(path.join(dir, 'answers.json'), { ...kept, set: id, rounds: kept.rounds ?? {}, looked });
+      if (!done.length && changed.length) return { ...refuse('This changed since. Look at it again first.'), changed };
+      const answers = await delivery.withDraft(id, set, await savedAnswers(dir));
+      return { saved: true, round: now, stamp: stamp(), canceled: canceledStamp(answers), looks: await looksOf(id, home, set, answers), done, changed };
+    });
+  }
   const withCanceled = ({ canceled: _, ...answers }, canceled) => (Object.keys(canceled).length ? { ...answers, canceled } : answers);
 
   /** The person moved on from questions, or from answers they never sent. Nothing is answered, sent or deleted, and nobody is told. */
-  async function cancel(id, dir, { to, round, questions, at }) {
+  async function cancel(id, dir, { to, round, questions, at, ...body }) {
     let result = null;
     if (questions !== undefined && !(Array.isArray(questions) && questions.every(q => typeof q === 'string'))) return null;
     await enqueue(id, dir, async () => {
       const set = await readJSON(path.join(dir, 'questions.json')), answers = await savedAnswers(dir), canceled = { ...answers.canceled }, now = set.round ?? 1;
+      // As the page saw it, when it says so. Something written or asked meanwhile is never taken away with the rest.
+      if (body.stamp !== undefined && body.stamp !== setStamp(dir)) return;
+      if (body.expectedCanceled !== undefined && body.expectedCanceled !== canceledStamp(answers)) return;
+      if (body.expectedSeq !== undefined && body.expectedSeq !== ((await delivery.withDraft(id, set, answers)).rounds?.[now]?.seq ?? 0)) return;
       if (to === 'back') {
         const keys = Object.keys(canceled).filter(key => (questions ? questions.includes(key) : canceled[key] === at));
         if (!keys.length) return;
@@ -234,12 +272,12 @@ export function site(project, onPhone = phonePictures()) {
     let cached = rows.get(id);
     if (cached?.key !== key) {
       const [set, answers] = await Promise.all([readJSON(file), savedAnswers(dir)]), round = set.round ?? 1, saved = answers.rounds?.[round];
-      cached = { key, seq: saved?.seq, said: !!saved && hasFeedback(saved), canceled: !!canceledAt(answers, roundKey(round)),
+      cached = { key, seq: saved?.seq, said: !!saved && hasFeedback(saved), canceled: !!canceledAt(answers, roundKey(round)), hushed: canceledAt(answers, roundKey(round)) < HUSHED && !!canceledAt(answers, roundKey(round)),
         looks: looksIn(set, answers),
         row: { id, title: set.title ?? id, round, date: set.date ?? '', open: openQuestions(set, answers).length, done: !!set.done, parked: set.parked ?? null, ...homeRow(set, answers) } };
       rows.set(id, cached);
     }
-    const quiet = cached.row.done || cached.row.parked || cached.canceled, row = { ...cached.row, ...(quiet ? { look: 0, lookAgain: 0 } : await toLook(home, cached.looks)) }, first = await delivery.requestInfo(id, row, cached.seq);
+    const quiet = cached.row.done || cached.row.parked || cached.hushed, row = { ...cached.row, ...(quiet ? { look: 0, lookAgain: 0 } : await toLook(home, cached.looks)), outside: await outside({ home, dir }) }, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
     // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
     if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: codexLink(first),
@@ -339,7 +377,7 @@ export function site(project, onPhone = phonePictures()) {
   /** Rows of one topic share one reading of it. */
   function byTopic(rule) {
     const seen = new Map();
-    return id => { if (!seen.has(id)) { const found = topic(id); seen.set(id, found ? orderOf(found).then(o => ({ found, allow: rule(found), ...o }), () => null) : Promise.resolve(null)); } return seen.get(id); };
+    return id => { if (!seen.has(id)) { const found = topic(id); seen.set(id, found ? Promise.all([orderOf(found), outside(found)]).then(([o, away]) => ({ found, allow: rule(found), outside: away, ...o }), () => null) : Promise.resolve(null)); } return seen.get(id); };
   }
   const setStamp = dir => { const s = statSync(path.join(dir, 'questions.json')); return `${s.mtimeMs}:${s.size}`; };
   const inBatches = async (all, work) => { const out = []; for (let i = 0; i < all.length; i += 24) out.push(...await Promise.all(all.slice(i, i + 24).map(work))); return out; };
@@ -406,18 +444,18 @@ export function site(project, onPhone = phonePictures()) {
         const sorted = all.sort((a, b) => (place(a) < place(b) ? 1 : -1)), rest = ask.get('before') ? sorted.filter(r => place(r) < ask.get('before')) : sorted, page = rest.slice(0, limit);
         const one = byTopic(rule), shown = await inBatches(page, async row => {
           const at = await one(row.id);
-          if (!at) return row;
+          if (!at) return { ...row, outside: true };
           const opens = await stillOpens(at.found.home, at.set, row), [img] = opens ? picturesOf(at.set.questions.find(q => q.id === row.question)).keys() : [], picture = img && await shot(at.found, at.all, img, at.allow);
-          return { ...row, ...(opens !== undefined && { opens }), ...(picture && { picture, questions: setStamp(at.found.dir) }) };
+          return { ...row, outside: at.outside, ...(opens !== undefined && { opens }), ...(picture && { picture, questions: setStamp(at.found.dir) }) };
         });
         return json(res, 200, { rows: shown, next: rest.length > limit ? place(page.at(-1)) : null });
       }
       if (id === '_decisions' && get) {
         const one = byTopic(rule), decisions = await inBatches(await decided(), async ({ habit, ...row }) => {
           const at = await one(row.id);
-          if (!at) return row;
+          if (!at) return { ...row, outside: true };
           const image = row.picture && await shot(at.found, at.all, row.picture, at.allow), then = image && row.seq && (await copyOf(project, row.id, row.round, row.seq))?.pictures?.[row.picture];
-          return { ...row, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }) };
+          return { ...row, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }) };
         });
         return json(res, 200, { decisions, rules: await rules.read() });
       }
@@ -446,7 +484,7 @@ export function site(project, onPhone = phonePictures()) {
       const found = topic(id);
       if (!found) return send(res, 404, 'No picks page named ' + id);
       const { home, dir } = found, file = path.join(dir, 'questions.json');
-      const stamp = () => { const s = statSync(file); return `${s.mtimeMs}:${s.size}`; };
+      const stamp = () => setStamp(dir);
       const load = async () => { const set = await readJSON(file); return [set, await delivery.withDraft(id, set, await savedAnswers(dir))]; };
       const canPark = () => !phone && lstatSync(dir).isDirectory() && lstatSync(file).isFile();
       if (post && (req.headers['content-type']?.split(';')[0] !== 'application/json' || !req.headers.origin)) return send(res, 403, 'Not here');
@@ -462,7 +500,8 @@ export function site(project, onPhone = phonePictures()) {
           if (!picture) return phone ? send(res, 404, 'Not found') : send(res, 403, 'Only on the Mac');
         }
         // An older Picks doesn't know `for`, and gives the picture out anyway. This says the check was made.
-        const give = (data, type) => { if (whose.length) res.setHeader('X-Picture-For', 'phone'); return send(res, 200, data, type); };
+        const away = whose.length ? await outside(found) : false;
+        const give = (data, type) => { if (whose.length) { res.setHeader('X-Picture-For', 'phone'); res.setHeader('X-Topic-Outside', String(away)); } return send(res, 200, data, type); };
         // A picture never runs scripts, even when it is opened on its own.
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
         const wide = Number(ask.get('w'));
@@ -472,6 +511,20 @@ export function site(project, onPhone = phonePictures()) {
           if (less) return give(less, 'image/avif');
         }
         return give(await readFile(picture), TYPES[path.extname(picture).toLowerCase()]);
+      }
+      // A question's prototype. Only the exact file the question names goes out, and only to be saved: nothing here opens it. The phone's own page has no way to play one.
+      if (what === 'play' && get && !phone) {
+        const whose = new URL(req.url, 'http://x').searchParams.getAll('for'), q = rest.length === 1 && readQuestions(dir).questions.find(q => q.id === rest[0]);
+        if (whose.length > 1 || (whose.length && whose[0] !== 'phone')) return send(res, 400, 'Only for=phone');
+        const file = q && playable(q) && playFile(home, q.play), real = file && await realpath(file).catch(() => null);
+        if (!real || !PLAYS.test(real)) return send(res, 404, 'Not found');
+        const checked = whose.length ? await rule(found).play(q) : real;
+        if (!checked) return send(res, 403, 'Only on the Mac');
+        const data = await readPlay(checked);
+        if (!data || hashText(data) !== q.play.hash) return send(res, 409, 'Not the file the question names');
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'"); res.setHeader('Content-Disposition', 'attachment; filename="prototype.html"'); res.setHeader('X-Play-Hash', q.play.hash);
+        if (whose.length) { res.setHeader('X-Play-For', 'phone'); res.setHeader('X-Topic-Outside', String(await outside(found))); }
+        return send(res, 200, data, 'application/octet-stream');
       }
       if (rest.length && what !== 'round') return send(res, 404, 'Not found');
       if (what === 'stamp' && get) {
@@ -489,7 +542,7 @@ export function site(project, onPhone = phonePictures()) {
           const file = pictureFile(home, img), { stamp: from, width, height } = file ? await measure(file) : { stamp: '', width: null, height: null }, size = { stamp: from, width, height }, given = !!size.stamp && !!await servable(found, img), forPhone = given && !!await allow(img);
           pictures[img] = { ...size, since: await since(kept?.[img], file), file: phone ? forPhone : given, phone: forPhone };
         });
-        return json(res, 200, { ...said, pictures });
+        return json(res, 200, { ...said, pictures, outside: await outside(found) });
       }
       if (['data', 'history'].includes(what) && get) {
         const now = stamp(), [set, answers] = await load(), data = pageData(dir, set, answers, what === 'history');
@@ -506,8 +559,13 @@ export function site(project, onPhone = phonePictures()) {
         // What is there and may not be shown on a phone.
         const allow = rule(found), cuts = (data.questions.heard ?? []).map(h => h.cut).filter(cut => cut && pictureFile(home, cut) && pictureStamp(pictureFile(home, cut)));
         const macOnly = (await inBatches([...new Set([...drawn, ...cuts])], async img => (await allow(img) ? null : img))).filter(Boolean);
+        // What is known about each prototype now: whether it is still the file its question names, how large it is, and whether a phone may have it.
+        const plays = Object.fromEntries((await inBatches((data.questions.questions ?? []).filter(playable), async q => {
+          const file = playFile(home, q.play), is = file && await playNow(file);
+          return [q.id, { ok: !!is && is.hash === q.play.hash, size: is?.size ?? null, phone: !!is && !!await allow.play(q) }];
+        })));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), pictures, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), pictures, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
@@ -520,7 +578,11 @@ export function site(project, onPhone = phonePictures()) {
         return result ? json(res, 200, result) : send(res, 409, 'It changed since.');
       }
       if (what === 'looked' && post) {
-        const body = await readBody(req);
+        const body = await readBody(req), several = body.prints ?? (body.to === 'removed' && typeof body.question === 'string' ? { [body.question]: body.print } : undefined);
+        if (several !== undefined) {
+          if (!['removed', 'back'].includes(body.to) || !several || typeof several !== 'object' || !Object.keys(several).length || !Object.values(several).every(p => typeof p === 'string')) return send(res, 400, 'Unknown action');
+          const result = await lookAway(found, { ...body, prints: several }, stamp); return json(res, result.saved ? 200 : 409, result);
+        }
         if (!['good', 'back', 'again'].includes(body.to) || typeof body.question !== 'string') return send(res, 400, 'Unknown action');
         if (body.to !== 'again') { const result = await look(found, body, stamp); return json(res, result.saved ? 200 : 409, result); }
         const [set, answers] = await load(), q = looksNow(set).find(item => item.id === body.question);
@@ -564,7 +626,9 @@ export function site(project, onPhone = phonePictures()) {
           if (body.expectedSeq !== current || !Number.isSafeInteger(seq) || seq <= current) return refuse('Reload the saved picks first.');
           if (body.expectedCanceled !== undefined && body.expectedCanceled !== canceledStamp(was)) return refuse('Something here was canceled or brought back since.');
           if (body.stamp !== undefined && body.stamp !== stamp()) return refuse('The questions changed since.');
-          const source = revisitsHistory(set, body) ? readQuestions(dir, set) : set, next = clean(source, body);
+          const source = revisitsHistory(set, body) ? readQuestions(dir, set) : set, 
+            // A page from before settings were kept doesn't send any. Leaving them out is not taking them back.
+            next = clean(source, { ...body, tried: body.tried ?? before?.tried });
           // Refuse a partial save rather than drop someone's words.
           const lostNote = Object.entries(body.notes ?? {}).some(([key, text]) => next.notes[key] !== String(text).trim());
           const lostMark = Object.entries(body.marks ?? {}).some(([key, list]) => list.some((mark, i) => next.marks[key]?.[i]?.text !== String(mark.text).trim()));

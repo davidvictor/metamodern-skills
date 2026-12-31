@@ -2,7 +2,7 @@
 import { answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
-export { answered, canceledAt, canceledStamp, lookedStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
+export { answered, canceledAt, canceledStamp, lookedStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, openQuestions, opts, sourceLink, step, triedOn, whereOf } from "../../../scripts/lib/rules.mjs";
 export type { Answers, Cur, Heard, Mark, Opt, Pic, Design, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
 
 /** Whose picks these are, and the project's colors. The server fills this in from picks.config.json. */
@@ -15,14 +15,16 @@ export const project: Project = (window as { picksProject?: Project }).picksProj
 export type Stance = "pick" | "further" | "more" | "no";
 export type Band = "open" | "changing" | "settled" | "gone";
 
-export const emptyCur = (): Cur => ({ picks: {}, explore: {}, notes: {}, more: {}, no: {}, none: [], decided: [], marks: {}, notWhatIMeant: [] });
+export const emptyCur = (): Cur => ({ picks: {}, explore: {}, notes: {}, more: {}, no: {}, none: [], decided: [], marks: {}, notWhatIMeant: [], tried: {} });
 export const fromRound = (r: Round | undefined): Cur => JSON.parse(JSON.stringify({
   picks: r?.picks ?? {}, explore: r?.explore ?? {}, notes: r?.notes ?? {}, more: r?.more ?? {}, no: r?.no ?? {}, none: r?.none ?? [], decided: r?.decided ?? [],
-  marks: r?.marks ?? {}, notWhatIMeant: r?.notWhatIMeant ?? [],
+  marks: r?.marks ?? {}, notWhatIMeant: r?.notWhatIMeant ?? [], tried: r?.tried ?? {},
 }));
 export function esc(s: unknown): string {
   return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>)[c]);
 }
+/** The same text without its markup. */
+export const plain = (t: string) => t.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1");
 /** Plain text with **bold** and [words](https://link). Nothing else is read as markup. */
 /** A list of short sentences as one line. One without an ending gets a semicolon before the next. */
 const ends = (s: string) => /[.!?…:;]["”’)]*$/.test(s.replace(/\*+$/, "").replace(/\[([^\]]+)\]\([^)]*\)$/, "$1").replace(/\*+$/, ""));
@@ -68,12 +70,12 @@ export function glance(q: Question, c: Cur): { glyph: Glyph; label: string } {
 }
 
 /** Each finished thing in this round: what it shows now, whether it was looked at, and where the message about it is. */
-export type Look = { print: string; looked: { at: string; how: "good" | "comment" | "answered" | "cleared" } | null; before?: { at: string; how: "good" | "comment" } | null; telling: "soon" | "sent" | "waiting" | "unconfirmed" | null };
+export type Look = { print: string; looked: { at: string; how: "good" | "comment" | "answered" | "cleared" | "removed" } | null; before?: { at: string; how: "good" | "comment" } | null; telling: "soon" | "sent" | "waiting" | "unconfirmed" | null };
 export type Looks = Record<string, Look>;
 /** What became of a finished thing from a round that has passed. */
 export function lookWord(q: Question, A: Answers): string {
   const how = A.looked?.[q.id]?.how;
-  const words: Record<string, string> = { good: "Looks good", answered: "Sent with your answer", cleared: "Cleared" };
+  const words: Record<string, string> = { good: "Looks good", answered: "Sent with your answer", cleared: "Cleared", removed: "Removed" };
   return words[how ?? ""] ?? (Object.values(A.rounds ?? {}).some(rd => answered(q, rd)) ? "Commented" : "Shown");
 }
 /** The view of one set at one moment: what band each question is in. */
@@ -97,7 +99,7 @@ export class SetView {
     if ((q.round || 1) === this.R) {
       // One tapped on this visit stays where it is, so Undo is right there.
       const how = q.kind === "look" && !this.tapped.has(q.id) && !answered(q, this.cur) && this.looks[q.id]?.looked?.how;
-      return how === "good" || how === "answered" || how === "cleared" ? "settled" : "open";
+      return how === "good" || how === "answered" || how === "cleared" || how === "removed" ? "settled" : "open";
     }
     if (q.kind === "look") return "settled";
     if (this.reopened[q.id] || answered(q, this.cur)) return this.earlier(q) ? "changing" : "open";

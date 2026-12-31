@@ -1,0 +1,259 @@
+import "./tokens.elyx" as c
+import "./icons/drop.svg" as svgDrop
+
+export plantRow = frame {
+  doc: "One plant that needs water today.",
+  left: 1000px,
+  top: 0px,
+  width: 370px,
+  height: 72px,
+  layout: {stack: {align-items: .center, item-gap: 14px}},
+  padding: [0px, 16px],
+  children: [spot, words],
+
+  spot = frame {
+    width: 40px,
+    height: 40px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.ink.page,
+    corner-radius: 20px,
+    children: drop,
+
+    drop = asset {
+      width: 22px,
+      height: 22px,
+      fill: c.ink.leaf,
+      contents: svgDrop
+    }
+  }
+
+  words = frame {
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [name, much],
+
+    name = text {
+      contents: "Boston fern",
+      fill: c.ink.text,
+      font-family: "SF Pro Text",
+      font-style: "Medium",
+      font-size: 17px,
+      line-height: 1.3,
+      letter-spacing: -1%
+    }
+
+    much = text {
+      contents: "Two cups",
+      fill: c.ink.soft,
+      font-family: "SF Pro Text",
+      font-style: "Regular",
+      font-size: 15px,
+      line-height: 1.35
+    }
+  }
+}
+
+export wateringPage = frame {
+  doc: "The plants that need water today. A tap on one opens its card.",
+  left: 0px,
+  top: 0px,
+  width: 402px,
+  height: 874px,
+  fill: c.ink.page,
+  overflow: .clip,
+  children: [head, plants],
+
+  head = frame {
+    left: 20px,
+    top: 84px,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [day, count],
+
+    day = text {
+      contents: "Wednesday",
+      fill: c.ink.text,
+      font-family: "SF Pro Text",
+      font-style: "SemiBold",
+      font-size: 32px,
+      line-height: 1.15,
+      letter-spacing: -3%
+    }
+
+    count = text {
+      contents: "Five plants to water",
+      fill: c.ink.soft,
+      font-family: "SF Pro Text",
+      font-style: "Regular",
+      font-size: 17px,
+      line-height: 1.4
+    }
+  }
+
+  plants = frame {
+    left: 16px,
+    top: 172px,
+    width: 370px,
+    layout: {stack: {direction: .column}},
+    fill: c.ink.card,
+    corner-radius: 24px,
+    padding: [6px, 0px],
+    children: [fern, monstera, basil, orchid, ivy],
+
+    fern = frame : plantRow {}
+
+    monstera = frame : plantRow {
+      words {
+        name {
+          contents: "Monstera"
+        }
+
+        much {
+          contents: "Three cups"
+        }
+      }
+    }
+
+    basil = frame : plantRow {
+      words {
+        name {
+          contents: "Basil"
+        }
+
+        much {
+          contents: "One cup, before noon"
+        }
+      }
+    }
+
+    orchid = frame : plantRow {
+      words {
+        name {
+          contents: "Orchid"
+        }
+
+        much {
+          contents: "Two ice cubes"
+        }
+      }
+    }
+
+    ivy = frame : plantRow {
+      words {
+        name {
+          contents: "Ivy"
+        }
+
+        much {
+          contents: "Half a cup"
+        }
+      }
+    }
+  }
+}
+
+export plantCard = frame {
+  doc: "A plant's own card, all the way open.",
+  left: 1000px,
+  top: 200px,
+  width: 386px,
+  height: 560px,
+  fill: c.ink.card,
+  corner-radius: 36px,
+  shadow: {drop-shadow: {color: c.ink.shade, offset: point(0px, 10px), blur-radius: 40px}},
+  overflow: .clip,
+  children: [grab, words, done, notes],
+
+  grab = frame {
+    left: 175px,
+    top: 8px,
+    width: 36px,
+    height: 5px,
+    fill: c.ink.handle,
+    corner-radius: 2.5px
+  }
+
+  words = frame {
+    left: 24px,
+    top: 36px,
+    width: 338px,
+    layout: {stack: {direction: .column, item-gap: 6px}},
+    children: [plant, how],
+
+    plant = text {
+      contents: "Boston fern",
+      width: 338px,
+      fill: c.ink.text,
+      font-family: "SF Pro Text",
+      font-style: "SemiBold",
+      font-size: 26px,
+      line-height: 1.2,
+      letter-spacing: -2.6%
+    }
+
+    how = text {
+      contents: "Two cups, around the edge of the pot. Let it drain before you put it back.",
+      width: 338px,
+      fill: c.ink.soft,
+      font-family: "SF Pro Text",
+      font-style: "Regular",
+      font-size: 17px,
+      line-height: 1.42
+    }
+  }
+
+  done = frame {
+    left: 24px,
+    top: 166px,
+    width: 338px,
+    height: 52px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.ink.leaf,
+    corner-radius: 26px,
+    children: say,
+
+    say = text {
+      contents: "Watered",
+      fill: c.ink.on-leaf,
+      font-family: "SF Pro Text",
+      font-style: "SemiBold",
+      font-size: 17px,
+      line-height: 1.3
+    }
+  }
+
+  notes = frame {
+    left: 24px,
+    top: 260px,
+    width: 338px,
+    layout: {stack: {direction: .column, item-gap: 10px}},
+    children: [title, one, two],
+
+    title = text {
+      contents: "Notes",
+      fill: c.ink.text,
+      font-family: "SF Pro Text",
+      font-style: "Medium",
+      font-size: 17px,
+      line-height: 1.3
+    }
+
+    one = text {
+      contents: "Likes the window in the hall better than the kitchen.",
+      width: 338px,
+      fill: c.ink.soft,
+      font-family: "SF Pro Text",
+      font-style: "Regular",
+      font-size: 16px,
+      line-height: 1.42
+    }
+
+    two = text {
+      contents: "New pot in the spring.",
+      width: 338px,
+      fill: c.ink.soft,
+      font-family: "SF Pro Text",
+      font-style: "Regular",
+      font-size: 16px,
+      line-height: 1.42
+    }
+  }
+}

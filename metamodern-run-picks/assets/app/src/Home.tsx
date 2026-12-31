@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, Clock, Link2, LoaderCircle, MessageSquare, Minus, PanelLeft, Pause, Search, Send, Undo2, X } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
-import { ConfirmCancel, RowMenu, putBack } from "./Cancel";
+import { ConfirmCancel, RowMenu, cancelIt, putBack, remove, removeLooks, toRemove } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { Html } from "./Question";
 import { setTabIcon } from "./tabIcon";
@@ -25,7 +25,7 @@ type Done = { id: string; title: string; area: string; at: string; tools: boolea
 type Board = { cards: Card[]; finished: Done[]; tools: string[]; at: string | null; stale: boolean; quiet: number };
 type Decision = { id: string; round: number; at: string; title: string; area: string | null; yes: boolean; lines: { title: string; answer: string; words: string[] }[]; picture: string | null; canceled?: boolean };
 /** Something finished that the person looked at, whatever round it was in. */
-type Seen = { id: string; title: string; question: string; name: string; round: number; at: string; how: "good" | "comment" | "answered" | "cleared"; words?: string[] };
+type Seen = { id: string; title: string; question: string; name: string; round: number; at: string; how: "good" | "comment" | "answered" | "cleared" | "removed"; words?: string[] };
 type Rule = { id: string; text: string; on: boolean; said?: string; at?: string };
 type Ask = { stamp: string; questions: QuestionSet & { ask?: { kind: string; quote?: string; names?: string[] } }; answers: Answers; pictures: Record<string, string>; sizes: Record<string, [number, number]>; recipient: { name: string } | null };
 
@@ -80,7 +80,6 @@ function missedText(missed: { title: string }[]) {
 type Pending = { id: string; text: string; undo: () => Promise<void>; send: (last?: boolean) => Promise<void> };
 
 type Listed = (query: string, onCancel: (what: Canceling) => void, turn: number) => ReactNode;
-const letGo = (r: Row): Canceling => ({ id: r.id, round: r.round, title: r.ask ? r.title : r.question && r.open === 1 ? r.question : r.title, count: r.open, unsent: r.pending, who: r.requester ?? null, waiting: r.needs > 0 });
 
 export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) {
   const [canceling, setCanceling] = useState<Canceling | null>(null), [turn, setTurn] = useState(0);
@@ -124,9 +123,18 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     note(r?.ok ? text : "That didn’t work. Nothing changed."); await refresh();
   };
 
+  /** Reads the topic first, so the box asks about what is there now, not what this list showed a moment ago. */
+  const ask = async (id: string, look = false) => {
+    const what = await toRemove(id, look).catch(() => undefined);
+    if (what) return setCanceling(what);
+    note(what === null ? "There’s nothing left to remove." : "Couldn’t open it. Try again."); await refresh();
+  };
+  const gone = useRef<Awaited<ReturnType<typeof removeLooks>> | null>(null);
+  const send = async (what: Canceling) => { if (!what.look) return cancelIt(what); gone.current = await removeLooks(what); return { at: "" }; };
   const canceled = async (what: Canceling, at: string) => {
     setCanceling(null); setTurn(n => n + 1); await refresh();
-    note("Canceled", () => { setToast(null); void putBack(what.id, { at }).then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Try it from Decisions.")); });
+    if (what.look) { const { went, stayed, undo } = gone.current!; if (!went) return note("It was already off the list."); return note(stayed ? `Removed. ${stayed} stayed, because it changed or can’t be opened.` : "Removed", () => { setToast(null); void undo().then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Open it to see it as it is now.")); }); }
+    note("Removed", () => { setToast(null); void putBack(what.id, { at }).then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Try it from Decisions.")); });
   };
   const rows = data?.rows ?? [], held = pending.current?.id;
   const needs = rows.filter(r => needsNow(r) && r.id !== held), wait = rows.filter(r => canWait(r) && r.id !== held), see = rows.filter(r => toSee(r) && r.id !== held).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)), notSent = rows.filter(r => unsent(r) && r.id !== held);
@@ -155,11 +163,11 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     <h1>{missed && !needs.length ? "Something may need you" : (COUNT[needs.length] ?? `${needs.length} things need`) + " you"}</h1>
     {missed && <p className="h-bad" role="status">{missedText(missed)}</p>}
     {failed && <p className="h-bad" role="status">Couldn’t reach Picks. This is what it said last.</p>}
-    {needs.length ? <Group>{needs.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>
+    {needs.length ? <Group>{needs.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => void ask(r.id)} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => void ask(r.id)} />)}</Group>
       : !missed && <div className="h-group h-calm"><b>You’re done for now</b><span className="muted">Everything below can wait.</span></div>}
-    {!!wait.length && <Group title="When you have time">{wait.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>}
-    <ToSee rows={see} />
-    {!!notSent.length && <Group title="Answered, but not sent">{notSent.map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: "Cancel these answers…", run: () => setCanceling(letGo(r)) }]}><div className="h-row" data-set={r.id}><Thumb r={r} /><span className="h-main"><a className="h-t" href={url(r.id)}>{r.title}</a><span className="h-m">{[r.area, r.date.replace(/, \d{4}$/, "")].filter(Boolean).join(" · ")}</span></span>
+    {!!wait.length && <Group title="When you have time">{wait.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => void ask(r.id)} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => void ask(r.id)} />)}</Group>}
+    <ToSee rows={see} onRemove={r => void ask(r.id, true)} />
+    {!!notSent.length && <Group title="Answered, but not sent">{notSent.map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(() => void ask(r.id))]}><div className="h-row" data-set={r.id}><Thumb r={r} /><span className="h-main"><a className="h-t" href={url(r.id)}>{r.title}</a><span className="h-m">{[r.area, r.date.replace(/, \d{4}$/, "")].filter(Boolean).join(" · ")}</span></span>
       <Button type="button" size="sm" variant="secondary" onClick={() => void sendDraft(r, note, refresh)}>Send</Button></div></RowMenu>)}</Group>}
     {!!(done.length || data.offers.length) && <section className="h-sec"><h2>Done for you</h2>
       {data.offers.map(o => <div className="h-offer" key={o.id}><b>Stop asking about this?</b><span>{o.text}. You’ve said yes {o.count} times in a row, and you’d still see each one here.</span>
@@ -177,10 +185,10 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     <div className="h-shell">
       {tab === "inbox" && side && !searching && <Side needs={needs} wait={wait} unsent={notSent} current={current} onJump={jump} />}
       <main className={"main solo" + (tab === "board" ? " h-wide" : "")}>
-        {searching ? archive(find, setCanceling, turn) : tab === "board" && data?.board ? <BoardTab rows={rows} /> : tab === "decisions" ? <Decisions act={act} archive={by => archive(by, setCanceling, turn)} turn={turn} onBack={(id, at) => void putBack(id, { at }).then(() => { note("It’s back"); setTurn(n => n + 1); return refresh(); }, () => note("That didn’t work. Nothing changed."))} /> : inbox}
+        {searching ? archive(find, what => void ask(what.id), turn) : tab === "board" && data?.board ? <BoardTab rows={rows} /> : tab === "decisions" ? <Decisions act={act} archive={by => archive(by, what => void ask(what.id), turn)} turn={turn} onBack={(id, at) => void putBack(id, { at }).then(() => { note("It’s back"); setTurn(n => n + 1); return refresh(); }, () => note("That didn’t work. Nothing changed."))} /> : inbox}
       </main>
     </div>
-    {canceling && <ConfirmCancel what={canceling} onClose={() => setCanceling(null)} onDone={at => void canceled(canceling, at)} />}
+    {canceling && <ConfirmCancel what={canceling} send={send} onClose={() => { setCanceling(null); void refresh(); }} onDone={at => void canceled(canceling, at)} />}
     {toast && <div className="h-toast" role="status">{toast.text}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}</div>}
   </div>;
 }
@@ -198,15 +206,15 @@ function InboxRow({ r, onOpen, onCancel }: { r: Row; onOpen?: () => void; onCanc
   const about = r.ask ? KIND[r.ask] : `${r.exploring ? "Exploring, round" : "Round"} ${r.round}${r.ideas ? `, ${r.ideas} ${r.exploring ? "ideas" : "options"}` : ""}`;
   const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span>{r.delivery === "waiting" && r.detail && <span className="h-st stuck">{stateIcon("stuck")}{stands(r)!.text}</span>}</span></>;
   const row = onOpen ? <button type="button" className="h-row" data-set={r.id} onClick={onOpen}>{inside}<ChevronDown {...I} /></button> : <a className="h-row" data-set={r.id} href={url(r.id)}>{inside}<ChevronRight {...I} /></a>;
-  return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: r.open > 1 ? `Cancel ${r.open} questions…` : "Cancel this question…", run: onCancel }]}>{row}</RowMenu>;
+  return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(onCancel)]}>{row}</RowMenu>;
 }
 
 /** Finished work to look at when there is time, newest first. */
-function ToSee({ rows }: { rows: Row[] }) {
+function ToSee({ rows, onRemove }: { rows: Row[]; onRemove: (r: Row) => void }) {
   const [all, setAll] = useState(false), most = 6;
   if (!rows.length) return null;
-  return <Group title="To look at">{(all ? rows : rows.slice(0, most)).map(r => <a className="h-row" key={r.id} data-set={r.id} data-see href={url(r.id)}><Thumb r={r} /><span className="h-main"><span className="h-t">{r.title}</span>
-    <span className="h-m">{[r.area, `${r.look} to look at`, r.lookAgain ? (r.lookAgain === r.look ? "new version" : `${r.lookAgain} new version${r.lookAgain > 1 ? "s" : ""}`) : null, r.requester].filter(Boolean).join(" · ")}</span></span><ChevronRight {...I} /></a>)}
+  return <Group title="To look at">{(all ? rows : rows.slice(0, most)).map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(() => onRemove(r))]}><a className="h-row" data-set={r.id} data-see href={url(r.id)}><Thumb r={r} /><span className="h-main"><span className="h-t">{r.title}</span>
+    <span className="h-m">{[r.area, `${r.look} to look at`, r.lookAgain ? (r.lookAgain === r.look ? "new version" : `${r.lookAgain} new version${r.lookAgain > 1 ? "s" : ""}`) : null, r.requester].filter(Boolean).join(" · ")}</span></span><ChevronRight {...I} /></a></RowMenu>)}
     {!all && rows.length > most && <button type="button" className="h-row h-all" onClick={() => setAll(true)}><span className="h-main">Show all {rows.length}</span><ChevronDown {...I} /></button>}</Group>;
 }
 
@@ -249,7 +257,7 @@ function AskItem({ r, hold, act, note, onCancel }: { onCancel: () => void; r: Ro
   const ask = d.questions.ask, go = q.kind === "go", send = r.ask === "words", hasPictures = !!q.pictures?.length;
   return <article className="h-item" data-set={r.id} aria-label={r.title}>
     <div className="h-ih"><div><p className="h-m">{[r.area, r.ask && KIND[r.ask]].filter(Boolean).join(" · ")}</p><h3>{r.title}</h3></div>
-      <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: "Cancel this question…", run: onCancel }]} /></div>
+      <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(onCancel)]} /></div>
     {hasPictures && <div className="h-shots">{q.pictures!.map(p => { const size = d.sizes[p.img]; return <figure key={p.img}>
       <div className={"h-shot" + (no ? " pointing" : "")} style={size ? { aspectRatio: size.join(" / "), maxWidth: size[0] } : undefined} onClick={e => point(p.img, e)}>
         <img src={file(r.id, p.img)} alt={p.alt ?? p.caption ?? r.title} />
@@ -317,7 +325,7 @@ function SeenList({ turn }: { turn: number }) {
   const [rows, setRows] = useState<Seen[] | null>(null), [next, setNext] = useState<string | null>(null), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false);
   const read = (before: string | null) => { setBusy(true); return load<{ rows: Seen[]; next: string | null }>("/picks/_looked?limit=60" + (before ? "&before=" + encodeURIComponent(before) : "")).then(d => { setRows(was => [...(before ? was ?? [] : []), ...d.rows]); setNext(d.next); setFailed(false); }, () => setFailed(true)).finally(() => setBusy(false)); };
   useEffect(() => { void read(null); }, [turn]); // eslint-disable-line react-hooks/exhaustive-deps
-  const days: [string, Seen[]][] = [], how = { good: "Looks good", comment: "Commented", answered: "Sent with your answer", cleared: "Cleared" };
+  const days: [string, Seen[]][] = [], how = { good: "Looks good", comment: "Commented", answered: "Sent with your answer", cleared: "Cleared", removed: "Removed" };
   for (const s of rows ?? []) { const name = day(s.at), last = days.at(-1); if (last?.[0] === name) last[1].push(s); else days.push([name, [s]]); }
   return <div className="h-stack">{failed && <p className="h-bad" role="status">Couldn’t load it. Try again in a moment.</p>}
     {!rows ? !failed && <p className="muted">Loading</p> : !rows.length ? <p className="muted">Nothing yet. Finished work shows up here once it’s off your list.</p>

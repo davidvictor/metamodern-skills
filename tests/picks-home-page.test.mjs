@@ -254,29 +254,29 @@ test("PV-10 something old is let go of after a question, from the dots or a righ
     const p = await page(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {}), box = p.locator("dialog[data-confirm]"), row = p.locator('div.h-row[data-set="sign"]')
     await p.getByRole("button", { name: "More for A sign for the window" }).click()
     await snap(p, "cancel-menu" + (phone ? "-phone" : ""), false)
-    await p.getByRole("menuitem", { name: /Cancel these answers/ }).click()
+    await p.getByRole("menuitem", { name: /^Remove/ }).click()
     await box.waitFor(); await p.waitForTimeout(250); await snap(p, "cancel-ask" + (phone ? "-phone" : ""), false)
-    assert.equal(await p.evaluate(() => document.activeElement.textContent), "Keep them", "the safe answer has the focus")
+    assert.equal(await p.evaluate(() => document.activeElement.textContent), "Keep it", "the safe answer has the focus")
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
-    await box.getByRole("button", { name: "Keep them" }).click()
+    await box.getByRole("button", { name: "Keep it" }).click()
     assert.ok(await row.isVisible(), "nothing changes until the person says so")
     if (phone) await p.getByRole("button", { name: "More for A sign for the window" }).click(); else await row.click({ button: "right", position: { x: 200, y: 20 } })
-    await p.getByRole("menuitem", { name: /Cancel these answers/ }).click(); await box.locator("[data-confirm-yes]").click()
+    await p.getByRole("menuitem", { name: /^Remove/ }).click(); await box.locator("[data-confirm-yes]").click()
     await row.waitFor({ state: "detached" })
     await p.getByRole("button", { name: "Undo" }).click(); await row.waitFor()
-    await p.getByRole("button", { name: "More for A sign for the window" }).click(); await p.getByRole("menuitem", { name: /Cancel these answers/ }).click(); await box.locator("[data-confirm-yes]").click(); await row.waitFor({ state: "detached" })
-    await p.locator(".h-tabs").getByText("Decisions").click(); await p.getByText("Canceled before it was sent").waitFor(); await snap(p, "cancel-decisions" + (phone ? "-phone" : ""), false)
-    await p.getByRole("button", { name: "Put back" }).click(); await p.getByText("Canceled before it was sent").waitFor({ state: "detached" })
+    await p.getByRole("button", { name: "More for A sign for the window" }).click(); await p.getByRole("menuitem", { name: /^Remove/ }).click(); await box.locator("[data-confirm-yes]").click(); await row.waitFor({ state: "detached" })
+    await p.locator(".h-tabs").getByText("Decisions").click(); await p.getByText("Removed before it was sent").waitFor(); await snap(p, "cancel-decisions" + (phone ? "-phone" : ""), false)
+    await p.getByRole("button", { name: "Put back" }).click(); await p.getByText("Removed before it was sent").waitFor({ state: "detached" })
     assert.deepEqual(p.errors, []); await p.context().close()
   }
   // One question on a topic's own page.
   const p = await page(); await p.goto(at + "/homepage-hero", { waitUntil: "networkidle" }); const card = p.locator("section.q").filter({ has: p.locator(".q-state .st-open") }).first(), name = await card.getAttribute("data-q"), before = await p.locator("section.q[data-q]").count()
-  await card.locator("[data-dots]").click(); await p.getByRole("menuitem", { name: /Cancel this question/ }).click(); await p.locator("dialog[data-confirm]").waitFor(); await p.waitForTimeout(250); await p.screenshot(shots ? { path: path.join(shots, "cancel-topic.png") } : {})
+  await card.locator("[data-dots]").click(); await p.getByRole("menuitem", { name: /^Remove/ }).click(); await p.locator("dialog[data-confirm]").waitFor(); await p.waitForTimeout(250); await p.screenshot(shots ? { path: path.join(shots, "cancel-topic.png") } : {})
   await p.locator("[data-confirm-yes]").click(); await p.locator("[data-canceled]").waitFor(); await p.locator(`#q-${name}`).waitFor({ state: "detached" })
   assert.equal(await p.locator("section.q[data-q]").count(), before - 1, "only that one")
   // The same page, already open somewhere else, notices by itself.
   const other = await page(); await other.goto(at + "/homepage-hero", { waitUntil: "networkidle" }); assert.equal(await other.locator(`#q-${name}`).count(), 0)
-  await p.locator("#settled summary").click(); await p.locator("#settled").getByText(/^Canceled /).waitFor(); await snap(p, "cancel-settled"); await p.locator(`[data-put-back="${name}"]`).click(); await p.locator(`#q-${name}`).waitFor()
+  await p.locator("#settled summary").click(); await p.locator("#settled").getByText(/^Removed /).waitFor(); await snap(p, "cancel-settled"); await p.locator(`[data-put-back="${name}"]`).click(); await p.locator(`#q-${name}`).waitFor()
   await other.locator(`#q-${name}`).waitFor({ timeout: 9000 }); await other.context().close()
   assert.deepEqual(p.errors, []); await p.context().close()
 })
@@ -325,4 +325,49 @@ test("PV-16 the inbox never says all is done when something could not be opened"
   await warned.waitFor({ state: "detached", timeout: 9000 })
   await fs.chmod(file("cart"), 0o600)
   assert.deepEqual(p.errors, []); await p.context().close()
+})
+
+test("PV-17 finished work is removed after a question, from the list or from its own page, and comes back", async t => {
+  if (!need(t)) return
+  const dir = path.join(root, "picks/cards"); await fs.mkdir(path.join(dir, "img"), { recursive: true }); await fs.copyFile(path.join(root, "picks/homepage-hero/img/hero-a.svg"), path.join(dir, "img/a.svg"))
+  await fs.writeFile(path.join(dir, "questions.json"), JSON.stringify({ title: "The cards", round: 1, waiting: [], meanwhile: "x", questions: ["one", "two"].map(id => ({ id, round: 1, kind: "look", title: "Card " + id, pictures: [{ img: "img/a.svg" }] })) }))
+  const how = async () => { const { looks } = await (await fetch(at + "/cards/data")).json(); return ["one", "two"].map(id => looks[id].looked?.how ?? null) }
+  for (const phone of [false, true]) {
+    const p = await page(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {}), box = p.locator("dialog[data-confirm]"), row = p.locator('[data-see][data-set="cards"]')
+    await row.waitFor(); await p.getByRole("button", { name: "More for The cards" }).click(); await snap(p, "remove-menu" + (phone ? "-phone" : ""), false); await p.getByRole("menuitem", { name: /^Remove/ }).click()
+    await box.waitFor(); await p.waitForTimeout(250); await snap(p, "remove-ask" + (phone ? "-phone" : ""), false); assert.match(await box.innerText(), /Remove “The cards”[^]*won’t count as “Looks good”/)
+    await p.keyboard.press("Enter"); await box.waitFor({ state: "detached" }).catch(() => {}); assert.deepEqual(await how(), [null, null], "Return alone never removes")
+    await p.getByRole("button", { name: "More for The cards" }).click(); await p.getByRole("menuitem", { name: /^Remove/ }).click(); await box.locator("[data-confirm-yes]").click(); await row.waitFor({ state: "detached" }); assert.deepEqual(await how(), ["removed", "removed"])
+    await p.getByRole("button", { name: "Undo" }).click(); await row.waitFor(); assert.deepEqual(await how(), [null, null])
+    await p.goto(at + "/cards", { waitUntil: "networkidle" }); await p.locator("#q-one [data-dots]").click(); await p.getByRole("menuitem", { name: /^Remove/ }).click(); await box.locator("[data-confirm-yes]").click()
+    await p.locator('[data-looked="one"]').getByText("Removed").waitFor(); assert.deepEqual(await how(), ["removed", null]); await snap(p, "remove-page" + (phone ? "-phone" : ""), false)
+    await p.locator('[data-looked="one"] [data-look-undo]').click(); await p.locator('[data-looked="one"] [data-look-good]').waitFor(); assert.deepEqual(await how(), [null, null]); assert.deepEqual(p.errors, []); await p.context().close()
+  }
+})
+
+test("PV-18 what is asked, answered or finished while the box is open is never removed with the rest", async t => {
+  if (!need(t)) return
+  const look = id => ({ id, round: 1, kind: "look", title: "Card " + id, pictures: [{ img: `img/${id}.svg` }] }), one = id => ({ id, round: 1, kind: "one", title: `Which ${id}?`, options: [{ v: "a", name: "A" }, { v: "b", name: "B" }] })
+  const make = async (id, questions) => { const dir = path.join(root, "picks", id); await fs.mkdir(path.join(dir, "img"), { recursive: true }); for (const q of questions) if (q.pictures) await fs.copyFile(path.join(root, "picks/homepage-hero/img/hero-a.svg"), path.join(dir, q.pictures[0].img)); await fs.writeFile(path.join(dir, "questions.json"), JSON.stringify({ title: "All " + id, date: "December 30, 2026", round: 1, kind: "plan", waiting: [], meanwhile: "x", questions })) }
+  const data = async id => (await fetch(`${at}/${id}/data`)).json(), gone = async id => { const d = await data(id); return [...Object.keys(d.answers.canceled ?? {}), ...Object.entries(d.looks).filter(([, l]) => l.looked).map(([k]) => k)] }
+  const elsewhere = async (id, picks, notes) => assert.equal((await fetch(`${at}/${id}/answers`, { method: "POST", headers: { "content-type": "application/json", origin: new URL(at).origin }, body: JSON.stringify({ round: 1, expectedSeq: 0, seq: Date.now() * 1000, picks, notes }) })).status, 200)
+  const cases = { sheet: [look("one")], swap: [look("one")], quiz: [one("first")], other: [one("first")] }
+  for (const [id, questions] of Object.entries(cases)) for (const where of ["home", "own"]) await make(`${id}-${where}`, questions)
+  const p = await page(), box = p.locator("dialog[data-confirm]")
+  for (const [id, questions] of Object.entries(cases)) for (const where of ["home", "own"]) {
+    const name = `${id}-${where}`, title = questions[0].title
+    // The same change, on this case's own topic.
+    const happen = { sheet: () => make(name, [look("one"), look("two")]), swap: () => fs.writeFile(path.join(root, "picks", name, "img/one.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>'), quiz: () => make(name, [one("first"), one("second")]), other: () => elsewhere(name, { first: "a" }, { first: "Written on the phone" }) }[id]
+    await p.goto(where === "home" ? at : `${at}/${name}`, { waitUntil: "networkidle" })
+    if (where === "home") await p.getByRole("button", { name: "More for All " + name }).click(); else await p.locator(`#q-${questions[0].id} [data-dots]`).click()
+    await p.getByRole("menuitem", { name: /^Remove/ }).last().click(); await box.waitFor(); assert.ok((await box.innerText()).includes(`Remove “${title}”`), name)
+    await happen(); await p.waitForTimeout(where === "own" && id === "quiz" ? 5000 : 200) // Long enough for the page to look again by itself.
+    await p.locator("[data-confirm-yes]").click(); await box.getByRole("alert").waitFor({ timeout: 8000 }); assert.deepEqual(await gone(name), [], name + ": nothing went")
+    await box.getByRole("button", { name: "Keep it" }).click()
+    if (id === "other") assert.equal((await data(name)).answers.rounds[1].notes.first, "Written on the phone")
+    if (id === "quiz" && where === "own") await p.locator("#q-second").waitFor()
+  }
+  // Without anything new, exactly what the box asked about goes, and it says how many.
+  await make("sheet-home", [look("one"), look("two")]); await p.goto(at, { waitUntil: "networkidle" }); await p.getByRole("button", { name: "More for All sheet-home" }).click(); await p.getByRole("menuitem", { name: /^Remove/ }).click(); await box.waitFor(); assert.match(await box.innerText(), /These 2 finished things/)
+  await p.locator("[data-confirm-yes]").click(); await box.waitFor({ state: "detached" }); assert.deepEqual(await gone("sheet-home"), ["one", "two"]); assert.deepEqual([p.errors.length, p.errors.filter(e => !/status of 409/.test(e))], [8, []], "each was refused once"); await p.context().close()
 })
