@@ -375,6 +375,19 @@ test("PS-17 links open the app the person answers in, and say why when they open
     assert.deepEqual((await get("/picks/homepage-hero/app")).data, { name: "Counter", link: at + "/homepage-hero" })
     assert.match((await lines("start")).join("\n"), /localhost:\d+\/picks\n.*picks\.mjs link/)
 
+    // Put off for now, it isn't on the app's list.
+    await post(port, "/picks/_later", { id: "homepage-hero", until: "tomorrow" })
+    const off = await lines("link", "homepage-hero")
+    assert.match(off[0], picks); assert.match(off[1], /Sam put this topic off/)
+    await fs.rm(path.join(loadProject(root).state, "later.json"))
+    assert.deepEqual(await lines("link", "homepage-hero"), [at + "/homepage-hero"])
+
+    // One the app leaves out is named privately, and the line doesn't name the app.
+    assert.deepEqual(await lines("app", "--name", "Counter", "--at=" + at, "--without=homepage-hero"), ["Links open Counter: " + at, "Not for: homepage-hero"])
+    assert.deepEqual((await get("/picks/homepage-hero/app")).data, { why: "This topic is only on the Picks page." })
+    assert.match((await run(mine, root, "app", "--name", "Counter", "--at=" + at, "--without=no-such")).stderr, /No topic named no-such/)
+    await lines("app", "--name", "Counter", "--at=" + at)
+
     status = 502
     const down = await lines("link", "homepage-hero")
     assert.match(down[0], picks); assert.match(down[1], /^Counter doesn’t answer right now/)

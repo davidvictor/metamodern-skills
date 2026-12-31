@@ -110,7 +110,8 @@ The app has to use these addresses: `<at>/waiting` for the project's list, and `
 - nothing in the topic waits for the person, or it is parked
 - no conversation is connected to the round
 - the person has answers on the Picks page that aren't sent yet
-- the topic's folder really lies outside the project
+- the person put the topic off
+- the topic's folder really lies outside the project, or the app leaves the topic out. Name those with `--without=<topic>,<topic>`
 
 `picks start` still prints this computer's own address, for an app's preview pane.
 

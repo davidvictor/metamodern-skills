@@ -14,8 +14,8 @@ Set up
   example                                  two sample topics to try the page with
   phone [--https=443] | phone --off        open the pages on your phone through Tailscale
         [--pictures=<folder>]              also show pictures moved there, with a link left in their place
-  app --name "Name" --at=https://… | app --off
-                                           links open an app the person answers in, for what it can show
+  app --name "Name" --at=https://… [--without=topic,topic] | app --off
+                                           links open an app the person answers in, except for topics it leaves out
   install-browser                          one headless Chromium, for check and the comment cut-outs
 
 A round
@@ -55,7 +55,7 @@ Keep it tidy
   serve --keep                             for a login service: waits while another one runs`;
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
-  person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
+  person: { type: 'string' }, without: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
   'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, reply: { type: 'boolean' }, did: { type: 'boolean' }, 'answered-here': { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
@@ -298,13 +298,15 @@ const commands = {
   async app() {
     const project = loadProject(), { app, appAddress, saveApp } = await import('./lib/app-link.mjs');
     if (flags.off) saveApp(project, null);
-    else if (flags.name !== undefined || flags.at !== undefined) {
+    else if ([flags.name, flags.at, flags.without].some(f => f !== undefined)) {
       const at = appAddress(flags.at);
       if (!flags.name?.trim() || !at) throw Error('Give both: app --name "Name" --at=https://…, the address of this project in that app.');
-      saveApp(project, { name: flags.name.trim(), at });
+      const without = (flags.without ?? '').split(',').map(t => t.trim()).filter(Boolean);
+      for (const name of without) topicIn(project, name);
+      saveApp(project, { name: flags.name.trim(), at, ...(without.length && { without }) });
     }
     const to = app(project);
-    console.log(to ? `Links open ${to.name}: ${to.at}` : 'Links open the Picks page.');
+    console.log(to ? `Links open ${to.name}: ${to.at}${to.without.length ? `\nNot for: ${to.without.join(', ')}` : ''}` : 'Links open the Picks page.');
   },
   async 'install-browser'() {
     const { installBrowser } = await import('./lib/browser.mjs');

@@ -406,14 +406,18 @@ export function site(project, onPhone = phonePictures()) {
   /** What the rest of the work waits for: a branch someone said waits for this topic's branch, or a moving one it is part of. Only something put off until then needs it. */
   const heldBranches = async () => new Set((await board.board()).cards.flatMap(c => c.inside ? [...c.waits, c.branch] : c.waits));
   /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
+  /** Rows with what the person put off, and until when. Something that holds up other work now is never put off. */
+  async function withLater(list, off) {
+    const held = board && list.some(row => off[row.id]?.until === 'needed') ? await heldBranches() : new Set();
+    return list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null }));
+  }
   const homeData = oneAtATime(async () => {
     // One search of the folders and one look at each file for both lists. A project can have hundreds of topics, and this is asked all the time.
     const found = [...find().values()], once = stats();
     const [{ list, missed }, off, set, all, opens] = await Promise.all([listAll(found, once), later.read(), rules.read(), decided(undefined, found, once), inboxOpens()]);
     if (!opens) missed.push({ title: 'answers on their way to a conversation' });
-    const held = board && list.some(row => off[row.id]?.until === 'needed') ? await heldBranches() : new Set();
     const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
-    return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board, complete: !missed.length, missed };
+    return { rows: await withLater(list, off), offers: offers(asks, set), board: !!board, complete: !missed.length, missed };
   });
   /** Hold, Go on and Put back: a round of its own, already answered, sent to the conversation that did the work. */
   async function change(id, dir, to) {
@@ -559,8 +563,8 @@ export function site(project, onPhone = phonePictures()) {
         return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), shown: shownStamp(home, set), missing: await missingStamp(home, set, answers), received: receivedStamp(await receivedNow(id, set, answers)), recipient: await delivery.destination(id, set, seq) });
       }
       if (what === 'app' && get) {
-        const base = realpath(project.root), row = await rowOr(found, [], stats(), base);
-        return json(res, 200, await appLink(project, id, row));
+        const base = realpath(project.root), row = await rowOr(found, [], stats(), base), [now] = row ? await withLater([row], await later.read()) : [];
+        return json(res, 200, await appLink(project, id, now));
       }
       // One answer from before, as it was. It only reads.
       if (what === 'round' && rest.length === 1 && get) {
