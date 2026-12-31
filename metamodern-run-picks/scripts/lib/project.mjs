@@ -149,9 +149,10 @@ export function findTopics(project) {
     if (topics.has(id)) { if (realpathSync(topics.get(id).dir) !== realpathSync(dir)) twins.set(id + ' ' + realpathSync(dir), path.relative(project.root, home)); }
     else topics.set(id, { id, home, dir });
   };
-  const list = folder => { try { return { entries: readdirSync(folder, { withFileTypes: true }) }; } catch (error) { return { error }; } };
-  const walk = (folder, depth, { entries, error } = list(folder)) => {
-    if (error) {
+  const walk = (folder, depth) => {
+    let entries;
+    try { entries = readdirSync(folder, { withFileTypes: true }); }
+    catch (error) {
       // A folder that isn't there yet, or has just gone, holds nothing.
       if (error.code !== 'ENOENT') unread.push(path.relative(project.root, folder) || '.');
       return;
@@ -160,11 +161,10 @@ export function findTopics(project) {
     if (depth && entries.some(e => e.name === 'questions.json')) return void unread.push(path.relative(project.root, folder));
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || SKIP.has(entry.name)) continue;
-      // Its names are read once, and say what is worth asking for. A long list asks this often. Without them, both are asked for.
-      const dir = path.join(folder, entry.name), inside = list(dir), may = name => !inside.entries || inside.entries.some(e => e.name.toLowerCase() === name);
-      if (may('picks') && existsSync(path.join(dir, 'picks/questions.json'))) add(dir, path.join(dir, 'picks'));
-      else if (may('questions.json') && existsSync(path.join(dir, 'questions.json'))) add(dir, dir);
-      else if (depth < 4) walk(dir, depth + 1, inside);
+      const dir = path.join(folder, entry.name);
+      if (existsSync(path.join(dir, 'picks/questions.json'))) add(dir, path.join(dir, 'picks'));
+      else if (existsSync(path.join(dir, 'questions.json'))) add(dir, dir);
+      else if (depth < 4) walk(dir, depth + 1);
     }
   };
   for (const folder of project.topics) walk(folder, 0);

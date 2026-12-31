@@ -2,8 +2,8 @@
 
 ## 1.45.3 — 2026-12-31
 
-- `metamodern-run-picks` 0.14.3: the list asks less of a busy computer.
-  - One reading of the home page searched every folder twice and asked for the same dates and conversations again. It does each once now. With 212 topics that is 2,563 file calls instead of 5,706. What the lists say doesn't change, and nothing is remembered from one reading to the next that wasn't before. Test: PH-25.
+- `metamodern-run-picks` 0.14.3: the list does its work once.
+  - One reading of the home page searched every folder twice and asked for the same dates and conversations again. It does each once now. With 212 topics a reading took 47 ms instead of 78, in the middle of 90 tries of each in turn. What the lists say doesn't change, and nothing is remembered from one reading to the next that wasn't before. Test: PH-25.
 
 ## 1.45.2 — 2026-12-31
 
