@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.46.1 — 2026-12-31
+
+- `metamodern-run-picks` 0.15.1: links can open the app the person answers in.
+  - **`picks app --name "Name" --at=https://…`** keeps an app's address with the project's private settings. `picks connect` and `picks link` then print it for what the person can answer there now. Anything else keeps the Picks link, with the reason under it. Without the setting nothing changes. Test: PS-17.
+  - **A waiting question on the Picks page has "Open in …"** at the top, when the app answers. Nothing opens by itself. Test: PG-14.
+
 ## 1.46.0 — 2026-12-31
 
 - `metamodern-run-picks` 0.15.0: finished work nobody can see waits for its pictures.

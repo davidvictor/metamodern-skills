@@ -62,6 +62,7 @@ img { max-width: 100%; }
 .banner { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; padding: 10px 20px; background: color-mix(in oklab, var(--danger) 12%, var(--background)); border-bottom: 1px solid var(--border); position: sticky; top: var(--bar-h); z-index: 19; font-size: 14px; }
 .banner.quiet { background: var(--rail); position: static; }
 .banner p { flex: 1; min-width: 220px; }
+.app-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-foreground); text-shadow: var(--on-accent-shadow); font-weight: 500; white-space: nowrap; text-decoration: none; }
 /* The bar's menu. */
 .menu-w { position: relative; }
 .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 240px; max-width: 300px; background: var(--surface); border-radius: 10px; box-shadow: var(--menu-shadow); padding: 5px; display: grid; overscroll-behavior: contain; }
@@ -435,7 +436,7 @@ button.shot { position: relative; }
   .bar .find { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
   .bar .home-btn, .bar .icon-btn, .bar .list-btn, .bar .vt-btn,
   .viewer button:not(.shot), .bar-r > button, .menu .menu-i, .bar .vt-item,
-  .rail-i, .marknote, .answer button, .banner button, .linkish, .done-b {
+  .rail-i, .marknote, .answer button, .banner button, .app-link, .linkish, .done-b {
     min-height: 44px; min-width: 44px;
   }
   .bar .next-btn, .bar .accentBtn { font-size: 14px; }

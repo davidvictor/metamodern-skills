@@ -14,6 +14,8 @@ Set up
   example                                  two sample topics to try the page with
   phone [--https=443] | phone --off        open the pages on your phone through Tailscale
         [--pictures=<folder>]              also show pictures moved there, with a link left in their place
+  app --name "Name" --at=https://… [--without=topic,topic] | app --off
+                                           links open an app the person answers in, except for topics it leaves out
   install-browser                          one headless Chromium, for check and the comment cut-outs
 
 A round
@@ -53,7 +55,7 @@ Keep it tidy
   serve --keep                             for a login service: waits while another one runs`;
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
-  person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
+  person: { type: 'string' }, without: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
   'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, reply: { type: 'boolean' }, did: { type: 'boolean' }, 'answered-here': { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
@@ -180,16 +182,16 @@ const commands = {
     const project = loadProject(), topic = topicIn(project), set = JSON.parse(readFileSync(path.join(topic.dir, 'questions.json'), 'utf8')), round = set.round ?? 1;
     // Something already done can still be put back, so it needs someone to ask.
     if ((set.done && !set.ask) || set.parked) throw Error('This topic is closed.');
-    const { deliveryFor } = await import('./lib/delivery.mjs'), { ensureRunning, linkTo } = await import('./lib/server.mjs');
+    const { deliveryFor } = await import('./lib/delivery.mjs'), { ensureRunning, linkFor } = await import('./lib/server.mjs');
     const name = await deliveryFor(project).register(id, round, rest.join(' '));
     const { port } = await ensureRunning(project);
-    console.log(`Round ${round} is connected to "${name}".\n${linkTo(project, port, id)}`);
+    console.log(`Round ${round} is connected to "${name}".\n${await linkFor(project, port, id)}`);
   },
   async link() {
     const project = loadProject();
     if (id) topicIn(project);
-    const { ensureRunning, linkTo } = await import('./lib/server.mjs');
-    console.log(linkTo(project, (await ensureRunning(project)).port, id));
+    const { ensureRunning, linkFor } = await import('./lib/server.mjs');
+    console.log(await linkFor(project, (await ensureRunning(project)).port, id));
   },
   async open() {
     const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions } = await import('./lib/rules.mjs'), { looksNow, lookedAt, lostOf, printOf } = await import('./lib/looks.mjs');
@@ -260,8 +262,9 @@ const commands = {
     if (server.close) for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { server.close(); process.exit(0); });
   },
   async start() {
-    const { ensureRunning } = await import('./lib/server.mjs'), { port, started } = await ensureRunning(loadProject());
+    const { ensureRunning } = await import('./lib/server.mjs'), { app } = await import('./lib/app-link.mjs'), project = loadProject(), { port, started } = await ensureRunning(project);
     console.log(`${started ? 'Started' : 'Already running'}: http://localhost:${port}/picks`);
+    if (app(project)) console.log('That is for a browser on this computer. picks.mjs link prints the address to share.');
   },
   async stop() {
     const { running, stop } = await import('./lib/server.mjs'), project = loadProject(), stopped = await stop(project);
@@ -270,9 +273,9 @@ const commands = {
     console.log(!stopped ? 'It was not running.' : await running(project) ? 'Stopped, and something else on this computer started it again, such as a login service. Stop that one too.' : 'Stopped.');
   },
   async status() {
-    const project = loadProject(), { running, linkTo, phone } = await import('./lib/server.mjs'), there = await running(project), { topics, clashes, unread } = findTopics(project);
+    const project = loadProject(), { running, linkTo, phone } = await import('./lib/server.mjs'), there = await running(project), { topics, clashes, unread } = findTopics(project), to = (await import('./lib/app-link.mjs')).app(project);
     console.log(`${project.name}, picks by ${project.person}\n  Project: ${project.root}\n  Topics:  ${[...topics.keys()].join(', ') || 'none yet'}\n  Server:  ${there ? linkTo(project, there.port) + (there.version === VERSION ? '' : ` (${there.version}, restarts as ${VERSION})`) : 'stopped'}`
-      + `\n  Phone:   ${phone(project) ? 'set up' : 'not set up'}\n  Private: ${project.state}`);
+      + `\n  Phone:   ${phone(project) ? 'set up' : 'not set up'}${to ? `\n  Links:   ${to.name}, ${to.at}` : ''}\n  Private: ${project.state}`);
     for (const c of clashes) console.log('  Two topics share a name: ' + c);
     for (const folder of unread) console.log('  Could not open: ' + folder);
   },
@@ -291,6 +294,20 @@ const commands = {
     const again = await ensureRunning(project);
     if (!ready) console.log(`Run this once, so Tailscale sends the address to the page:\n  ${line}`);
     console.log(`Then open this on any of your own Tailscale devices:\n  ${linkTo(project, again.port)}`);
+  },
+  async app() {
+    const project = loadProject(), { app, appAddress, saveApp } = await import('./lib/app-link.mjs');
+    if (flags.off) saveApp(project, null);
+    else if ([flags.name, flags.at, flags.without].some(f => f !== undefined)) {
+      const at = appAddress(flags.at);
+      if (!flags.name?.trim() || !at) throw Error('Give both: app --name "Name" --at=https://…, the address of this project in that app.');
+      // Left out before stays left out, unless this says otherwise. An empty --without= clears it.
+      const without = flags.without === undefined ? app(project)?.without ?? [] : flags.without.split(',').map(t => t.trim()).filter(Boolean);
+      if (flags.without) for (const name of without) topicIn(project, name);
+      saveApp(project, { name: flags.name.trim(), at, ...(without.length && { without }) });
+    }
+    const to = app(project);
+    console.log(to ? `Links open ${to.name}: ${to.at}${to.without.length ? `\n${to.without.length} topic${to.without.length === 1 ? ' keeps its' : 's keep their'} Picks link.` : ''}` : 'Links open the Picks page.');
   },
   async 'install-browser'() {
     const { installBrowser } = await import('./lib/browser.mjs');

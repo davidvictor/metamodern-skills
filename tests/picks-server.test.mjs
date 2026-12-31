@@ -6,7 +6,7 @@ import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
-import { CLI, fontData, makeHome, post, request, run } from "./picks-fixture.mjs"
+import { CLI, fontData, ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic
 beforeEach(async () => {
@@ -350,4 +350,75 @@ test("PS-16 a project's own start command opens its page, and nothing plain ever
   assert.match((await run(env, root, "start")).stderr, /start must be a path inside the project/)
   await set({ start: "tools/none.sh" })
   assert.match((await run(env, root, "start")).stderr, /tools\/none\.sh isn't there/)
+})
+
+test("PS-17 links open the app the person answers in, and say why when they open the Picks page", async () => {
+  let status = 200
+  const asked = [], there = http.createServer((req, res) => { asked.push(req.url); res.writeHead(status).end("page") })
+  await new Promise(done => there.listen(0, "127.0.0.1", done))
+  const mine = { ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, at = `http://localhost:${there.address().port}/shop`, lines = async (...args) => { const { stdout, stderr } = await run(mine, root, ...args); assert.equal(stderr, ""); return stdout.trim().split("\n") }
+  const file = path.join(topic, "questions.json"), was = await fs.readFile(file, "utf8"), edit = more => fs.writeFile(file, JSON.stringify({ ...JSON.parse(was), ...more }))
+  const picks = /^http:\/\/localhost:\d+\/picks\/homepage-hero$/
+  try {
+    assert.match((await lines("link", "homepage-hero")).join("\n"), picks, "as before without an app")
+    assert.match((await run(mine, root, "app", "--name", "Counter", "--at=http://shop.example/x")).stderr, /Give both/, "only https, or this computer")
+    assert.match((await run(mine, root, "app", "--name", "Counter")).stderr, /Give both/)
+    assert.deepEqual(await lines("app", "--name", "Counter", "--at=" + at + "/?"), ["Links open Counter: " + at])
+    const kept = path.join(loadProject(root).state, "app.json")
+    assert.equal((await fs.stat(kept)).mode & 0o777, 0o600)
+    assert.deepEqual((await fs.readFile(path.join(root, "picks.config.json"), "utf8")).includes("Counter"), false, "nothing goes into the project")
+    assert.deepEqual(await lines("link"), [at + "/waiting"])
+    const alone = await lines("link", "homepage-hero")
+    assert.match(alone[0], picks); assert.match(alone[1], /No conversation is connected/)
+    assert.equal((await lines("connect", "homepage-hero", "Shop homepage"))[1], at + "/homepage-hero")
+    assert.deepEqual(await lines("link", "homepage-hero"), [at + "/homepage-hero"])
+    assert.deepEqual((await get("/picks/homepage-hero/app")).data, { name: "Counter", link: at + "/homepage-hero" })
+    const who = { host: "mac.tail1.ts.net", "tailscale-user-login": "sam@example.com" }, phone = http.createServer(phonePage({ host: who.host, login: who["tailscale-user-login"], https: 443 }, server.pages)); await new Promise(done => phone.listen(0, "127.0.0.1", done))
+    const onPhone = await request(phone.address().port, "/picks/homepage-hero/app", { headers: who }); phone.close(); phone.closeAllConnections()
+    assert.deepEqual([onPhone.status, onPhone.data], [200, {}], "an address of this computer is no use on a phone")
+    assert.match((await lines("start")).join("\n"), /localhost:\d+\/picks\n.*picks\.mjs link/)
+
+    // Put off for now, it isn't on the app's list.
+    await post(port, "/picks/_later", { id: "homepage-hero", until: "tomorrow" })
+    const off = await lines("link", "homepage-hero")
+    assert.match(off[0], picks); assert.match(off[1], /Sam put this topic off/)
+    await fs.rm(path.join(loadProject(root).state, "later.json"))
+    assert.deepEqual(await lines("link", "homepage-hero"), [at + "/homepage-hero"])
+
+    // One the app leaves out is named privately, and the line doesn't name the app.
+    assert.deepEqual(await lines("app", "--name", "Counter", "--at=" + at, "--without=homepage-hero"), ["Links open Counter: " + at, "1 topic keeps its Picks link."])
+    await lines("app", "--name", "Counter", "--at=" + at)
+    assert.deepEqual((await get("/picks/homepage-hero/app")).data, { why: "This topic is only on the Picks page." })
+    assert.match((await run(mine, root, "app", "--name", "Counter", "--at=" + at, "--without=no-such")).stderr, /No topic named no-such/)
+    await lines("app", "--name", "Counter", "--at=" + at, "--without=")
+
+    status = 502
+    const down = await lines("link", "homepage-hero")
+    assert.match(down[0], picks); assert.match(down[1], /^Counter doesn’t answer right now/)
+    assert.match((await lines("link"))[1], /^Counter doesn’t answer/)
+    status = 200
+    await edit({ parked: "December 1, 2026" })
+    assert.match((await lines("link", "homepage-hero"))[1], /parked/)
+    await edit({ done: true })
+    assert.match((await lines("link", "homepage-hero"))[1], /Nothing here waits for Sam/)
+    await fs.writeFile(file, was)
+    await post(port, "/picks/homepage-hero/answers", { round: 1, expectedSeq: 0, seq: 5, picks: { opening: "a" } })
+    assert.match((await lines("link", "homepage-hero"))[1], /Sam has answers on the Picks page that aren’t sent/)
+
+    // A topic that really lies outside the project is never in the app, and the app isn't named.
+    const away = path.join(sandbox.home, "away"), asks = asked.length
+    await fs.cp(topic, away, { recursive: true }); await fs.mkdir(path.join(root, "picks/elsewhere")); await fs.symlink(away, path.join(root, "picks/elsewhere/picks"))
+    await lines("connect", "elsewhere", "Away")
+    const outside = await lines("link", "elsewhere")
+    assert.match(outside[0], /localhost:\d+\/picks\/elsewhere$/); assert.equal(outside[1], "This topic is only on the Picks page.")
+    assert.deepEqual((await get("/picks/elsewhere/app")).data, { why: outside[1] })
+    assert.equal(asked.length, asks, "and the app never hears of it")
+
+    // A topic named like one of the app's lists has an address of its own.
+    await fs.cp(path.join(root, "picks/launch-plan"), path.join(root, "picks/waiting"), { recursive: true })
+    assert.equal((await lines("connect", "waiting", "Lists"))[1], at + "/decision/waiting")
+    await fs.writeFile(kept, "{ half")
+    assert.match((await lines("link", "homepage-hero")).join("\n"), picks, "settings nobody can read never stop a link")
+    assert.deepEqual(await lines("app", "--off"), ["Links open the Picks page."])
+  } finally { await run(mine, root, "stop"); there.close(); there.closeAllConnections() }
 })

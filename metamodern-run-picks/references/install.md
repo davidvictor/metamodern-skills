@@ -94,6 +94,27 @@ This uses Tailscale, so the page stays private to the person's own devices.
 
 The phone page takes one login on one address. It can read topics and the three tabs, answer, send, put things off, cancel, hold or put back, and turn rules on or off. It cannot park a topic, and it gives out only pictures a question shows and fonts the project names. Each project uses its own HTTPS port, so two projects do not collide. When a project keeps old pictures on another drive, with a link left in their place, add `--pictures=<folder>`. The phone then follows a link into that topic's own place there, and nowhere else. `picks phone --off` turns it off and prints the command that stops Tailscale serving it.
 
+## Links that open an app
+
+Some people answer in an app that shows the picks of several projects. Then the links can open that app instead of this page:
+
+```bash
+picks app --name "Name" --at=https://the-app.example/this-project
+```
+
+The app has to use these addresses: `<at>/waiting` for the project's list, and `<at>/<topic>` for a topic. A topic named `waiting` or `decided` is at `<at>/decision/<topic>`. The address is kept with the phone settings in the project's private folder, never in `picks.config.json`. `picks app` shows it, and `picks app --off` turns it off.
+
+`picks connect` and `picks link` then print the app's address, and a waiting question on the Picks page has a link to it at the top. Nothing opens by itself. When the app sends someone to the Picks page because it can't show all of a topic, it adds `?from=app`, and the page leaves that link out. The Picks page keeps its own link, with a line that says why, when:
+
+- the app doesn't answer
+- nothing in the topic waits for the person, or it is parked
+- no conversation is connected to the round
+- the person has answers on the Picks page that aren't sent yet
+- the person put the topic off
+- the topic's folder really lies outside the project, or the app leaves the topic out. Name those with `--without=<topic>,<topic>`. They stay left out when the address changes, and `--without=` clears them
+
+`picks start` still prints this computer's own address, for an app's preview pane.
+
 ## The browser for checks
 
 `check` and the cut-outs look for a headless Chromium from this skill, the canvases skill or the project's own Playwright. If none is there, `picks install-browser` downloads one into the computer's cache folder. Ask before downloading.

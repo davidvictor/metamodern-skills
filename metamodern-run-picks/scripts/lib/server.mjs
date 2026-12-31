@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import path from 'node:path';
+import { app, appLink } from './app-link.mjs';
 import { exclusive } from './history.mjs';
 import { handOver, takeBack } from './launchd.mjs';
 import { CLI, VERSION } from './project.mjs';
@@ -80,7 +81,16 @@ export function savePhone(project, settings) {
 }
 const phoneHost = p => p.host + (p.https === 443 ? '' : ':' + p.https);
 
-/** The link to give someone. Never write it in the project, because it can hold a private device name. */
+/** The link to give someone, with a line under it when it isn't the app's and the project has one. The running page knows what waits, so it says which. */
+export async function linkFor(project, port, id = '') {
+  let to = {};
+  if (app(project)) to = !id ? await appLink(project) : await fetch(`http://localhost:${port}/picks/${encodeURIComponent(id)}/app`, { signal: AbortSignal.timeout(15_000) })
+    .then(r => (r.ok ? r.json() : Promise.reject(Error())))
+    .catch(() => ({ why: 'The page didn’t say in time where this topic opens, so this is the Picks page.' }));
+  return (to.link ?? linkTo(project, port, id)) + (to.why ? '\n' + to.why : '');
+}
+
+/** This page's own address. Never write it in the project, because it can hold a private device name. */
 export function linkTo(project, port, id = '') {
   const p = phone(project);
   return (p ? 'https://' + phoneHost(p) : 'http://localhost:' + port) + '/picks' + (id ? '/' + encodeURIComponent(id) : '');
@@ -155,7 +165,7 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
           const topic = pages.topic(id);
           if (!topic) return deny();
           if (action === 'files') { if (!await rule(topic)(rest.join('/'))) return deny(); }
-          else if (action === 'round' ? rest.length !== 1 : rest.length || (action && !['data', 'stamp', 'history'].includes(action))) return deny();
+          else if (action === 'round' ? rest.length !== 1 : rest.length || (action && !['data', 'stamp', 'history', 'app'].includes(action))) return deny();
         }
       } else if (req.method !== 'POST' || req.headers.origin !== origin) return deny(403);
       else if (['_later', '_rules'].includes(id)) { if (action) return deny(403); }

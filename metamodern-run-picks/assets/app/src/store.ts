@@ -15,6 +15,7 @@ type Received = { seq: number; at: string; reply?: { text: string; at: string };
 const receivedStamp = (r: Received | null) => (r ? [r.seq, r.at, r.reply?.at ?? "", r.did?.at ?? ""].join(" ") : "");
 export type SetEntry = { delivery?: Delivery | null; requester?: string; threadId?: string; pending?: boolean; id: string; title: string; round: number; date: string; open: number; done: boolean; parked?: string | null };
 type Meta = { canPark: boolean; parked: string | null };
+type Elsewhere = { name: string; link: string };
 
 const listeners = new Set<() => void>();
 let version = 0;
@@ -47,6 +48,7 @@ export const S = {
   copyText: "" as string,      // shown in a box when the clipboard refuses
   jump: null as string | null, // a question to scroll to after the next paint
   meta: null as Meta | null,
+  app: null as Elsewhere | null, // the app this can be answered in now, when the project has one
   shown: undefined as string | undefined,        // which pictures the finished work had when this page last heard
   looks: {} as Looks,                            // the finished work in this round, and whether it was looked at
   wrote: {} as Record<string, string>,           // the print each look had when its comment was written
@@ -415,6 +417,20 @@ function editing() {
   return S.sending || S.conflict || S.stale || writing || lastSeq !== savedSeq ||
     !!S.canceling || document.activeElement?.matches("textarea, input, [contenteditable]") || document.querySelector("[data-viewer], dialog[data-explore-dialog][open]");
 }
+/** Asked after the page shows, because the app can take a while to answer. */
+let appTurn = 0;
+/** The app sent them here, because it can't show all of this. Sending them back would go in a circle. */
+const fromApp = new URLSearchParams(location.search).get("from") === "app";
+function findApp() {
+  if (fromApp) return;
+  const turn = ++appTurn;
+  fetch(base + "/app", { cache: "no-store", signal: AbortSignal.timeout(15_000) }).then(r => (r.ok ? r.json() : {})).catch(() => ({})).then((d: Partial<Elsewhere>) => {
+    if (turn !== appTurn) return;
+    const next = d.link && d.name ? { name: d.name, link: d.link } : null;
+    if (next?.link === S.app?.link && next?.name === S.app?.name) return;
+    S.app = next; emit();
+  });
+}
 export function load(first: boolean): Promise<void> {
   const startedAt = lastSeq, round = S.R, looked = lookTurn;
   const full = S.history === "loaded" || S.history === "loading";
@@ -462,6 +478,7 @@ export function load(first: boolean): Promise<void> {
       const any = hasFeedback();
       setStatus(any ? "Saved" : "Nothing answered yet", any ? "ok" : "idle");
     }
+    findApp();
   });
 }
 let polls = 0, polling = false; // One look at a time, so a slow computer never gets a pile of them.
@@ -478,5 +495,5 @@ export function start() {
   if (!SET) return; // The home page loads itself.
   load(true).catch(() => { S.failed = true; emit(); });
   setInterval(poll, 4000);
-  document.addEventListener("visibilitychange", poll);
+  document.addEventListener("visibilitychange", () => { poll(); if (!document.hidden && S.Q) findApp(); });
 }
