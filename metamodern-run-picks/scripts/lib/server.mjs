@@ -190,14 +190,16 @@ async function oneAtATime(project, work) {
   }
 }
 
-/** Starts the server in the background, or finds the one already running. An older version is replaced.
+/** Starts the server in the background, or finds the one already running. An older version is replaced, except with `keep`:
+ * connecting and printing a link happen at any moment, also while the person is answering, so they leave the page as it is.
  * On a Mac it runs as macOS's own job, so it outlives the conversation that asked for it.
  * A project whose page is part of something bigger names its own start command, and then only that starts it. */
-export const ensureRunning = project => oneAtATime(project, () => startIt(project));
-async function startIt(project) {
+export const ensureRunning = (project, { keep = false } = {}) => oneAtATime(project, () => startIt(project, keep));
+async function startIt(project, keep) {
   const there = await running(project);
   // One too busy to say who it is gets left alone, and nothing starts beside it.
   if (there && (there.version === VERSION || there.unsure)) return { ...there, started: false };
+  if (there && keep) return { ...there, started: false, other: there.version };
   if (there) await stopIt(project);
   mkdirSync(project.state, { recursive: true, mode: 0o700 });
   const file = path.join(project.state, 'server.log'), log = openSync(file, 'a', 0o600);

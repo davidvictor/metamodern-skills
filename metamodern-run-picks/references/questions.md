@@ -84,6 +84,7 @@ An ask is a topic with one question that the person answers on the home page. `p
 Paths start at the topic's folder, usually `img/<name>`. For a topic in a larger folder (`plans/site/home/picks/questions.json`) they start at that larger folder: `picks/img/<name>`.
 
 - PNG, JPEG, WebP, AVIF, GIF or SVG, at most 1,600 px on the long side.
+- A picture that moves plays on the Picks page. An app can show only its first moment. When the choice is about the movement, send a [prototype](prototypes.md), or say in the question that it moves and to open it on the Picks page. `picks check` names such pictures.
 - A new picture gets a new file name. Never overwrite one that has comments on it.
 - To name the parts of a picture, put `<picture>.pieces.json` beside it: `[{"name": "Header button", "x": 64, "y": 484, "w": 190, "h": 54}]`, in picture pixels. The record then says which part a comment points at.
 - `init` keeps `img/` out of git, because renders are large. Run `picks init --track-pictures` to keep them in it.

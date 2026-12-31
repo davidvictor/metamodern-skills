@@ -1,4 +1,5 @@
 /** Smaller versions of pictures, for lists and phones. Each is made once, on the first ask, and kept with Picks' private files, never in the project.
+ * A still is the first moment of a picture that moves, made the same way, for whoever can't show the movement.
  * macOS makes them. Where it can't, or for a drawing, an animation or a picture that isn't wider, the original goes out unchanged.
  * The folder has a limit, and can be deleted at any time: whatever is asked for again is made again.
  *   small/<picture>/from      the picture's path        small/<picture>/<stamp>-<width>-<way>.avif */
@@ -34,6 +35,8 @@ const run = promisify(execFile), sips = () => process.env.PICKS_SIPS || '/usr/bi
 const most = () => Number(process.env.PICKS_SMALL_MAX) || 200 * 1024 * 1024;
 /** Whoever asked gets the original after this long. The small one is finished for the next time. */
 const PATIENCE = () => Number(process.env.PICKS_SMALL_WAIT) || 2500;
+/** Two failures in a row say that a still can't be made, but a busy computer fails too. So they count only this long. */
+const GIVEN_UP = () => Number(process.env.PICKS_STILL_AGAIN) || 10 * 60_000;
 /** Three at once, so a long list never fills the computer. */
 let busy = 0; const line = [];
 async function inLine(work) {
@@ -41,7 +44,7 @@ async function inLine(work) {
   try { return await work(); } finally { const next = line.shift(); if (next) next(); else busy--; }
 }
 export function smaller(project) {
-  const folder = path.join(project.state, 'small'), making = new Map();
+  const folder = path.join(project.state, 'small'), making = new Map(), failed = new Map();
   let tidied = 0, tidying = null;
   /** Drops what belongs to pictures that are gone, then what nobody asked for the longest, until there is room again. */
   async function tidy() {
@@ -94,6 +97,18 @@ export function smaller(project) {
     if (kept) { const now = new Date(); void stat(out).then(s => Date.now() - s.mtimeMs > HOUR && utimes(out, now, now)).catch(() => {}); return kept; }
     if (!making.has(out)) making.set(out, inLine(() => make(file, own, out, size, width, turn)).finally(() => making.delete(out)));
     return within(PATIENCE(), making.get(out), null);
+  };
+  /** A still, at most `width` wide and always made anew. Undefined while it isn't ready, and null when it can't be made. A busy computer can fail once, so it is tried twice. */
+  small.still = async (file, stamp, size, width, turn = 1) => {
+    if (!WIDTHS.includes(width) || !size?.[0] || !/\.(webp|png|jpe?g|avif|gif)$/i.test(file)) return null;
+    const wide = Math.min(width, size[0]), key = [file, stamp, wide].join(':');
+    const over = () => { const f = failed.get(key); if (f && Date.now() - f.at >= GIVEN_UP()) failed.delete(key); return failed.get(key)?.times >= 2; };
+    if (over()) return null;
+    const own = path.join(folder, createHash('sha256').update(file).digest('hex').slice(0, 24)), out = path.join(own, `${stamp.replace(/\W/g, '_')}-${wide}-${WAY}.avif`);
+    const kept = await readFile(out).catch(() => null);
+    if (kept) return kept;
+    if (!making.has(out)) making.set(out, inLine(() => make(file, own, out, size, wide, turn)).then(data => { if (data) failed.delete(key); else failed.set(key, { times: (failed.get(key)?.times ?? 0) + 1, at: Date.now() }); return data; }).finally(() => making.delete(out)));
+    return await within(PATIENCE(), making.get(out), undefined) ?? (over() ? null : undefined);
   };
   /** Everything started has finished. */
   small.settled = async () => { while (making.size || tidying) await Promise.all([...making.values(), tidying]); };

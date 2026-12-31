@@ -77,6 +77,8 @@ function wordsIn() {
   if (!text.trim()) throw Error(how);
   return text;
 }
+/** Says that the page runs another version than this command. Beside the link, not in it, so a script that reads the link gets only that. */
+const keptOn = other => { if (other) console.error(`The page still runs Picks ${other.split('@').pop()}, and was left as it is. When nobody is answering, picks.mjs start moves it to ${VERSION.split('@').pop()}.`); };
 const show = ({ notes, problems }) => {
   for (const n of notes) console.log('  note: ' + n);
   if (problems.length) console.log(`\n${problems.length} problem${problems.length > 1 ? 's' : ''}:\n` + problems.map(p => '  - ' + p).join('\n'));
@@ -161,8 +163,9 @@ const commands = {
     }
   },
   async check() {
-    const project = loadProject(), topic = topicIn(project), { checkFile } = await import('./lib/check-file.mjs');
+    const project = loadProject(), topic = topicIn(project), { checkFile, movingPictures } = await import('./lib/check-file.mjs');
     const file = checkFile(topic, project), { set } = file;
+    if (!file.problems.length) file.notes.push(...await movingPictures(topic, set));
     if (project.checks) {
       const { default: own } = await import(pathToFileURL(project.checks).href), { readAnswers } = await import('./lib/history.mjs');
       const more = await own(set, { id, home: topic.home, dir: topic.dir, answers: readAnswers(topic.dir) }) ?? {};
@@ -184,14 +187,17 @@ const commands = {
     if ((set.done && !set.ask) || set.parked) throw Error('This topic is closed.');
     const { deliveryFor } = await import('./lib/delivery.mjs'), { ensureRunning, linkFor } = await import('./lib/server.mjs');
     const name = await deliveryFor(project).register(id, round, rest.join(' '));
-    const { port } = await ensureRunning(project);
+    const { port, other } = await ensureRunning(project, { keep: true });
     console.log(`Round ${round} is connected to "${name}".\n${await linkFor(project, port, id)}`);
+    keptOn(other);
   },
   async link() {
     const project = loadProject();
     if (id) topicIn(project);
     const { ensureRunning, linkFor } = await import('./lib/server.mjs');
-    console.log(await linkFor(project, (await ensureRunning(project)).port, id));
+    const { port, other } = await ensureRunning(project, { keep: true });
+    console.log(await linkFor(project, port, id));
+    keptOn(other);
   },
   async open() {
     const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions } = await import('./lib/rules.mjs'), { looksNow, lookedAt, lostOf, printOf } = await import('./lib/looks.mjs');
@@ -274,7 +280,7 @@ const commands = {
   },
   async status() {
     const project = loadProject(), { running, linkTo, phone } = await import('./lib/server.mjs'), there = await running(project), { topics, clashes, unread } = findTopics(project), to = (await import('./lib/app-link.mjs')).app(project);
-    console.log(`${project.name}, picks by ${project.person}\n  Project: ${project.root}\n  Topics:  ${[...topics.keys()].join(', ') || 'none yet'}\n  Server:  ${there ? linkTo(project, there.port) + (there.version === VERSION ? '' : ` (${there.version}, restarts as ${VERSION})`) : 'stopped'}`
+    console.log(`${project.name}, picks by ${project.person}\n  Project: ${project.root}\n  Topics:  ${[...topics.keys()].join(', ') || 'none yet'}\n  Server:  ${there ? linkTo(project, there.port) + (there.version === VERSION ? '' : ` (${there.version}, and picks.mjs start moves it to ${VERSION})`) : 'stopped'}`
       + `\n  Phone:   ${phone(project) ? 'set up' : 'not set up'}${to ? `\n  Links:   ${to.name}, ${to.at}` : ''}\n  Private: ${project.state}`);
     for (const c of clashes) console.log('  Two topics share a name: ' + c);
     for (const folder of unread) console.log('  Could not open: ' + folder);

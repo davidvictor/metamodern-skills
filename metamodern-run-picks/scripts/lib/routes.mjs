@@ -8,7 +8,7 @@
  *         /picks/_app/<file>          the built page (assets/page)
  *         /picks/_theme.js, _brand.css  Light and Dark, and the project's colors
  *         /picks/_fonts/<file>        a font the project names in theme.fonts, and no other file
- * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>[?w=320|1280][&for=phone]
+ * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>[?w=320|1280][&still=1][&for=phone]
  *              <topic>/play/<question>[?for=phone]   a question's prototype, as a download (play.mjs)
  *              <topic>/app           where else the person can answer it now, or why only here (app-link.mjs)
  *              <topic>/round/<round>[?seq=|?canceled=]   one answer from before, as it was (past.mjs)
@@ -376,7 +376,7 @@ export function site(project, onPhone = phonePictures()) {
     // A link can lead to another file of the same size and time.
     if (measured.get(file)?.key !== key) {
       const shape = await pictureShape(file).catch(() => null), good = shape?.size.every(n => n > 0 && n <= 20000);
-      measured.set(file, { key, moves: !!shape?.moves, stamp: now, width: good ? shape.size[0] : null, height: good ? shape.size[1] : null, turn: shape?.turn ?? 1 });
+      measured.set(file, { key, moves: !!shape?.moves, bytes: it?.size, stamp: now, width: good ? shape.size[0] : null, height: good ? shape.size[1] : null, turn: shape?.turn ?? 1 });
     }
     return measured.get(file);
   }
@@ -393,8 +393,8 @@ export function site(project, onPhone = phonePictures()) {
   }
   /** What a list needs to show one picture: its place in the topic's /data, its stamp and its size. Null when it is gone. */
   async function shot(topic, order, img, allow) {
-    const file = await servable(topic, img), { stamp, width, height } = file ? await measure(file) : {}, index = order.indexOf(img);
-    return stamp ? { file: img, ...(index >= 0 && { index }), stamp, width, height, phone: !!await allow(img) } : null;
+    const file = await servable(topic, img), { stamp, width, height, bytes, moves } = file ? await measure(file) : {}, index = order.indexOf(img);
+    return stamp ? { file: img, ...(index >= 0 && { index }), stamp, width, height, bytes, ...(moves && { moves }), phone: !!await allow(img) } : null;
   }
   /** Rows of one topic share one reading of it. */
   function byTopic(rule) {
@@ -543,6 +543,14 @@ export function site(project, onPhone = phonePictures()) {
         // A picture never runs scripts, even when it is opened on its own.
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
         const wide = Number(ask.get('w'));
+        // Only the first moment, for an app that can't show the movement. It never gives out the original instead.
+        if (ask.has('still')) {
+          const { key, width, height, turn } = await measure(picture), still = width ? await small.still(picture, key, [width, height], wide, turn) : null;
+          if (still === undefined) res.setHeader('Retry-After', '2');
+          if (!still) return send(res, still === null ? 422 : 503, still === null ? 'No still can be made' : 'Not ready yet');
+          res.setHeader('X-Picture-Still', '1'); res.setHeader('X-Picture-Width', Math.min(wide, width));
+          return give(still, 'image/avif');
+        }
         if (wide && !/svg$/i.test(picture)) {
           const { key, moves, width, height, turn } = await measure(picture), less = width && !moves && await small(picture, key, [width, height], wide, turn);
           if (width) res.setHeader('X-Picture-Width', less ? wide : width);
@@ -583,21 +591,22 @@ export function site(project, onPhone = phonePictures()) {
         if (!one) return send(res, 404, 'No such answer');
         const { kept, ...said } = one, pictures = {}, allow = rule(found);
         await inBatches(picturesIn(said), async img => {
-          const file = pictureFile(home, img), { stamp: from, width, height } = file ? await measure(file) : { stamp: '', width: null, height: null }, size = { stamp: from, width, height }, given = !!size.stamp && !!await servable(found, img), forPhone = given && !!await allow(img);
+          const file = pictureFile(home, img), { stamp: from, width, height, bytes, moves } = file ? await measure(file) : { stamp: '', width: null, height: null }, size = { stamp: from, width, height, ...(from && { bytes }), ...(moves && { moves }) }, given = !!size.stamp && !!await servable(found, img), forPhone = given && !!await allow(img);
           pictures[img] = { ...size, since: await since(kept?.[img], file), file: phone ? forPhone : given, phone: forPhone };
         });
         return json(res, 200, { ...said, pictures, outside: await outside(found) });
       }
       if (['data', 'history'].includes(what) && get) {
         const now = stamp(), [set, answers] = await load(), data = pageData(dir, set, answers, what === 'history');
-        const pictures = {}, sizes = {};
+        const pictures = {}, sizes = {}, pictureInfo = {};
         for (const q of data.questions.questions ?? []) for (const img of picturesOf(q).keys()) {
           const picture = pictureFile(home, img);
           if (picture) pictures[img] = pictureStamp(picture);
         }
         const drawn = Object.keys(pictures).filter(img => pictures[img]);
         for (let i = 0; i < drawn.length; i += 12) await Promise.all(drawn.slice(i, i + 12).map(async img => {
-          const { width, height } = await measure(path.join(home, img));
+          const { width, height, bytes, moves } = await measure(path.join(home, img));
+          if (bytes !== undefined) pictureInfo[img] = { bytes, ...(moves && { moves }) };
           if (width) sizes[img] = [width, height]; // Holds the space before a phone downloads a lazy picture.
         }));
         // What is there and may not be shown on a phone.
@@ -609,7 +618,7 @@ export function site(project, onPhone = phonePictures()) {
           return [q.id, { ok: !!is && is.hash === q.play.hash, size: is?.size ?? null, phone: !!is && !!await allow.play(q) }];
         })));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');

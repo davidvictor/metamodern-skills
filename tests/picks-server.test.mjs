@@ -1,12 +1,13 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import fs from "node:fs/promises"
 import http from "node:http"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
+import { promisify } from "node:util"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
-import { CLI, fontData, ME, makeHome, post, request, run } from "./picks-fixture.mjs"
+import { CLI, fontData, ME, SKILL, makeHome, post, request, run } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic
 beforeEach(async () => {
@@ -421,4 +422,20 @@ test("PS-17 links open the app the person answers in, and say why when they open
     assert.match((await lines("link", "homepage-hero")).join("\n"), picks, "settings nobody can read never stop a link")
     assert.deepEqual(await lines("app", "--off"), ["Links open the Picks page."])
   } finally { await run(mine, root, "stop"); there.close(); there.closeAllConnections() }
+})
+
+test("PS-18 connecting and printing a link leave a page on another version as it is, and start moves it", async () => {
+  const before = path.join(sandbox.home, "skill-before"), now = (await fs.readFile(path.join(SKILL, "PACKAGE_VERSION"), "utf8")).trim()
+  await fs.cp(SKILL, before, { recursive: true, filter: f => !/node_modules/.test(f) }); await fs.writeFile(path.join(before, "PACKAGE_VERSION"), "metamodern-run-picks@0.0.1\n")
+  await promisify(execFile)(process.execPath, [path.join(before, "scripts/picks.mjs"), "start"], { cwd: root, env: sandbox.env })
+  const file = path.join(loadProject(root).state, "server.json"), read = async () => JSON.parse(await fs.readFile(file, "utf8")), old = await read()
+  assert.equal(old.version, "metamodern-run-picks@0.0.1")
+  const topic = "homepage-hero", linked = await run(sandbox.env, root, "link", topic), joined = await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "connect", topic, "Someone")
+  for (const { stdout, stderr } of [linked, joined]) { assert.match(stdout, new RegExp(`http://localhost:${old.port}/picks/${topic}`)); assert.match(stderr, /still runs Picks 0\.0\.1/) }
+  assert.equal(linked.stdout.trim().split("\n").length, 1, "only the link goes where a script reads it")
+  assert.equal((await read()).pid, old.pid)
+  assert.match((await run(sandbox.env, root, "start")).stdout, /^Started/); const next = await read()
+  assert.deepEqual([next.version, next.pid === old.pid], [now, false])
+  assert.equal((await run(sandbox.env, root, "link", topic)).stderr.includes("still runs"), false)
+  await run(sandbox.env, root, "stop")
 })
