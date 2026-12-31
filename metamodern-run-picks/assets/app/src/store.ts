@@ -10,6 +10,9 @@ type SendMode = "steer" | "queue" | "again";
 type Delivery = "waiting" | "sent" | "unconfirmed" | "queued" | "steered" | "recorded";
 type Recipient = { name: string; app: "codex" | "claude"; delivery?: Delivery | null; detail?: "closed" | "held" | "off" | "lost" | "asking" | "problem"; t3?: string };
 type Status = { text: string; tone: "ok" | "busy" | "bad" | "idle" };
+/** That the conversation has this exact answer, and what it said about it. */
+type Received = { seq: number; at: string; reply?: { text: string; at: string }; did?: { text: string; at: string } };
+const receivedStamp = (r: Received | null) => (r ? [r.seq, r.at, r.reply?.at ?? "", r.did?.at ?? ""].join(" ") : "");
 export type SetEntry = { delivery?: Delivery | null; requester?: string; threadId?: string; pending?: boolean; id: string; title: string; round: number; date: string; open: number; done: boolean; parked?: string | null };
 type Meta = { canPark: boolean; parked: string | null };
 
@@ -38,6 +41,7 @@ export const S = {
   conflict: false,             // another page saved changes to this same round
   failed: false,
   recipient: null as Recipient | null,
+  received: null as Received | null,
   sending: false,
   sendError: "",
   copyText: "" as string,      // shown in a box when the clipboard refuses
@@ -372,7 +376,7 @@ export function copy() {
 }
 
 // ---------- Current questions and earlier rounds ----------
-type Data = Partial<Meta> & { looks?: Looks; shown?: string; settledCount?: number; sizes?: Record<string, [number, number]>; recipient?: Recipient | null; stamp: string; questions: QuestionSet; answers?: Answers; pictures?: Record<string, string> };
+type Data = Partial<Meta> & { looks?: Looks; shown?: string; settledCount?: number; sizes?: Record<string, [number, number]>; recipient?: Recipient | null; received?: Received; stamp: string; questions: QuestionSet; answers?: Answers; pictures?: Record<string, string> };
 async function fetchData(full: boolean): Promise<Data> {
   const r = await fetch(base + (full ? "/history" : "/data"), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
   if (!r.ok) throw new Error(String(r.status));
@@ -425,7 +429,7 @@ export function load(first: boolean): Promise<void> {
     S.meta = { canPark: !!d.canPark && !mobile, parked: d.parked ?? null };
     S.hiddenSettled = d.settledCount ?? 0;
     S.history = full ? "loaded" : "idle";
-    S.recipient = d.recipient ?? null;
+    S.recipient = d.recipient ?? null; S.received = d.received ?? null;
     S.sendError = "";
     const server = S.A.rounds?.[S.R];
     S.cur = fromRound(server); S.wrote = {};
@@ -464,8 +468,8 @@ function poll() {
   const telling = Object.values(S.looks).map(l => l.telling), due = telling.includes("soon") || (telling.includes("waiting") && ++polls % 8 === 0);
   if (document.hidden || !S.Q || polling || editing()) return;
   polling = true;
-  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; looked?: string; shown?: string; recipient?: Recipient | null }) => {
-    if ((due || d.shown !== S.shown || (d.looked !== undefined && d.looked !== lookedStamp(S.A)) || d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
+  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; looked?: string; shown?: string; received?: string; recipient?: Recipient | null }) => {
+    if ((due || d.shown !== S.shown || (d.received ?? "") !== receivedStamp(S.received) || (d.looked !== undefined && d.looked !== lookedStamp(S.A)) || d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
   }).catch(() => {}).finally(() => { polling = false; });
 }
 export function start() {

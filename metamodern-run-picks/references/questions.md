@@ -90,7 +90,13 @@ Paths start at the topic's folder, usually `img/<name>`. For a topic in a larger
 
 ## Plan topics
 
-`kind: "plan"` is for ways of working, order and scope, where there is no screen to show. An option can use `mock`, a small HTML drawing, in place of a picture. Questions also get Explore both and Explore options, which ask for a first version of each path before a choice.
+`kind: "plan"` is for ways of working, order and scope, where there is no screen to show. Questions also get Explore both and Explore options, which ask for a first version of each path before a choice.
+
+A name and words are enough for an option when there is nothing to see. Show something only when it says what the words don't:
+
+- **Steps in a row:** `"mock": "<span class=\"node\">Shop</span><span class=\"arrow\">→</span><span class=\"node\">Events</span>"`, with plain text in each step and nothing else. Every app that shows picks can show these.
+- **Anything else to see:** a picture, in `img`.
+- **A free HTML drawing** in `mock` shows only on Picks' own page. Another app can't show it, so the person can't answer there. `picks check` says so.
 
 Drawing classes: `flow` with `node` and `arrow`, `mini` with `mbar`, `mline`, `w60`, `w40` and `dim`, `mcard`, `pages`, `chips`, `ordered`, `tag`, `muted`. A drawing uses the page's own colors, so it never reads as a design.
 

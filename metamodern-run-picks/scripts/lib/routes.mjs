@@ -265,6 +265,10 @@ export function site(project, onPhone = phonePictures()) {
   const codexLink = from => (from?.app === 'codex' && !from.t3 ? from.threadId : undefined);
   // Keep only list rows, never a draft or a full topic. A changed file refreshes its row. Delivery is always read live.
   const rows = new Map();
+  /** What the conversation said about the answer shown, apart from every stamp an answer is checked against. */
+  const receivedNow = async (id, set, answers) => { const round = set.round ?? 1; return canceledAt(answers, roundKey(round)) ? undefined : delivery.receivedOf(id, round, answers.rounds?.[round]?.seq); };
+  /** Changes whenever that does, so an open page notices. */
+  const receivedStamp = r => (r ? [r.seq, r.at, r.reply?.at ?? '', r.did?.at ?? ''].join(' ') : '');
   async function listRow(id, dir, home) {
     const file = path.join(dir, 'questions.json');
     const [q, a] = await Promise.all([stat(file), stat(path.join(dir, 'answers.json')).catch(error => { if (error.code !== 'ENOENT') throw error; })]);
@@ -279,15 +283,17 @@ export function site(project, onPhone = phonePictures()) {
     }
     const quiet = cached.row.done || cached.row.parked || cached.hushed, row = { ...cached.row, ...(quiet ? { look: 0, lookAgain: 0 } : await toLook(home, cached.looks)), outside: await outside({ home, dir }) }, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
+    // What the conversation said about the last answer it got. One they let go of says nothing.
+    const received = cached.canceled ? undefined : await delivery.receivedOf(id, row.round, cached.seq);
     // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
     if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: codexLink(first),
-      delivery: first.delivery, detail: first.detail, pending: !row.done && !row.parked && cached.said && !first.delivery };
+      delivery: first.delivery, detail: first.detail, received, pending: !row.done && !row.parked && cached.said && !first.delivery };
     const set = await readJSON(file), kept = await savedAnswers(dir);
     // A canceled draft is not an answer, so nothing here may read as one.
     const answers = canceledAt(kept, roundKey(row.round)) ? kept : await delivery.withDraft(id, set, kept), current = answers.rounds?.[row.round];
     const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
     return { ...row, ...homeRow(set, answers), ...(quiet ? {} : await toLook(home, looksIn(set, answers))), open: openQuestions(set, answers).length, requester: from?.name, threadId: codexLink(from),
-      delivery: from?.delivery, detail: from?.detail, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
+      delivery: from?.delivery, detail: from?.detail, received, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
   }
 
   /** A row, or what is missing. An agent may be writing the file just now, so a half-written one is read again before anybody hears of it. */
@@ -529,7 +535,7 @@ export function site(project, onPhone = phonePictures()) {
       if (rest.length && what !== 'round') return send(res, 404, 'Not found');
       if (what === 'stamp' && get) {
         const now = stamp(), [set, answers] = await load(), seq = answers.rounds?.[set.round ?? 1]?.seq ?? 0;
-        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), shown: shownStamp(home, set), recipient: await delivery.destination(id, set, seq) });
+        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), shown: shownStamp(home, set), received: receivedStamp(await receivedNow(id, set, answers)), recipient: await delivery.destination(id, set, seq) });
       }
       // One answer from before, as it was. It only reads.
       if (what === 'round' && rest.length === 1 && get) {
@@ -565,7 +571,7 @@ export function site(project, onPhone = phonePictures()) {
           return [q.id, { ok: !!is && is.hash === q.play.hash, size: is?.size ?? null, phone: !!is && !!await allow.play(q) }];
         })));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), pictures, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');

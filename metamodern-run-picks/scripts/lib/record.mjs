@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { MARK } from './brand.mjs';
-import { deliveryFor } from './delivery.mjs';
+import { deliveryFor, shortWords } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { logDecision } from './log.mjs';
 import { printOf, samePrint } from './looks.mjs';
@@ -39,10 +39,10 @@ function atomicWrite(file, contents) {
   try { renameSync(temp, file); } finally { rmSync(temp, { force: true }); }
 }
 
-export async function record(project, topic, { seq, log = true } = {}) {
+export async function record(project, topic, { seq, log = true, reply } = {}) {
   const { id, home, dir } = topic, delivery = deliveryFor(project);
   const Q = readQuestions(dir), A = readAnswers(dir), R = Q.round ?? 1, rd = A.rounds?.[R];
-  const request = await delivery.requestInfo(id, Q, rd?.seq);
+  const request = await delivery.requestInfo(id, Q, rd?.seq), words = reply === undefined ? null : shortWords(reply, '--reply');
   if (request) {
     if (!rd || !request.delivery) throw Error('This round has not been submitted to this conversation. Draft picks are still private.');
     if (!await delivery.mine(id, R)) throw Error(`Only the conversation that asked (${request.name}) can record this submission.`);
@@ -169,5 +169,12 @@ export async function record(project, topic, { seq, log = true } = {}) {
       console.log({ added: 'Logged in ', updated: 'Updated the entry in ', already: 'Already logged in ' }[state] + path.relative(project.root, project.log));
     }
   }
-  if (request) await delivery.markRecorded(id, R, rd.seq).catch(() => console.warn('The record was written. The page could not be told.'));
+  let said = null;
+  if (request) try {
+    await delivery.markRecorded(id, R, rd.seq);
+    said = (words ? await delivery.say(id, { reply: words }, rd.seq) : await delivery.receivedOf(id, R, rd.seq))?.reply ?? null;
+  } catch { console.warn('The record was written. The page could not be told.'); }
+  // The last line, because every agent reads that one.
+  console.log(said ? `\nSaved for ${project.person}: "${said.text}"\nNow say the same in this conversation, before you start.`
+    : `\nNow tell ${project.person} in one or two sentences what you understood and what happens next, before you start.${request ? ` Save the same words with: picks reply ${id} "…"` : ''}`);
 }

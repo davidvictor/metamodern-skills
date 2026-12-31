@@ -18,13 +18,13 @@
           "name": "The shop, then events",
           "rec": true,
           "words": "Sales start sooner. Events stay on the old page for a month.",
-          "mock": "<div class='flow'><div class='node'>Shop<small>February</small></div><span class='arrow'>→</span><div class='node'>Events<small>March</small></div></div>"
+          "mock": "<div class=\"flow\"><span class=\"node\">Shop in February</span><span class=\"arrow\">→</span><span class=\"node\">Events in March</span></div>"
         },
         {
           "v": "b",
           "name": "Everything together",
           "words": "One launch, one announcement, a month later.",
-          "mock": "<div class='flow'><div class='node'>Shop and events<small>March</small></div></div>"
+          "mock": "<div class=\"flow\"><span class=\"node\">Shop and events in March</span></div>"
         }
       ]
     },
@@ -38,18 +38,18 @@
         {
           "v": "window",
           "name": "The shop window",
-          "mock": "<div class='mini'><div class='mbar'>Window</div><div class='mline'></div><div class='mline w60'></div></div>"
+          "words": "People who walk past see it first."
         },
         {
           "v": "letter",
           "name": "The monthly letter",
           "rec": true,
-          "mock": "<div class='mini'><div class='mbar'>Letter</div><div class='mline'></div><div class='mline'></div><div class='mline w40'></div></div>"
+          "words": "It reaches the regulars the day the new page is up."
         },
         {
           "v": "local",
           "name": "The local paper",
-          "mock": "<div class='mini dim'><div class='mbar'>Paper</div><div class='mline w60'></div></div>"
+          "words": "It reaches people who have never been in, a week later."
         }
       ]
     }

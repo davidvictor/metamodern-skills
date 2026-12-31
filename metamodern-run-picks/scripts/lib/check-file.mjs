@@ -14,6 +14,11 @@ const DEVICES = ['iphone', 'duo-closed', 'duo-open', 'duo-upright'], LOOKS = ['l
 const CANT = /\b(fetch\(|XMLHttpRequest|WebSocket|EventSource|RTCPeerConnection|localStorage|sessionStorage|indexedDB|document\.cookie|window\.open|eval\(|new Function)|<iframe/g;
 const ID = /^[a-z0-9][a-z0-9-]*$/i;
 const filled = text => typeof text === 'string' && text.trim() !== '';
+/** Steps in a row, with nothing else said or drawn. The one kind of drawing another app can show, because it only has to read the words. */
+const plainSteps = mock => {
+  const words = html => html.replace(/<[^>]*>/g, ' ').replace(/[→›]/g, ' ').replace(/\s+/g, ' ').trim(), steps = typeof mock === 'string' ? [...mock.matchAll(/<span class="node">([^<>]+)<\/span>/g)].map(m => m[1].trim()) : [];
+  return steps.length > 0 && !/<(?:img|svg|canvas|script|style|iframe|video|a)\b/i.test(mock) && words(mock) === steps.join(' ').replace(/\s+/g, ' ');
+};
 
 export function checkFile({ home, dir }, { exploreFirst = false, play: plays = false } = {}) {
   const problems = [], notes = [], bad = m => problems.push(m), warn = m => notes.push(m);
@@ -111,7 +116,8 @@ export function checkFile({ home, dir }, { exploreFirst = false, play: plays = f
         if (!filled(o.name)) bad(`${at}: no name.`);
         if (Q.ask) { /* a short question can be answered from its words */ }
         else if (design && !o.img) bad(`${at}: no picture. In a design topic every option shows one.`);
-        else if (!o.img && !filled(o.mock)) bad(`${at}: no picture and no drawing.`);
+        // In a plan, a name and words are enough when there is nothing to see.
+        if (o.mock !== undefined && (q.round ?? 1) === R && !q.replacedBy && !plainSteps(o.mock)) warn(`${at}: an app that shows these picks can't show this drawing, so the person can answer only on the Picks page. Leave it out when the words say the same. Otherwise write plain steps, <span class="node">Shop</span> → <span class="node">Events</span>, or make it a picture.`);
         source(o.source, at);
         drawn(o.design, at);
       }

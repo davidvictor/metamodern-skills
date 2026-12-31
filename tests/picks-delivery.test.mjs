@@ -549,3 +549,52 @@ test("PD-28 an archived thread is never reopened or called sent, and another con
   assert.deepEqual((await post(port, "/picks/homepage-hero/send", { round: 2, seq: 20, mode: "steer", stamp: (await get("/picks/homepage-hero/stamp")).data.stamp })).data, { delivery: "sent" })
   assert.deepEqual(await sent(), [[T3, "20"]])
 })
+
+test("PD-29 the conversation says at once what it understood, with that exact answer, and an answer never changes because of it", async () => {
+  await connect(); await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  const cli = (...args) => run(mine, root, ...args), last = r => r.stdout.trim().split("\n").at(-1), data = async () => (await get("/picks/homepage-hero/data")).data, stamps = async () => (await get("/picks/homepage-hero/stamp")).data
+  const rows = async () => { const [home, list] = await Promise.all(["_home", "_list"].map(async r => (await get("/picks/" + r)).data)); return [home.rows, list].map(all => all.find(r => r.id === "homepage-hero").received) }
+  await save(10, 0, { picks: { opening: "a" } }); await send(10); hook(ME)
+  assert.match((await cli("reply", "homepage-hero", "Got it")).stderr, /Nothing here is recorded yet/)
+  assert.match((await cli("record", "homepage-hero", "--seq=10", "--reply", "x".repeat(241))).stderr, /has 241 characters\. 240 is the most/)
+  assert.deepEqual([(await data()).received, (await stamps()).received, await rows()], [undefined, "", [undefined, undefined]], "a reply that is too long records nothing")
+  assert.match(last(await cli("record", "homepage-hero", "--seq=10")), /^Now tell Sam in one or two sentences what you understood and what happens next, before you start\. Save the same words with: picks reply homepage-hero "…"$/)
+  const before = await data(), was = await stamps(), answers = await fs.readFile(path.join(topic, "answers.json"), "utf8")
+  assert.deepEqual([before.received.seq, Object.keys(before.received), Number.isFinite(Date.parse(before.received.at))], [10, ["seq", "at"], true])
+
+  assert.equal((await cli("reply", "homepage-hero", "Got it: the promise.\n  I build it now.")).code, 0)
+  assert.equal((await cli("reply", "homepage-hero", "--did", "It is built.")).code, 0)
+  assert.match((await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: OTHER }, root, "reply", "homepage-hero", "Mine")).stderr, /Only the conversation that asked/)
+  assert.match((await cli("reply", "homepage-hero")).stderr, /Say what you understood/); assert.match((await cli("reply", "homepage-hero", "--did", " ")).stderr, /one or two sentences/)
+  const now = await data(), said = now.received, after = await stamps()
+  assert.deepEqual([said.reply.text, said.did.text, said.at], ["Got it: the promise. I build it now.", "It is built.", before.received.at])
+  assert.deepEqual(await rows(), [said, said]); assert.deepEqual((await get("/picks/homepage-hero/round/1?seq=10")).data.received, said)
+  // Only `received` moved.
+  const bare = ({ received, ...rest }) => rest
+  assert.deepEqual(bare(now), bare(before)); assert.deepEqual(bare(after), bare(was)); assert.notEqual(after.received, was.received)
+  assert.equal(await fs.readFile(path.join(topic, "answers.json"), "utf8"), answers)
+
+  // A changed answer starts without words. What was said stays with the one before.
+  assert.equal((await save(11, 10, { picks: { opening: "b" } })).status, 200)
+  assert.deepEqual([(await data()).received, (await rows())[0]], [undefined, said])
+  await send(11); hook(ME)
+  assert.deepEqual([(await data()).received, (await rows())[0]], [undefined, undefined])
+  assert.match((await cli("reply", "homepage-hero", "Got it")).stderr, /Sam sent a newer answer, revision 11/); assert.match((await cli("reply", "homepage-hero", "Got it", "--seq=11")).stderr, /Revision 11 isn't recorded yet/)
+  assert.equal((await cli("reply", "homepage-hero", "--did", "It is on the test page.")).code, 0)
+  assert.equal((await get("/picks/homepage-hero/round/1?seq=10")).data.received.did.text, "It is on the test page.")
+  assert.match(last(await cli("record", "homepage-hero", "--seq=11", "--reply", "Got it: B.")), /^Now say the same in this conversation, before you start\.$/)
+  assert.equal((await data()).received.reply.text, "Got it: B.")
+})
+
+test("PD-30 recording again keeps the first time and the words, and a topic nobody connected is only reminded", async () => {
+  const cli = (...args) => run(mine, root, ...args), received = async () => (await get("/picks/homepage-hero/data")).data.received
+  await save(5, 0, { picks: { opening: "a" } })
+  const alone = await cli("record", "homepage-hero", "--reply", "Got it."); assert.equal(alone.code, 0, alone.stderr)
+  assert.match(alone.stdout.trim().split("\n").at(-1), /^Now tell Sam .* before you start\.$/); assert.equal(await received(), undefined)
+  const set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")); await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify({ ...set, round: 2, questions: [...set.questions, { ...set.questions[0], id: "again", round: 2 }] }))
+  await connect(); await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  assert.equal((await post(port, "/picks/homepage-hero/answers", { round: 2, expectedSeq: 0, seq: 20, picks: { again: "a" } })).status, 200)
+  await post(port, "/picks/homepage-hero/send", { round: 2, seq: 20, mode: "steer", stamp: (await get("/picks/homepage-hero/stamp")).data.stamp }); hook(ME)
+  await cli("record", "homepage-hero", "--seq=20", "--reply", "Got it."); const first = await received(); assert.equal(first?.reply.text, "Got it.")
+  assert.match((await cli("record", "homepage-hero", "--seq=20")).stdout, /Saved for Sam: "Got it\."/); assert.deepEqual(await received(), first)
+})

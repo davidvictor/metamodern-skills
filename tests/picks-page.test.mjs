@@ -401,3 +401,23 @@ test("PG-12 an answer takes the finished work beside it along, each can be put b
     assert.deepEqual([await page.locator("#q-tablet").count(), await dark.locator("[data-look-good]").count(), await left()], [0, 1, 1])
   } finally { server.close(); await here.close(); for (const key of Object.keys(process.env)) if (!(key in was)) delete process.env[key]; Object.assign(process.env, was) }
 })
+
+test("PG-13 the page shows what the conversation said about an answer, by itself, and not for one that changed since", async t => {
+  if (!need(t)) return
+  const { PICKS_HOME } = process.env, mine = { ...env, CLAUDE_CODE_SESSION_ID: ME }, dir = path.join(root, "picks/said")
+  await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, "questions.json"), JSON.stringify({ title: "Said", kind: "plan", round: 1, waiting: ["one"], questions: [{ id: "one", round: 1, kind: "one", title: "Which?", options: [{ v: "a", name: "The first" }, { v: "b", name: "The second" }] }] }))
+  await run(mine, root, "connect", "said", "Shop"); await run(env, root, "stop")
+  process.env.PICKS_HOME = env.PICKS_HOME
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root), delivery = server.pages.delivery
+  try {
+    const page = await (await here.newContext({ viewport: { width: 390, height: 844 } })).newPage(), at = `http://localhost:${server.port}/picks/said`, words = page.locator(".feedback-receipt [data-reply]")
+    const save = (seq, expectedSeq, v) => fetch(at + "/answers", { method: "POST", headers: { "Content-Type": "application/json", Origin: `http://localhost:${server.port}` }, body: JSON.stringify({ round: 1, seq, expectedSeq, picks: { one: v } }) })
+    assert.equal((await save(5, 0, "a")).status, 200)
+    const requests = path.join(loadProject(root).state, "requests/said/1"); await fs.writeFile(path.join(requests, "5.json"), JSON.stringify({ round: 1, answers: { seq: 5 }, questions: [] }))
+    await delivery.markRecorded("said", 1, 5)
+    await page.goto(at, { waitUntil: "networkidle" }); await page.locator(".feedback-receipt", { hasText: "Recorded" }).waitFor(); assert.equal(await words.count(), 0)
+    assert.equal((await run(mine, root, "reply", "said", "Got it: the first. <b>It starts now.</b>", "--did", "It is up.")).code, 0)
+    await words.waitFor(); assert.equal(await words.textContent(), "Got it: the first. <b>It starts now.</b>"); assert.equal(await page.locator("[data-did]").textContent(), "Done: It is up.")
+    assert.equal((await save(6, 5, "b")).status, 200); await words.waitFor({ state: "detached" })
+  } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
+})

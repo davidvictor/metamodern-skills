@@ -27,7 +27,9 @@ A round
   progress <topic> "On main" [--done | --stuck]
                                            what happened to it since, under Done for you
   open [topic]                             what is still open
-  record <topic> [--seq=N] [--no-log]      write down what was answered
+  record <topic> [--seq=N] [--reply "…"] [--no-log]
+                                           write down what was answered, and say what you understood and do next
+  reply <topic> "…" [--did "…"] [--seq=N]  the same words later, and with --did what you did about that answer. Up to 240 characters each
 
 The board
   board                                    where every branch is, read from Git
@@ -52,7 +54,7 @@ Keep it tidy
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
   person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
-  'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, 'answered-here': { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
+  'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, reply: { type: 'string' }, did: { type: 'string' }, 'answered-here': { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
 const [command, id, ...rest] = positionals;
 
@@ -207,7 +209,16 @@ const commands = {
   async record() {
     const project = loadProject(), { record } = await import('./lib/record.mjs');
     if (flags.seq !== undefined && !/^\d+$/.test(flags.seq)) throw Error('--seq is the number of the delivered revision.');
-    await record(project, topicIn(project), { seq: flags.seq, log: !flags['no-log'] });
+    await record(project, topicIn(project), { seq: flags.seq, log: !flags['no-log'], reply: flags.reply });
+  },
+  async reply() {
+    const project = loadProject(), topic = topicIn(project), { deliveryFor, shortWords } = await import('./lib/delivery.mjs'), text = rest.join(' ');
+    if (flags.seq !== undefined && !/^\d+$/.test(flags.seq)) throw Error('--seq is the number of the delivered revision.');
+    if (!text && flags.did === undefined) throw Error('Say what you understood and what happens next: reply <topic> "Got it: …"');
+    const words = { ...(text && { reply: shortWords(text, 'The reply') }), ...(flags.did !== undefined && { did: shortWords(flags.did, '--did') }) };
+    const { exclusive } = await import('./lib/history.mjs');
+    await exclusive(topic.dir, () => deliveryFor(project).say(topic.id, words, flags.seq === undefined ? undefined : Number(flags.seq)));
+    console.log(`Saved for ${project.person}.${words.reply ? ' Say the same in this conversation.' : ''}`);
   },
   async 'clear-looks'() {
     const project = loadProject(), { clearLooks, undoClear } = await import('./lib/clear.mjs');

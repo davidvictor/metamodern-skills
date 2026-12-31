@@ -24,7 +24,7 @@ What the page shows, and what it means:
 | Sent | The message is in the conversation. For Claude Code, Picks looks for it in the conversation's own history. |
 | Queued | Codex accepted the message, or it is in line in T3 Code until the current turn ends. |
 | Delivered | The hook handed the picks to the working conversation. |
-| Recorded | `picks record` ran for that revision. |
+| Recorded | `picks record` ran for that revision. The agent's own words are under it. |
 | Check conversation | The send could not be confirmed. The picks may have arrived. Nothing is sent twice by itself. Resend looks for them first. |
 
 An idle Claude Code or Codex conversation is told at once. A closed one resumes in its own history. A resumed conversation runs without anyone at the keyboard, so it cannot ask for permissions. If it stops for that reason, say so and let the person open it.
@@ -48,6 +48,16 @@ Then:
 1. Match the message to the topic, round and revision. Read the snapshot file it names.
 2. Run `picks record <topic> --seq=<revision>`. A newer revision, the wrong conversation or a missing delivery stops it. Follow what it says. Do not guess a number.
 3. Act on that revision only. A later edit arrives as its own submission.
+
+### What you say back
+
+`record --reply "…"` saves what you understood and do next, and `picks reply <topic> --did "…"` what you did about it later. Each is plain text of up to 240 characters. `picks reply <topic> "…"` writes or corrects the first one.
+
+- The words belong to the answer you recorded last, or to the one `--seq` names. An answer the person changes afterward starts without them, and the old words stay with the old answer.
+- An answer that isn't recorded gets none. When a newer one has been sent, read and record that first.
+- They are kept with the receipts, never in `answers.json`. They are no answer and no decision, and an answer in progress never changes because of them.
+
+Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `reply` and `did`, each with `text` and `at`. It is in `/data` for the answer shown, in the rows of `/_home` and `/_list` for the last one sent, and in `/round`. `/stamp` has a short `received` that changes with it. No other stamp does.
 
 ### Looks good
 

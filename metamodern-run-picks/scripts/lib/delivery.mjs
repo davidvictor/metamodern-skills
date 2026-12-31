@@ -49,6 +49,15 @@ async function moved(file, owner, t3) {
   return next;
 }
 
+/** What an agent says back about an answer: plain text on one line, short enough for a phone. */
+const MOST = 240;
+export function shortWords(text, what) {
+  const plain = String(text ?? '').replace(/[\p{Cc}\s]+/gu, ' ').trim(), long = [...plain].length;
+  if (!plain) throw Error(`${what} is one or two sentences in quotes.`);
+  if (long > MOST) throw Error(`${what} has ${long} characters. ${MOST} is the most, so say it shorter.`);
+  return plain;
+}
+
 export function deliveryFor(project) {
   const key = path.basename(project.state);
   const folder = (id, round) => {
@@ -146,9 +155,9 @@ export function deliveryFor(project) {
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the ${project.skill} skill. `
       + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
-      + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} . `
+      + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} --reply="…" . In --reply say in one or two sentences what you understood and what happens next, and do it before you start. `
       + 'Do not apply a newer draft. Leave unanswered questions open. '
-      + `Then tell ${project.person} in this conversation what you received, with the number of notes and picture comments. The Picks page sent this and cannot read a reply.`;
+      + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here, only --reply.`;
   }
 
   async function deliver(id, set, saved, mode, pictures) {
@@ -332,11 +341,44 @@ export function deliveryFor(project) {
   /** Recording also takes the revision out of the inbox, so the hook never brings it twice. */
   async function markRecorded(id, round, seq) {
     const { stem, signal } = places((await ownerOf(id, round)).thread, id, round, seq);
-    await writeFile(stem + '.recorded.json', JSON.stringify({ at: new Date() }), { mode: 0o600 });
+    // Recording it again keeps the first time.
+    if (!(await read(stem + '.recorded.json').catch(() => null))?.at) await writeFile(stem + '.recorded.json', JSON.stringify({ at: new Date() }), { mode: 0o600 });
     await claim(signal, stem + '.steered.json');
   }
 
-  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, peek, owned, where, sweep, settled, markRecorded };
+  /** That the conversation has this exact answer, since when, and what it said about it. Undefined until it is recorded.
+   * It stands apart from the answer: no stamp or check that an answer depends on may ever read it. */
+  async function receivedOf(id, round, seq) {
+    if (!Number.isSafeInteger(seq) || seq < 1 || !await ownerOf(id, round)) return undefined;
+    const stem = path.join(folder(id, round), String(seq)), [recorded, said] = await Promise.all(['recorded', 'reply'].map(kind => read(`${stem}.${kind}.json`).catch(() => null)));
+    return recorded?.at ? { seq, at: recorded.at, ...(said?.reply && { reply: said.reply }), ...(said?.did && { did: said.did }) } : undefined;
+  }
+  /** Every answer that was sent in a topic, newest first. */
+  async function sentAnswers(id) {
+    const names = async dir => { try { return await readdir(dir); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
+    const rounds = (await names(path.dirname(folder(id, 1)))).filter(name => /^[1-9]\d*$/.test(name)).map(Number).sort((a, b) => b - a), all = [];
+    for (const round of rounds) {
+      const files = await names(folder(id, round));
+      all.push(...files.filter(name => /^\d+\.json$/.test(name)).map(name => ({ round, seq: Number(name.slice(0, -5)), recorded: files.includes(name.slice(0, -5) + '.recorded.json') })).sort((a, b) => b.seq - a.seq));
+    }
+    return all;
+  }
+  /** Saves what the conversation understood (`reply`) or did (`did`) with the answer it is about: the last one it recorded, or the one `seq` names.
+   * The person's own answer is never touched. */
+  async function say(id, words, seq) {
+    const all = await sentAnswers(id), at = all.findIndex(a => (seq === undefined ? a.recorded : a.seq === seq)), one = all[at];
+    if (!one?.recorded) throw Error(`${seq === undefined ? 'Nothing here is recorded yet' : `Revision ${seq} isn't recorded yet`}. First run: picks record ${id} --seq=<the delivered revision>`);
+    if (words.reply && seq === undefined && at > 0) throw Error(`${project.person} sent a newer answer, revision ${all[0].seq}. Read and record that one first.`);
+    if (!await mine(id, one.round)) throw Error(`Only the conversation that asked (${(await ownerOf(id, one.round))?.name}) can answer about this submission.`);
+    const file = path.join(folder(id, one.round), one.seq + '.reply.json'), now = new Date().toISOString(), next = { ...await read(file).catch(() => null) };
+    for (const [key, text] of Object.entries(words)) next[key] = { text, at: now };
+    const temp = `${file}.${process.pid}.tmp`;
+    await writeFile(temp, JSON.stringify(next), { mode: 0o600 });
+    await rename(temp, file);
+    return receivedOf(id, one.round, one.seq);
+  }
+
+  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, peek, owned, where, sweep, settled, markRecorded, receivedOf, say };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */
