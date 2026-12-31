@@ -564,7 +564,9 @@ export function site(project, onPhone = phonePictures()) {
       }
       if (what === 'app' && get) {
         const base = realpath(project.root), row = await rowOr(found, [], stats(), base), [now] = row ? await withLater([row], await later.read()) : [];
-        return json(res, 200, await appLink(project, id, now));
+        const to = await appLink(project, id, now);
+        // On a phone, this computer's own address leads nowhere.
+        return json(res, 200, phone && to.link?.startsWith('http:') ? {} : to);
       }
       // One answer from before, as it was. It only reads.
       if (what === 'round' && rest.length === 1 && get) {

@@ -363,7 +363,7 @@ test("PS-17 links open the app the person answers in, and say why when they open
     assert.match((await lines("link", "homepage-hero")).join("\n"), picks, "as before without an app")
     assert.match((await run(mine, root, "app", "--name", "Counter", "--at=http://shop.example/x")).stderr, /Give both/, "only https, or this computer")
     assert.match((await run(mine, root, "app", "--name", "Counter")).stderr, /Give both/)
-    assert.deepEqual(await lines("app", "--name", "Counter", "--at=" + at + "/"), ["Links open Counter: " + at])
+    assert.deepEqual(await lines("app", "--name", "Counter", "--at=" + at + "/?"), ["Links open Counter: " + at])
     const kept = path.join(loadProject(root).state, "app.json")
     assert.equal((await fs.stat(kept)).mode & 0o777, 0o600)
     assert.deepEqual((await fs.readFile(path.join(root, "picks.config.json"), "utf8")).includes("Counter"), false, "nothing goes into the project")
@@ -373,6 +373,9 @@ test("PS-17 links open the app the person answers in, and say why when they open
     assert.equal((await lines("connect", "homepage-hero", "Shop homepage"))[1], at + "/homepage-hero")
     assert.deepEqual(await lines("link", "homepage-hero"), [at + "/homepage-hero"])
     assert.deepEqual((await get("/picks/homepage-hero/app")).data, { name: "Counter", link: at + "/homepage-hero" })
+    const who = { host: "mac.tail1.ts.net", "tailscale-user-login": "sam@example.com" }, phone = http.createServer(phonePage({ host: who.host, login: who["tailscale-user-login"], https: 443 }, server.pages)); await new Promise(done => phone.listen(0, "127.0.0.1", done))
+    const onPhone = await request(phone.address().port, "/picks/homepage-hero/app", { headers: who }); phone.close(); phone.closeAllConnections()
+    assert.deepEqual([onPhone.status, onPhone.data], [200, {}], "an address of this computer is no use on a phone")
     assert.match((await lines("start")).join("\n"), /localhost:\d+\/picks\n.*picks\.mjs link/)
 
     // Put off for now, it isn't on the app's list.

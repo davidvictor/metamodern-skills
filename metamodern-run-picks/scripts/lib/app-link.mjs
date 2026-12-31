@@ -13,7 +13,8 @@ export function appAddress(at) {
   try {
     const url = new URL(at), here = ['localhost', '127.0.0.1'].includes(url.hostname);
     if ((url.protocol !== 'https:' && !(here && url.protocol === 'http:')) || url.username || url.password || url.search || url.hash) return null;
-    return url.href.replace(/\/+$/, '');
+    // An empty ? or # stays in href, and a topic after it would be lost.
+    return (url.origin + url.pathname).replace(/\/+$/, '');
   } catch { return null; }
 }
 /** The app this project's links open, or null. A file nobody can use counts as none, so a link always comes out. */

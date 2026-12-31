@@ -462,7 +462,7 @@ test("PG-14 a waiting question offers the app it can be answered in, and stays w
     assert.deepEqual([asked, await sent.locator("[data-app]").count()], [0, 0], "someone the app sent here isn't sent back")
     status = 502
     const other = await here.newPage(), heard = other.waitForResponse(r => r.url().endsWith("/app"))
-    await other.goto(`http://localhost:${server.port}/picks/in-the-app`); await (await heard).finished(); await other.locator('[data-q="opening"]').waitFor()
+    await other.goto(`http://localhost:${server.port}/picks/in-the-app`); await (await heard).finished(); await other.locator('[data-q="opening"]').waitFor(); await other.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
     assert.equal(await other.locator("[data-app]").count(), 0, "an app that is down isn't offered")
     status = 200
     const page = await here.newPage()
@@ -470,5 +470,14 @@ test("PG-14 a waiting question offers the app it can be answered in, and stays w
     await page.getByRole("link", { name: "Open in Counter" }).waitFor()
     await page.locator('[data-q="opening"] .pickItem').first().click()
     await page.locator("[data-app]").waitFor({ state: "detached" })
+    // With one question, sending its answer leaves nothing to open the app for. The send is a stand-in, so nobody is told.
+    const one = path.join(root, "picks/one-thing"), set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8"))
+    await fs.cp(topic, one, { recursive: true }); await fs.writeFile(path.join(one, "questions.json"), JSON.stringify({ ...set, waiting: ["opening"], questions: set.questions.filter(q => q.id === "opening") }))
+    await run(mine, root, "connect", "one-thing", "Shop homepage"); await run(mine, root, "stop")
+    const last = await here.newPage(); await last.route("**/picks/one-thing/send", route => route.fulfill({ json: { delivery: "queued" } }))
+    await last.goto(`http://localhost:${server.port}/picks/one-thing`); await last.locator("[data-app]").waitFor()
+    await last.locator('[data-q="opening"] .pickItem').first().click(); await last.locator("[data-app]").waitFor({ state: "detached" })
+    const sent2 = last.waitForResponse(r => r.url().endsWith("/send")); await last.locator(".send-group > button").first().click(); await (await sent2).finished()
+    await last.waitForTimeout(300); assert.equal(await last.locator("[data-app]").count(), 0, "and it doesn't come back once the answer is sent")
   } finally { server.close(); await here.close(); there.close(); there.closeAllConnections(); await run(mine, root, "app", "--off") }
 })
