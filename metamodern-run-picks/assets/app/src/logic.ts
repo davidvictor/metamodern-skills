@@ -105,7 +105,7 @@ export class SetView {
   open() { return this.questions.filter(q => { const b = this.band(q); return b === "open" || b === "changing"; }); }
   settled() { return this.questions.filter(q => this.band(q) === "settled"); }
   /** Finished work nobody has looked at yet. */
-  toLook() { return this.open().filter(q => q.kind === "look" && !this.looks[q.id]?.looked && !answered(q, this.cur)); }
+  toLook() { return this.open().filter(q => q.kind === "look" && !this.looks[q.id]?.looked && (!!this.looks[q.id]?.before || !answered(q, this.cur))); }
   toPick() { return this.open().filter(q => q.kind !== "look"); }
   count() { const ask = this.toPick(); return { done: ask.filter(q => answered(q, this.cur)).length, total: ask.length }; }
 

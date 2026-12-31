@@ -316,9 +316,14 @@ test("PG-11 finished work looks good in one tap, stays in place with Undo, and c
     await page.goto(at + "/shown", { waitUntil: "networkidle" })
     assert.match(await cart.locator("[data-changed]").innerText(), /New version\s*Now in navy/)
     if (process.env.PICKS_SHOTS) await page.screenshot({ path: process.env.PICKS_SHOTS + "/look-phone.png", fullPage: true })
+    // The same while a comment is being written: it is kept, and the new picture still waits.
+    const real = page.locator("#q-pay"), words = async () => JSON.parse(await fs.readFile(path.join(topic, "answers.json"), "utf8")).rounds[1].notes.pay, waits = async () => (await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "shown").look
+    assert.equal(await waits(), 1); await fs.writeFile(path.join(topic, "img/pay.svg"), pic("gray"))
+    await real.locator("textarea").fill("Larger total, please"); await page.waitForTimeout(900); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    assert.deepEqual([await words(), await waits()], ["Larger total, please", 2])
     // It changes again while the page is open, so the tap is refused rather than counted for something nobody saw.
     await page.route("**/stamp", r => r.abort()); await fs.writeFile(path.join(topic, "img/cart.svg"), pic("olive"))
     await cart.locator("[data-look-good]").click(); await cart.locator("[role=alert]", { hasText: "This changed since" }).waitFor()
-    assert.equal((await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "shown").look, 1)
+    assert.equal((await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "shown").look, 2)
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })

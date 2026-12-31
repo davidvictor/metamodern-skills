@@ -477,7 +477,7 @@ export function site(project) {
           const lostMark = Object.entries(body.marks ?? {}).some(([key, list]) => list.some((mark, i) => next.marks[key]?.[i]?.text !== String(mark.text).trim()));
           if (lostNote || lostMark) return refuse('A note or picture comment could not be saved.');
           if (body.explore) next.explore = body.explore;
-          const prints = await commentPrints(home, source, next, before);
+          const prints = await commentPrints(home, source, next, before, body.prints);
           if (Object.keys(prints).length) next.prints = prints;
           const problem = comparisonProblem(source, next);
           if (problem) return refuse(problem);

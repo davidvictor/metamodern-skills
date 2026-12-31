@@ -138,7 +138,7 @@ function save() {
   if (draft()?.seq === seq) saveLocal(); // so a reload knows this save was ours too
   flight = fetch(base + "/answers", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, expectedCanceled: canceledNow, seq, ...S.cur }),
+    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, expectedCanceled: canceledNow, seq, ...S.cur, prints: Object.fromEntries(Object.entries(S.looks).map(([id, l]) => [id, l.print])) }),
   })
     .then(async r => {
       if (r.status === 409) {

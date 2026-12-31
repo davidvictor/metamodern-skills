@@ -3,7 +3,7 @@
 ## 1.41.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.10.0 lets finished work leave the list.
-  - **"Looks good"** on each finished thing, with Undo. One tap, or a comment, takes it off the list, and it comes back only for a new round of its own or a changed picture. It is saved apart from the round, so it never sends an unfinished answer. The conversation is told once for everything tapped together, and the message says it is a look, never a go. Answering a question marks nothing beside it. Tests: PL-01 to PL-07, PL-10, PG-11.
+  - **"Looks good"** on each finished thing, with Undo. One tap, or a comment, takes it off the list, and it comes back only for a new round of its own or a changed picture. It is saved apart from the round, so it never sends an unfinished answer. The conversation is told once for everything tapped together, and the message says it is a look, never a go. Answering a question marks nothing beside it. `/answers` takes `prints`, optional, so a comment counts for the picture the page showed. Tests: PL-01 to PL-07, PL-10, PG-11.
   - **"New version"** on something they saw before, with the agent's own few words in `changed`. Test: PL-08.
   - **The home page** has "To look at", and Decisions has "Finished work" with everything that has left the list.
   - **`picks clear-looks`** clears an old backlog once. It shows everything first, writes a list, tells nobody and can be undone. What it clears is marked `cleared`, never as liked. Test: PL-09.

@@ -113,6 +113,16 @@ test("PL-04 a comment marks it by itself, and an undo never takes the comment", 
   assert.equal((await row()).look, 1)
   await save(13, 12, { picks: { color: "a" } })
   assert.equal((await row()).look, 2, "without the comment it waits again")
+  // The picture was replaced while they wrote. The comment is kept, and it's on the one the page showed.
+  const prints = { cart: (await looks()).cart.print }
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("pink"))
+  assert.equal((await save(14, 13, { notes: { cart: "Rounder" }, prints })).status, 200)
+  const { cart } = await looks()
+  assert.deepEqual([(await row()).look, cart.looked, cart.before.how, (await get("sheet/data")).answers.rounds[1].notes.cart], [2, null, "comment", "Rounder"])
+  // Something that is no print of a picture is not believed.
+  await save(15, 14, { notes: { cart: "Rounder still" }, prints: { cart: "1.?" } })
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("gold"))
+  assert.equal((await row()).look, 2)
   await beat()
   assert.deepEqual(await told(), [])
 })

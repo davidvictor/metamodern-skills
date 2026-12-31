@@ -62,11 +62,12 @@ export async function toLook(home, looks) {
   const open = await Promise.all(looks.map(async ({ q, marks }) => { if (!marks.length) return true; const print = await printOf(home, q); return !marks.some(m => samePrint(m.print, print)); }));
   return open.filter(Boolean).length;
 }
-/** The prints a round's comments were made on. One that did not change keeps the print it had. */
-export async function commentPrints(home, set, next, before) {
+/** The prints a round's comments were made on. One that did not change keeps the print it had. `seen` is what the page showed: a picture can be
+ * replaced while someone writes, and then the comment is on the old one, so the thing stays on the list. */
+export async function commentPrints(home, set, next, before, seen) {
   const words = (q, rd) => JSON.stringify([rd?.notes?.[q.id] ?? '', rd?.marks?.[q.id] ?? []]), prints = {};
   for (const q of (set.questions ?? []).filter(q => q.kind === 'look' && answered(q, next))) {
-    const print = words(q, next) === words(q, before) ? before.prints?.[q.id] : await printOf(home, q);
+    const print = words(q, next) === words(q, before) ? before.prints?.[q.id] : /^\d+\.(-|[0-9a-f]{16})$/.test(seen?.[q.id]) ? seen[q.id] : await printOf(home, q);
     if (print) prints[q.id] = print;
   }
   return prints;
