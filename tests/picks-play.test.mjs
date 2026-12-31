@@ -187,6 +187,8 @@ test("PY-10 a tap with two fingers reaches the player however they land and lift
   try {
     const page = await (await here.newContext({ hasTouch: true })).newPage()
     await page.setContent("<p id=t>x</p>"); await page.evaluate(() => { window.got = 0; addEventListener("message", e => { if (e.data?.type === "controls") window.got++ }) }); await page.addScriptTag({ content: touch })
+    // A pinch must not zoom the page around it, and every finger that lands is told.
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction), "pan-x pan-y"); assert.equal(await page.evaluate(() => !dispatchEvent(new Event("gesturestart", { cancelable: true }))), true)
     // Whichever lifts first, the one that stays moves to the first place in the list.
     const tap = (lifts, slide) => page.evaluate(async ([lifts, slide]) => {
       const el = document.getElementById("t"), finger = (identifier, x) => new Touch({ identifier, target: el, clientX: x, clientY: 100 }), a = finger(1, 100), b = finger(2, 200), stays = lifts === 1 ? b : a, moved = finger(stays.identifier, stays.clientX + slide)

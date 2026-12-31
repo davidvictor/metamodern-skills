@@ -5,7 +5,12 @@
   const now = () => performance.now(), points = (l) => [...l].map((p) => [p.identifier, p.clientX, p.clientY])
   const stop = (e) => { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault() }
   const on = (types, f) => types.split(' ').forEach((t) => addEventListener(t, f, { capture: true, passive: false }))
-  on('pointerdown', (e) => { if (e.isTrusted && e.isPrimary) parent.postMessage({ type: 'touch' }, '*'); if (e.pointerType !== 'touch') return; if (e.isPrimary) { primary = e; return } stop(e) })
+  // A pinch here would zoom the page around the prototype too, because that page's own rule stops at the frame. Scrolling stays, and what drags keeps its stricter rule.
+  document.head.append(Object.assign(document.createElement('style'), { textContent: 'html{touch-action:pan-x pan-y!important}' }))
+  // Only Safari has these.
+  on('gesturestart gesturechange', (e) => e.preventDefault())
+  // Every finger counts: with one on the prototype and one beside it, this one may not be the first.
+  on('pointerdown', (e) => { if (e.isTrusted) parent.postMessage({ type: 'touch' }, '*'); if (e.pointerType !== 'touch') return; if (e.isPrimary) { primary = e; return } stop(e) })
   on('pointermove pointerup', (e) => { if (two || (e.pointerType === 'touch' && !e.isPrimary)) stop(e) })
   on('click mousedown mouseup', (e) => { if (e.isTrusted && (two || now() < quiet)) stop(e) })
   on('touchstart', (e) => {

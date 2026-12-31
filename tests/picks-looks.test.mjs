@@ -449,3 +449,23 @@ test("PL-20 letting go of an unsent answer leaves unseen finished work on the li
   // One let go of before this was so stays gone.
   const data = await read("answers"); for (const key of Object.keys(data.canceled)) data.canceled[key] = "2026-12-30T04:00:00.000Z"; await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(data)); assert.equal((await row()).look, 0)
 })
+
+test("PL-21 finished work whose picture is missing can go, never as liked, and is back once a picture shows", async () => {
+  const cart = path.join(topic, "img/cart.svg"), kept = cart + ".away", open = async () => (await run(sandbox.env, root, "open")).stdout
+  assert.doesNotMatch(await open(), /picture of them is missing/)
+  await fs.rename(cart, kept); assert.match(await open(), /still wait for Sam and a picture of them is missing[^]*The cart \(sheet\): img\/cart\.svg/)
+  const { print } = (await looks()).cart; assert.equal(print, "1.?"); assert.equal((await tap("cart", "good", { print })).status, 409)
+  const gone = await away("removed", ["cart"]); assert.deepEqual([gone.status, gone.data.done, gone.data.looks.cart.looked.how, (await row()).look], [200, ["cart"], "removed", 1])
+  const [listed] = (await get("_looked")).rows; assert.deepEqual([listed.how, listed.print, listed.opens], ["removed", undefined, undefined]); assert.doesNotMatch(await open(), /The cart/)
+  // Undo, and again.
+  assert.deepEqual((await away("back", ["cart"])).data.done, ["cart"]); assert.equal((await row()).look, 2); assert.deepEqual((await away("removed", ["cart"])).data.done, ["cart"])
+  // The old picture or another one: either way it is shown again, and it was never looked at.
+  await fs.rename(kept, cart); assert.deepEqual([(await row()).look, (await row()).lookAgain, (await looks()).cart.looked, (await looks()).cart.before], [2, 0, null, null])
+  await fs.rename(cart, kept); assert.equal((await row()).look, 1); await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 2)
+  // Gone when they saw it, there by now: nobody has seen this one, so it stays.
+  assert.deepEqual((await away("removed", [], { prints: { cart: "1.?" } })).data.changed, ["cart"])
+  // Seen, and gone since: it was the one they saw, and only that one stays off.
+  const { print: seen } = (await looks()).cart; await fs.rm(cart); assert.deepEqual((await away("removed", [], { prints: { cart: seen } })).data.done, ["cart"])
+  await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 1); await fs.writeFile(cart, svg("navy")); assert.equal((await row()).look, 2)
+  await beat(); assert.equal((await told()).length, 0, "nobody was told")
+})
