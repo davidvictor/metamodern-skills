@@ -15,7 +15,9 @@ const KEEP = /^(HOME|USER|LOGNAME|PATH|SHELL|TMPDIR|LANG|LC_\w+|CLAUDE_CONFIG_DI
 
 const xml = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const string = text => `<string>${xml(text)}</string>`;
-const code = (...args) => new Promise(done => execFile(tool(), args, { timeout: 15_000 }, error => done(error ? error.code : 0)));
+/** No answer in time. It may have done what it was asked. */
+const LATE = 'late';
+const code = (...args) => new Promise(done => execFile(tool(), args, { timeout: Number(process.env.PICKS_LAUNCHCTL_WAIT) || 15_000 }, error => done(!error ? 0 : error.killed ? LATE : error.code)));
 const launchctl = async (...args) => await code(...args) === 0;
 /** Whether macOS has the job: true, false, or undefined when it can't say. 113 means it knows no such job. */
 const loaded = async project => ({ 0: true, 113: false })[await code('print', `${domain()}/${label(project)}`)];
@@ -43,11 +45,16 @@ export async function handOver(project, command, log, env) {
   await takeBack(project);
   writeFileSync(jobFile(project), plist(project, command, log, env), { mode: 0o600 });
   // macOS can still be letting go of the one before.
-  for (let tries = 0; tries < 4; tries++) {
-    if (await launchctl('bootstrap', domain(), jobFile(project))) return true;
+  let said;
+  for (let tries = 0; tries < 4 && said !== LATE; tries++) {
+    said = await code('bootstrap', domain(), jobFile(project));
+    if (said === 0) return true;
     if (tries < 3) await pause(250);
   }
-  if (await loaded(project)) return true;
+  const has = await loaded(project);
+  if (has) return true;
+  // It may have the job. Starting another beside it, or forgetting it, would leave a server nobody can stop.
+  if (said === LATE && has === undefined) throw Error('macOS did not say whether it started the server. Run stop, then try again in a moment.');
   rmSync(jobFile(project), { force: true });
   return false;
 }

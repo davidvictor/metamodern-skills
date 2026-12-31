@@ -237,7 +237,8 @@ test("PG-09 calls given as a list read as sentences, and a page never takes back
     assert.deepEqual(await canceled(), {})
     // The page's own cancel, on a slow line: a save still on its way, and a pick made before the page has heard, both land.
     const slow = async r => { await new Promise(done => setTimeout(done, 900)); await r.continue().catch(() => {}) }, replies = []
-    await page.unroute("**/stamp"); await page.route("**/stamp", slow)
+    // Asking for the stamp still fails, and so does reading the page again, so the cancel's own reply has to be enough.
+    await page.route("**/cancel", slow); await page.route("**/data", r => r.abort())
     await page.route("**/answers", async r => { const reply = await r.fetch(); replies.push(reply.status()); await new Promise(done => setTimeout(done, 900)); await r.fulfill({ response: reply }).catch(() => {}) })
     await page.locator(`#q-${one.id} [data-opt="${one.options[0].v}"] [data-stance="pick"]`).click()
     await page.locator(`#q-${other.id} [data-dots]`).click(); await page.locator(`#q-${other.id} [role=menuitem]`, { hasText: /Cancel/ }).click()

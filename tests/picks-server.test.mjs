@@ -256,13 +256,14 @@ import { spawn, execFileSync } from "node:child_process"; import fs from "node:f
 const [verb, where, file] = process.argv.slice(2), log = ${JSON.stringify(jobs)}, pids = log + ".pids"
 fs.appendFileSync(log, verb + " " + where + "\\n")
 if (process.env.LAUNCHD_BROKEN) process.exit(5)
-if (verb === "print") process.exit(fs.existsSync(pids) ? 0 : 113)
+if (verb === "print" && !process.env.LAUNCHD_SILENT) process.exit(fs.existsSync(pids) ? 0 : 113)
+if (process.env.LAUNCHD_SILENT && verb === "print") process.exit(5)
 if (process.env.LAUNCHD_STUCK && verb === "bootout") process.exit(5)
 if (verb === "bootstrap" && fs.existsSync(pids)) process.exit(5)
 if (verb === "bootstrap") {
   const text = fs.readFileSync(file, "utf8"), part = (key, tag) => new RegExp("<key>" + key + "</key>\\\\s*<" + tag + ">([\\\\s\\\\S]*?)</" + tag + ">").exec(text)[1], strings = s => [...s.matchAll(/<string>([\\s\\S]*?)<\\/string>/g)].map(m => m[1])
   const env = Object.fromEntries([...part("EnvironmentVariables", "dict").matchAll(/<key>(.*?)<\\/key>\\s*<string>([\\s\\S]*?)<\\/string>/g)].map(m => [m[1], m[2]])), [node, ...args] = strings(part("ProgramArguments", "array"))
-  const child = spawn(node, args, { cwd: part("WorkingDirectory", "string"), env, detached: true, stdio: "ignore" }); child.unref(); fs.writeFileSync(pids, String(child.pid))
+  const child = spawn(node, args, { cwd: part("WorkingDirectory", "string"), env, detached: true, stdio: "ignore" }); child.unref(); fs.writeFileSync(pids, String(child.pid)); if (process.env.LAUNCHD_SILENT) setTimeout(() => {}, 20000)
 } else if (verb === "bootout") { try { process.kill(Number(fs.readFileSync(pids, "utf8")), "SIGTERM"); fs.rmSync(pids) } catch { process.exit(3) } }
 `, { mode: 0o755 })
   // Where the server finds T3's command, its data and the browser that draws cut-outs. The one before inherited these.
@@ -291,6 +292,14 @@ if (verb === "bootstrap") {
   const stuck = await run({ ...env, LAUNCHD_STUCK: "1" }, root, "stop")
   assert.notEqual(stuck.code, 0)
   assert.match(stuck.stderr, /macOS did not let go/)
+  assert.ok((await fs.stat(job)).isFile())
+  assert.match((await run(env, root, "stop")).stdout, /^Stopped\./)
+  await assert.rejects(fs.stat(job), { code: "ENOENT" })
+  await fs.rm(jobs, { force: true })
+  // macOS can take it and never say so. Then nothing starts beside it, and it stays on record.
+  const silent = await run({ ...env, LAUNCHD_SILENT: "1", PICKS_LAUNCHCTL_WAIT: "1500" }, root, "start")
+  assert.notEqual(silent.code, 0)
+  assert.match(silent.stderr, /macOS did not say/)
   assert.ok((await fs.stat(job)).isFile())
   assert.match((await run(env, root, "stop")).stdout, /^Stopped\./)
   await assert.rejects(fs.stat(job), { code: "ENOENT" })

@@ -1,6 +1,6 @@
 /** The active files hold every outstanding question and its answers. Older settled rounds live in
  * history/<round>/. Read the whole set to edit a previous pick, deliver, check or record, never for a list. */
-import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -60,8 +60,8 @@ export async function exclusive(dir, change) {
   catch (error) {
     if (error.code !== 'EEXIST') throw error;
     if (!abandoned(file)) throw Error('Another writer owns ' + file + '. Try again in a moment.');
-    unlinkSync(file);
-    fd = claim();
+    clear(file);
+    try { fd = claim(); } catch (late) { throw late.code === 'EEXIST' ? Error('Another writer owns ' + file + '. Try again in a moment.') : late; }
   }
   try {
     writeFileSync(fd, String(process.pid));
@@ -70,6 +70,20 @@ export async function exclusive(dir, change) {
     closeSync(fd);
     unlinkSync(file);
   }
+}
+
+/** Takes away what a stopped process left. Only one does it at a time, and looks again first, or it could take the claim of whoever was quicker. */
+function clear(file) {
+  const turn = file + '.clearing';
+  let fd;
+  try { fd = openSync(turn, 'wx', 0o600); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    // It takes a moment, so an old one was cut off too.
+    try { if (Date.now() - statSync(turn).mtimeMs > 10_000) unlinkSync(turn); } catch { /* it has just gone */ }
+    return;
+  }
+  try { if (abandoned(file)) unlinkSync(file); } finally { closeSync(fd); unlinkSync(turn); }
 }
 
 function abandoned(file) {

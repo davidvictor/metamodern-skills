@@ -10,7 +10,7 @@ export type Canceling = { id: string; round: number; title: string; questions?: 
 const post = async (id: string, body: unknown) => {
   const r = await fetch("/picks/" + encodeURIComponent(id) + "/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw Error(String(r.status));
-  return r.json() as Promise<{ at: string }>;
+  return r.json() as Promise<{ at: string; stands?: string }>;
 };
 export const cancelIt = ({ id, round, questions }: Canceling) => post(id, { to: "canceled", round, questions });
 export const putBack = (id: string, what: { at: string } | { questions: string[] }) => post(id, { to: "back", ...what });

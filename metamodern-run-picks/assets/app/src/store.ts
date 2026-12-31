@@ -54,13 +54,12 @@ export function askCancel(what: Canceling | null) { S.canceling = what; emit(); 
 export async function canceled(at: string, text: string) { S.canceling = null; S.justCanceled = { at, text }; emit(); await load(false).catch(() => {}); }
 /** This page's own cancel, or taking one back. A save already on its way lands first, and new ones wait here until the page has heard,
  * so its next save isn't taken for one that never saw the cancel. */
-async function holding<T>(work: () => Promise<T>): Promise<T> {
+async function holding<T extends { stands?: string }>(work: () => Promise<T>): Promise<T> {
   held++;
-  try { await flight; const done = await work(); await hearCanceled(); return done; }
+  try { await flight; const done = await work(); canceledNow = done.stands; return done; }
   finally { held--; if (!held && dirty && !writing) { dirty = false; save(); } }
 }
 export const cancelHere = (what: Canceling) => holding(() => cancelIt(what));
-const hearCanceled = () => fetch(base + "/stamp", { cache: "no-store" }).then(r => r.json()).then((d: { canceled?: string }) => { canceledNow = d.canceled; }, () => {});
 export async function bringBack(what: { at: string } | { questions: string[] }) {
   S.parkError = "";
   try { await holding(() => putBack(SET!, what)); S.justCanceled = null; await load(false).catch(() => {}); } catch { S.parkError = "Couldn’t put it back. Reload the page and try again."; }

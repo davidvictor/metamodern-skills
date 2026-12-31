@@ -189,6 +189,8 @@ export function site(project) {
         result = { at: when, canceled: ids.length };
       }
       await saveFile(path.join(dir, 'answers.json'), withCanceled({ ...answers, set: id, rounds: answers.rounds ?? {} }, canceled));
+      // What is canceled now, so the page that asked can go on saving without asking again.
+      result.stands = canceledStamp({ canceled });
     });
     return result;
   }
