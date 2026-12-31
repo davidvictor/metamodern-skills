@@ -65,6 +65,8 @@ Keep the quotes around `EOF`. Then amounts, backticks and apostrophes arrive as 
 - An answer that isn't recorded gets none. When a newer one has been sent, read and record that first.
 - They are kept with the receipts, never in `answers.json`. They are no answer and no decision, and an answer in progress never changes because of them.
 
+In `/_decisions`, a line about a question they are still exploring has `furtherNames` and `noNames`: the names of the ideas that go further and of those that don't, in the order they were shown. Either can be empty. Both are left out when nothing was said about an idea, or one has no name here.
+
 Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `reply` and `did`, each with `text` and `at`. It is in `/data` for the answer shown, in the rows of `/_home` and `/_list` for the last one sent, in the rows of `/_decisions` for the answer each is about, and in `/round`. Something the person let go of has none there. `/stamp` has a short `received` that changes with it. No other stamp does.
 
 ### Looks good

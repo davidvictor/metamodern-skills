@@ -7,7 +7,7 @@
  *   progress   what happened since, newest last: {at, text, state}. Only `picks progress` and the person's Hold, Go on and Put back add to it */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { answered, describe, marksOf, openQuestions, optionNotes, picturesOf } from './rules.mjs';
+import { answered, describe, goesFurther, marksOf, openQuestions, optionNotes, picturesOf } from './rules.mjs';
 
 export const ASKS = ['finished', 'question', 'words', 'told'];
 /** What each change asks of the conversation, and how the page says it. */
@@ -56,6 +56,13 @@ function letGo(id, set, answers) {
 export function decisionsIn(id, set, answers) {
   return [...letGo(id, set, answers), ...answersIn(id, set, answers)];
 }
+/** While exploring, the names of the ideas that go further and of those that don't, so an app needn't guess them from the letters in `answer`. Left out when an idea has no name here. */
+function further(q, rd) {
+  if (!goesFurther(q, rd) || rd.none?.includes(q.id)) return {};
+  const names = said => { const ids = [].concat(said ?? []), its = (q.options ?? []).filter(o => ids.includes(o.v)); return new Set(ids).size === its.length && its.every(o => o.name) ? its.map(o => o.name) : null; };
+  const furtherNames = names(rd.picks?.[q.id]), noNames = names(rd.no?.[q.id]);
+  return furtherNames && noNames && furtherNames.length + noNames.length ? { furtherNames, noNames } : {};
+}
 function answersIn(id, set, answers) {
   return Object.entries(answers.rounds ?? {}).flatMap(([r, rd]) => {
     const said = (set.questions ?? []).filter(q => answered(q, rd));
@@ -64,7 +71,7 @@ function answersIn(id, set, answers) {
     const picks = said.map(q => rd.picks?.[q.id]).filter(Boolean);
     return [{ id, round: Number(r), seq: rd.seq ?? null, at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
       yes: picks.length > 0 && !picks.every(p => p === 'notyet'), went: went(said, rd),
-      lines: said.map(q => ({ title: q.title, answer: q.kind === 'look' ? '' : describe(q, rd), words: words(q) })),
+      lines: said.map(q => ({ title: q.title, answer: q.kind === 'look' ? '' : describe(q, rd), words: words(q), ...further(q, rd) })),
       picture: said.flatMap(q => { const [pick] = [].concat(rd.picks?.[q.id] ?? []); return [q.options?.find(o => o.v === pick)?.img, ...picturesOf(q).keys()]; }).find(Boolean) ?? null }];
   });
 }

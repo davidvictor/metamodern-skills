@@ -8,10 +8,12 @@ import path from 'node:path';
 const file = project => path.join(project.state, 'app.json');
 const LISTS = ['waiting', 'decided'];
 
+/** Whether an address is this computer's own, which leads nowhere on a phone. */
+export const onlyHere = at => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(at).hostname);
 /** The address as it is kept, or null. Plain http is only for this computer. */
 export function appAddress(at) {
   try {
-    const url = new URL(at), here = ['localhost', '127.0.0.1'].includes(url.hostname);
+    const url = new URL(at), here = onlyHere(at);
     if ((url.protocol !== 'https:' && !(here && url.protocol === 'http:')) || url.username || url.password || url.search || url.hash) return null;
     // An empty ? or # stays in href, and a topic after it would be lost.
     return (url.origin + url.pathname).replace(/\/+$/, '');
