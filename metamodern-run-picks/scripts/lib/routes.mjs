@@ -156,7 +156,7 @@ export function site(project, onPhone = phonePictures()) {
   /** Changes when a picture of finished work in this round does, so an open page draws it again. */
   const shownStamp = (home, set) => looksNow(set).flatMap(q => [...picturesOf(q).keys()]).map(img => { const file = pictureFile(home, img); return `${img}=${(file && pictureStamp(file)) ?? ''}`; }).join();
   /** What every picture of the round looked like when it was sent, so a later reader can tell whether one has changed. */
-  const printed = async (home, set, saved) => { try { return await fingerprints(picturesIn({ questions: set.questions.filter(q => (q.round ?? 1) === (set.round ?? 1) || answered(q, saved)), answers: saved }).map(img => [img, pictureFile(home, img)])); } catch { return undefined; } };
+  const printed = async (home, set, saved) => { try { return await fingerprints(picturesIn({ questions: set.questions.filter(q => (q.round ?? 1) === (set.round ?? 1) || answered(q, saved)), answers: saved, heard: set.heard }).map(img => [img, pictureFile(home, img)])); } catch { return undefined; } };
   /** Each finished thing in this round: its print, whether it was looked at, and where the message about it is. */
   async function looksOf(id, home, set, answers) {
     const all = await Promise.all(looksNow(set).map(async q => {

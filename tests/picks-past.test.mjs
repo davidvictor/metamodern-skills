@@ -185,6 +185,7 @@ test("PT-10 a list and a file say what the phone address would, checked when the
       const read = async route => (await from(route)).data, { macOnly, pictures } = await read("sheet/data"), one = (await read("sheet/round/1?seq=10")).pictures
       assert.deepEqual([macOnly, typeof pictures["img/private.png"]], [["img/private.png", "img/cut.png"], "string"])
       assert.deepEqual(Object.fromEntries(Object.entries(one).map(([k, p]) => [k, [p.phone, p.file]])), { "img/private.png": [false, from === ask], "img/b.svg": [true, true], "img/moved.png": [true, true], "img/dark.svg": [true, true], "img/cut.png": [false, from === ask] })
+      assert.equal(one["img/cut.png"].since, "same", "a cut-out of what was heard is noted too")
       assert.equal((await read("_decisions")).decisions.find(d => d.id === "sheet").image.phone, false); assert.equal((await read("_looked")).rows.find(l => l.question === "dark").picture.phone, true)
     }
     // A link that changes after the list was read, to a picture of the same size saved at the same moment.
