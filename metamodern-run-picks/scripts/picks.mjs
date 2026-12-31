@@ -14,6 +14,8 @@ Set up
   example                                  two sample topics to try the page with
   phone [--https=443] | phone --off        open the pages on your phone through Tailscale
         [--pictures=<folder>]              also show pictures moved there, with a link left in their place
+  app --name "Name" --at=https://… | app --off
+                                           links open an app the person answers in, for what it can show
   install-browser                          one headless Chromium, for check and the comment cut-outs
 
 A round
@@ -180,16 +182,16 @@ const commands = {
     const project = loadProject(), topic = topicIn(project), set = JSON.parse(readFileSync(path.join(topic.dir, 'questions.json'), 'utf8')), round = set.round ?? 1;
     // Something already done can still be put back, so it needs someone to ask.
     if ((set.done && !set.ask) || set.parked) throw Error('This topic is closed.');
-    const { deliveryFor } = await import('./lib/delivery.mjs'), { ensureRunning, linkTo } = await import('./lib/server.mjs');
+    const { deliveryFor } = await import('./lib/delivery.mjs'), { ensureRunning, linkFor } = await import('./lib/server.mjs');
     const name = await deliveryFor(project).register(id, round, rest.join(' '));
     const { port } = await ensureRunning(project);
-    console.log(`Round ${round} is connected to "${name}".\n${linkTo(project, port, id)}`);
+    console.log(`Round ${round} is connected to "${name}".\n${await linkFor(project, port, id)}`);
   },
   async link() {
     const project = loadProject();
     if (id) topicIn(project);
-    const { ensureRunning, linkTo } = await import('./lib/server.mjs');
-    console.log(linkTo(project, (await ensureRunning(project)).port, id));
+    const { ensureRunning, linkFor } = await import('./lib/server.mjs');
+    console.log(await linkFor(project, (await ensureRunning(project)).port, id));
   },
   async open() {
     const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions } = await import('./lib/rules.mjs'), { looksNow, lookedAt, lostOf, printOf } = await import('./lib/looks.mjs');
@@ -260,8 +262,9 @@ const commands = {
     if (server.close) for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { server.close(); process.exit(0); });
   },
   async start() {
-    const { ensureRunning } = await import('./lib/server.mjs'), { port, started } = await ensureRunning(loadProject());
+    const { ensureRunning } = await import('./lib/server.mjs'), { app } = await import('./lib/app-link.mjs'), project = loadProject(), { port, started } = await ensureRunning(project);
     console.log(`${started ? 'Started' : 'Already running'}: http://localhost:${port}/picks`);
+    if (app(project)) console.log('That is for a browser on this computer. picks.mjs link prints the address to share.');
   },
   async stop() {
     const { running, stop } = await import('./lib/server.mjs'), project = loadProject(), stopped = await stop(project);
@@ -270,9 +273,9 @@ const commands = {
     console.log(!stopped ? 'It was not running.' : await running(project) ? 'Stopped, and something else on this computer started it again, such as a login service. Stop that one too.' : 'Stopped.');
   },
   async status() {
-    const project = loadProject(), { running, linkTo, phone } = await import('./lib/server.mjs'), there = await running(project), { topics, clashes, unread } = findTopics(project);
+    const project = loadProject(), { running, linkTo, phone } = await import('./lib/server.mjs'), there = await running(project), { topics, clashes, unread } = findTopics(project), to = (await import('./lib/app-link.mjs')).app(project);
     console.log(`${project.name}, picks by ${project.person}\n  Project: ${project.root}\n  Topics:  ${[...topics.keys()].join(', ') || 'none yet'}\n  Server:  ${there ? linkTo(project, there.port) + (there.version === VERSION ? '' : ` (${there.version}, restarts as ${VERSION})`) : 'stopped'}`
-      + `\n  Phone:   ${phone(project) ? 'set up' : 'not set up'}\n  Private: ${project.state}`);
+      + `\n  Phone:   ${phone(project) ? 'set up' : 'not set up'}${to ? `\n  Links:   ${to.name}, ${to.at}` : ''}\n  Private: ${project.state}`);
     for (const c of clashes) console.log('  Two topics share a name: ' + c);
     for (const folder of unread) console.log('  Could not open: ' + folder);
   },
@@ -291,6 +294,17 @@ const commands = {
     const again = await ensureRunning(project);
     if (!ready) console.log(`Run this once, so Tailscale sends the address to the page:\n  ${line}`);
     console.log(`Then open this on any of your own Tailscale devices:\n  ${linkTo(project, again.port)}`);
+  },
+  async app() {
+    const project = loadProject(), { app, appAddress, saveApp } = await import('./lib/app-link.mjs');
+    if (flags.off) saveApp(project, null);
+    else if (flags.name !== undefined || flags.at !== undefined) {
+      const at = appAddress(flags.at);
+      if (!flags.name?.trim() || !at) throw Error('Give both: app --name "Name" --at=https://…, the address of this project in that app.');
+      saveApp(project, { name: flags.name.trim(), at });
+    }
+    const to = app(project);
+    console.log(to ? `Links open ${to.name}: ${to.at}` : 'Links open the Picks page.');
   },
   async 'install-browser'() {
     const { installBrowser } = await import('./lib/browser.mjs');

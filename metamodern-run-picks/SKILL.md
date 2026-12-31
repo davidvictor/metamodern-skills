@@ -65,10 +65,10 @@ A titled branch goes under Finished by itself once main has it, so write its tit
 3. **Make real choices.** When there is something to see, use real renders at the same size, with the same content, so only the decision differs. Every option should be one you would build. Recommend one and say why in its words, except while exploring.
 4. **Write `questions.json`.** Follow [Questions](references/questions.md). One decision per question. Raise `round` by one and append. A question whose meaning changed gets a new id, and the old one gets `replacedBy`. A finished thing shown again says what's new in `changed`.
 5. **Check it.** Run `picks check <topic>`. It checks the file, then uses a copy of the page in a real browser at five sizes, in Light and Dark. Then open the pictures in the topic's `working/check/` and look at each one yourself. A passing check does not say the pictures are right.
-6. **Connect it.** Run `picks connect <topic> "<short conversation name>"` from the conversation that is asking. It starts the page and prints the link.
+6. **Connect it.** Run `picks connect <topic> "<short conversation name>"` from the conversation that is asking. It starts the page and prints the link. In a project whose person answers in an app, that is the app's address. When it isn't, a line under it says why.
 7. **Share the link in your reply.** Say what needs an answer, what waits for it and what goes on meanwhile. Then keep working on what does not wait.
 
-Never put the link in a file. It can hold a private device name.
+Share the link exactly as `connect` or `link` prints it, and never build one yourself. Never put it in a file. It can hold a private device name.
 
 ## When picks arrive
 

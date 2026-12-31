@@ -435,3 +435,37 @@ test("PG-13 the page shows what the conversation said about an answer, by itself
     assert.equal((await save(6, 5, "b")).status, 200); await words.waitFor({ state: "detached" })
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })
+
+test("PG-14 a waiting question offers the app it can be answered in, and stays when an answer was begun here", async t => {
+  if (!need(t)) return
+  let status = 200
+  const there = http.createServer((_, res) => res.writeHead(status).end("the app")); await new Promise(done => there.listen(0, "127.0.0.1", done))
+  const mine = { ...env, CLAUDE_CODE_SESSION_ID: ME }, at = `http://localhost:${there.address().port}/shop`, topic = path.join(root, "picks/in-the-app")
+  await fs.cp(path.join(root, "picks/homepage-hero"), topic, { recursive: true, filter: from => !/working|answers|history/.test(from.slice(root.length)) })
+  await run(mine, root, "app", "--name", "Counter", "--at=" + at); await run(mine, root, "connect", "in-the-app", "Shop homepage"); await run(mine, root, "stop")
+  process.env.PICKS_HOME = env.PICKS_HOME
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root)
+  try {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
+      const page = await here.newPage({ viewport })
+      await page.goto(`http://localhost:${server.port}/picks/in-the-app`)
+      const link = page.getByRole("link", { name: "Open in Counter" })
+      await link.waitFor()
+      assert.equal(await link.getAttribute("href"), at + "/in-the-app")
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing runs off the side")
+      if (process.env.PICKS_SHOTS) await page.screenshot({ path: path.join(process.env.PICKS_SHOTS, `app-${viewport.width}.png`) })
+      assert.match(page.url(), /in-the-app$/, "and nothing opens by itself")
+      await page.close()
+    }
+    status = 502
+    const other = await here.newPage(), heard = other.waitForResponse(r => r.url().endsWith("/app"))
+    await other.goto(`http://localhost:${server.port}/picks/in-the-app`); await (await heard).finished(); await other.locator('[data-q="opening"]').waitFor()
+    assert.equal(await other.locator("[data-app]").count(), 0, "an app that is down isn't offered")
+    status = 200
+    const page = await here.newPage()
+    await page.goto(`http://localhost:${server.port}/picks/in-the-app`)
+    await page.getByRole("link", { name: "Open in Counter" }).waitFor()
+    await page.locator('[data-q="opening"] .pickItem').first().click()
+    await page.locator("[data-app]").waitFor({ state: "detached" })
+  } finally { server.close(); await here.close(); there.close(); there.closeAllConnections(); await run(mine, root, "app", "--off") }
+})

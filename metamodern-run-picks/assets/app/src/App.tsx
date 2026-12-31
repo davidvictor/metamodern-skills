@@ -300,6 +300,8 @@ function SetPage() {
           : <Button size="sm" variant="primary" className="accentBtn" onClick={copy} data-copy>Copy my picks</Button>}
       </div>
     </header>
+    {/* An answer begun here is finished here, because the app can't send it. */}
+    {S.app && !(hasFeedback() && !S.recipient?.delivery) && <div className="banner quiet" data-app><p>You can answer this in {S.app.name} too. Both save to the same place.</p><a className="app-link" href={S.app.link}>Open in {S.app.name} <ArrowUpRight {...I} /></a></div>}
     {S.sendError && <div className="banner" role="alert"><p>{S.sendError}</p><Button size="sm" variant="secondary" onClick={copy}>Copy my picks</Button></div>}
     {S.conflict && <div className="banner" data-conflict role="alert">
       <p>These picks changed elsewhere. Your edits here haven’t saved. Copy them before you reload.</p>

@@ -10,6 +10,7 @@
  *         /picks/_fonts/<file>        a font the project names in theme.fonts, and no other file
  * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>[?w=320|1280][&for=phone]
  *              <topic>/play/<question>[?for=phone]   a question's prototype, as a download (play.mjs)
+ *              <topic>/app           where else the person can answer it now, or why only here (app-link.mjs)
  *              <topic>/round/<round>[?seq=|?canceled=]   one answer from before, as it was (past.mjs)
  *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed. A page can also send
  *                                     `expectedCanceled` and `stamp`, as it got them, to be refused when something was canceled or asked anew since
@@ -24,6 +25,7 @@
 import { existsSync, lstatSync, statSync } from 'node:fs';
 import { readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { appLink } from './app-link.mjs';
 import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from './brand.mjs';
 import { deliveryFor, inboxOpens } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
@@ -555,6 +557,10 @@ export function site(project, onPhone = phonePictures()) {
       if (what === 'stamp' && get) {
         const now = stamp(), [set, answers] = await load(), seq = answers.rounds?.[set.round ?? 1]?.seq ?? 0;
         return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), shown: shownStamp(home, set), missing: await missingStamp(home, set, answers), received: receivedStamp(await receivedNow(id, set, answers)), recipient: await delivery.destination(id, set, seq) });
+      }
+      if (what === 'app' && get) {
+        const base = realpath(project.root), row = await rowOr(found, [], stats(), base);
+        return json(res, 200, await appLink(project, id, row));
       }
       // One answer from before, as it was. It only reads.
       if (what === 'round' && rest.length === 1 && get) {
