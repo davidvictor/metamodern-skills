@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
 import { RowMenu } from "./Cancel";
-import { S, SET, askCancel, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance } from "./store";
+import { S, SET, askCancel, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance, tapLook } from "./store";
 import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, inLine, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
 import type { Band, Design, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
 import { MarkLayer } from "./Viewer";
@@ -46,7 +46,7 @@ const St = ({ icon, children, tone }: { icon: React.ReactNode; children: React.R
 function State({ q }: { q: Question }) {
   const c = S.cur, id = q.id;
   const note = noted(q, c) || marksOf(c, id).length > 0;
-  if (q.kind === "look") return note ? <St icon={<MessageSquare {...I} />}>Answered with a note</St> : null;
+  if (q.kind === "look") return S.looks[id]?.looked?.how === "good" ? <St tone="pick" icon={<Check {...I} />}>Looks good</St> : note ? <St icon={<MessageSquare {...I} />}>Answered with a note</St> : null;
   if (c.none.includes(id)) return <St icon={<CircleSlash {...I} />}>None of these</St>;
   const p = c.picks[id];
   if (q.kind === "go") {
@@ -164,6 +164,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
         {band === "open" && q.kind !== "look" && !answered(q, c) && !S.meta?.parked && <RowMenu label={q.title} items={[{ name: "Cancel this question…", run: () => askCancel({ id: SET!, round: S.R, title: q.title, questions: [q.id], count: 1, who: S.recipient?.name, waiting: !!v.Q.waiting?.includes(q.id) }) }]} />}
       </div>
       <p className="q-meta"><span>{q.exploring ? "Pick, or take further" : KIND[q.kind]}</span><span aria-hidden>·</span><span className={tag === "New" ? "new" : undefined}>{tag}</span></p>
+      {q.kind === "look" && (S.looks[q.id]?.before || q.changed) && <p className="q-new" data-changed={q.id}>{S.looks[q.id]?.before && <b>New version</b>}{q.changed && <Html as="span" text={q.changed} />}</p>}
       {q.why && <Html as="p" className="q-why" text={q.why} />}
       <SourceLine source={q.source} />
       <DesignLine design={q.design} />
@@ -201,8 +202,30 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
             title={c.explore[q.id]?.length ? "Clear the comparison first." : undefined}><CircleSlash {...I} />None of these</ToggleGroupItem>
         </ToggleGroup>
       </div>} />
+      {q.kind === "look" && <LookAnswer q={q} />}
     </div>
   </section>;
+}
+
+/** One tap for finished work that is fine as it is. Words say more, so with a comment there is no tap to make. */
+function LookAnswer({ q }: { q: Question }) {
+  const it = S.looks[q.id], good = it?.looked?.how === "good";
+  if (!it || S.meta?.parked || S.Q?.done || (!good && answered(q, S.cur))) return null;
+  const busy = S.looking === q.id, wrong = S.lookError?.id === q.id ? S.lookError.text : "";
+  return <div className="looked" data-looked={q.id} data-how={it.looked?.how ?? ""}>
+    {good ? <><span className="looked-t"><Check {...I} />Looks good</span><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void tapLook(q.id, "back")} data-look-undo>Undo</Button></>
+      : <Button type="button" size="md" variant="secondary" disabled={busy} onClick={() => void tapLook(q.id, "good")} data-look-good><Check {...I} />Looks good</Button>}
+    <Telling id={q.id} />
+    {wrong && <span className="looked-bad" role="alert">{wrong}</span>}
+  </div>;
+}
+/** Where the message about a look is. */
+export function Telling({ id }: { id: string }) {
+  const it = S.looks[id], who = S.recipient?.name;
+  if (!it?.telling || !who) return null;
+  const good = it.looked?.how === "good";
+  const text = { soon: good ? `${who} hears about it in a moment` : `${who} hears it’s open again in a moment`, sent: good ? `${who} knows` : `${who} knows it’s open again`, waiting: `Waiting for ${who}`, unconfirmed: `Couldn’t confirm that ${who} got it` }[it.telling];
+  return <span className="looked-s" role="status">{text}{it.telling === "unconfirmed" && <Button type="button" size="sm" variant="ghost" disabled={!!S.looking} onClick={() => void tapLook(id, "again")} data-look-again>Check</Button>}</span>;
 }
 
 function OptionCard({ q, o, stance, dimAll, onOpen, marks }: { q: Question; o: Opt; stance: Stance | undefined; dimAll: boolean; onOpen: (trigger: HTMLButtonElement) => void; marks: Mark[] }) {

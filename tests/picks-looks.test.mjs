@@ -156,3 +156,68 @@ test("PL-07 everything looked at is in one list, in pages, and closed or cancele
   assert.equal((await row()).look, 0)
   assert.equal((await tap("pay")).status, 409)
 })
+
+test("PL-08 a new version says so, with what changed, and an old comment still counts as having looked", async () => {
+  assert.equal((await looks()).cart.before, null)
+  await tap("cart"); const first = (await looks()).cart.looked.at
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green"))
+  const set = await read(); set.questions[0].changed = "The total is larger"; await write(set)
+  const { looks: now, questions } = await get("sheet/data")
+  assert.deepEqual([now.cart.looked, now.cart.before, questions.questions[0].changed], [null, { at: first, how: "good" }, "The total is larger"])
+  // From before Picks kept what a comment was made on, and under another id.
+  const again = { ...set, round: 2, questions: [{ ...set.questions[1], replacedBy: "pay2" }, { ...set.questions[1], id: "pay2", round: 2 }] }
+  await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify({ rounds: { 1: { seq: 1, savedAt: "2026-01-05T10:00:00Z", notes: { pay: "Smaller" } } } })); await write(again)
+  const pay = (await looks()).pay2
+  assert.deepEqual([pay.looked, pay.before], [null, { at: "2026-01-05T10:00:00Z", how: "comment" }])
+  await write({ ...again, questions: [{ ...again.questions[1], changed: "x".repeat(200) }] })
+  const { stdout } = await run(sandbox.env, root, "check", "sheet", "--file")
+  assert.match(stdout, /"changed" says what is new in a look, in up to 160 characters/)
+})
+
+test("PL-09 the one clearing takes only what they dealt with, tells nobody, is never a liking, and can be undone", async () => {
+  const late = new Date(Date.now() + 60_000), at = new Date().toISOString(), set = await read(), look = (id, more = {}) => ({ id, round: 1, kind: "look", title: id, items: [id], ...more })
+  const make = async (name, questions, answers, time) => {
+    const dir = path.join(root, "picks", name); await fs.mkdir(path.join(dir, "img"), { recursive: true })
+    await fs.writeFile(path.join(dir, "img/a.svg"), svg("red")); await fs.writeFile(path.join(dir, "questions.json"), JSON.stringify({ title: name, round: 1, waiting: [], questions }))
+    if (answers) await fs.writeFile(path.join(dir, "answers.json"), JSON.stringify({ rounds: { 1: { seq: 1, savedAt: at, ...answers } } }))
+    if (time) await fs.utimes(path.join(dir, "questions.json"), time, time)
+  }, ask = set.questions[2], old = new Date(Date.now() - 3600_000)
+  // Sent for real, so Picks kept what was on the page. Then a thing is added, and another gets a new picture.
+  await fs.utimes(path.join(topic, "img/cart.svg"), old, old); await fs.utimes(path.join(topic, "img/pay.svg"), old, old)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" } })
+  await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  await fs.utimes(path.join(topic, "img/pay.svg"), late, late)
+  await write({ ...set, questions: [...set.questions, look("added")] })
+  await make("said", [look("one"), ask], { notes: { one: "Larger" } }, late)
+  await make("before", [look("two"), ask], { picks: { color: "a" } }, old)
+  await make("unsure", [look("three"), ask], { picks: { color: "a" } }, late)
+  await make("untouched", [look("four"), ask])
+  const left = async () => Object.fromEntries((await get("_home")).rows.map(r => [r.id, r.look])), all = { sheet: 3, said: 1, before: 1, unsure: 1, untouched: 1 }
+  assert.deepEqual(await left(), all)
+  const files = async () => JSON.stringify(await Promise.all(Object.keys(all).map(n => fs.readFile(path.join(root, "picks", n, "answers.json"), "utf8").catch(() => null)))), was = await files(), messages = (await told()).length
+  const shown = await run(sandbox.env, root, "clear-looks")
+  assert.match(shown.stdout, /Would clear 3 finished things in 3 topics\./); assert.match(shown.stdout, /4 left to look at in 3 topics\./); assert.match(shown.stdout, /1 of those stay because Picks can't tell/)
+  for (const line of [/added: added after the answer/, /Paying: its picture was saved after the answer/, /four: nothing answered/, /three: unsure/]) assert.match(shown.stdout, line)
+  assert.equal(await files(), was, "showing it changes nothing")
+  const wrote = await run(sandbox.env, root, "clear-looks", "--write"), list = /--undo="([^"]+)"/.exec(wrote.stdout)[1]
+  assert.deepEqual(await left(), { sheet: 2, said: 0, before: 0, unsure: 1, untouched: 1 })
+  const { rows } = await get("_looked"), one = rows.find(r => r.question === "one"), cart = await looks()
+  assert.deepEqual([rows.map(r => r.how), one.words, cart.cart.looked.how, cart.cart.telling], [["cleared", "cleared", "cleared"], ["Larger"], "cleared", null])
+  assert.ok(Date.now() - Date.parse(one.at) < 60_000, "with the date it was cleared")
+  await beat(); assert.equal((await told()).length, messages, "nobody was told")
+  const record = await run(mine, root, "record", "sheet", "--seq=10", "--no-log")
+  assert.equal(record.code, 0, record.stderr); assert.doesNotMatch(record.stdout + await fs.readFile(path.join(topic, "picks.md"), "utf8"), /looks good/i)
+  // One put back by hand, and one really liked since, are both left alone by the undo.
+  assert.equal((await tap("cart", "back")).data.sent, false); assert.equal((await left()).sheet, 3)
+  await tap("cart"); await beat(); assert.equal((await told()).length, messages + 1)
+  const undone = await run(sandbox.env, root, "clear-looks", "--undo=" + list)
+  assert.match(undone.stdout, /Put back 2\. Nobody was told/)
+  assert.deepEqual(await left(), { ...all, sheet: 2 }); assert.equal((await looks()).cart.looked.how, "good")
+  assert.match((await run(mine, root, "record", "sheet", "--seq=10", "--no-log")).stdout, /Looks good, which is a look and never a go: The cart/)
+})
+
+test("PL-10 answering a question marks nothing beside it", async () => {
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" } })
+  await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  assert.equal((await row()).look, 2); assert.deepEqual((await get("_looked")).rows, [])
+})

@@ -28,7 +28,7 @@ import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { commentPrints, lookRows, lookedAt, looksNow, marksFor, printOf, samePrint, tellerFor, toLook } from './looks.mjs';
+import { commentPrints, lookRows, lookedAt, lookedBefore, looksNow, marksFor, printOf, samePrint, tellerFor, toLook } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -172,7 +172,7 @@ export function site(project) {
   });
   /** Each finished thing in this round: its print, whether it was looked at, and where the message about it is. */
   async function looksOf(id, home, set, answers) {
-    const all = await Promise.all(looksNow(set).map(async q => { const print = await printOf(home, q); return [q.id, { print, looked: lookedAt(q, answers, print), telling: await teller.telling(id, set.round ?? 1, q, answers) }]; }));
+    const all = await Promise.all(looksNow(set).map(async q => { const print = await printOf(home, q); return [q.id, { print, looked: lookedAt(q, answers, print), before: lookedBefore(q, set, answers, print), telling: await teller.telling(id, set.round ?? 1, q, answers) }]; }));
     return Object.fromEntries(all);
   }
   /** Looks good, or taking it back. The same tap twice counts once. It is refused like an answer when what the page showed has changed. */
@@ -188,7 +188,7 @@ export function site(project) {
       const print = await printOf(home, q), was = kept.looked?.[q.id], sent = await teller.told(id, round, q);
       if (!samePrint(body.print, print)) return refuse('This changed since. Look at it again first.');
       const good = body.to === 'good', { [q.id]: _, ...others } = kept.looked ?? {};
-      if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was) {
+      if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was && was.how !== 'comment') {
         const looked = good ? { ...others, [q.id]: { print, at: new Date().toISOString(), how: 'good' } } : others, { looked: __, ...rest } = kept;
         await saveFile(path.join(dir, 'answers.json'), { ...rest, set: id, rounds: kept.rounds ?? {}, ...(Object.keys(looked).length && { looked }) });
         if (good || was.how === 'good') await teller.touch(id, round);
@@ -300,12 +300,13 @@ export function site(project) {
     })));
     return out.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   }
+  /** What the rest of the work waits for: a branch someone said waits for this topic's branch, or a moving one it is part of. Only something put off until then needs it. */
+  const heldBranches = async () => new Set((await board.board()).cards.flatMap(c => c.inside ? [...c.waits, c.branch] : c.waits));
   /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
   const homeData = oneAtATime(async () => {
     const [{ list, missed }, off, set, all, opens] = await Promise.all([listAll(), later.read(), rules.read(), decided(), inboxOpens()]);
     if (!opens) missed.push({ title: 'answers on their way to a conversation' });
-    // What the rest of the work waits for: a branch someone said waits for this topic's branch, or a moving one it is part of. Only something put off until then needs it.
-    const until = board && list.some(row => off[row.id]?.until === 'needed'), held = new Set(until ? (await board.board()).cards.flatMap(c => c.inside ? [...c.waits, c.branch] : c.waits) : []);
+    const held = board && list.some(row => off[row.id]?.until === 'needed') ? await heldBranches() : new Set();
     const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
     return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board, complete: !missed.length, missed };
   });
@@ -375,7 +376,14 @@ export function site(project) {
       if (['_later', '_rules'].includes(id) && post) {
         if (req.headers['content-type']?.split(';')[0] !== 'application/json' || !req.headers.origin) return send(res, 403, 'Not here');
         const body = await readBody(req), known = id === '_later' && typeof body.id === 'string' && topic(body.id);
-        const done = await enqueue(id, project.topics[0], async () => id === '_rules' ? rules.set(body) : !!known && later.put(body.id, (await readJSON(path.join(known.dir, 'questions.json'))).round ?? 1, body.until));
+        const done = await enqueue(id, project.topics[0], async () => {
+          if (id === '_rules') return rules.set(body);
+          if (!known) return false;
+          const set = await readJSON(path.join(known.dir, 'questions.json'));
+          // Without a branch nothing could ever need it, so it would never come back. And what something waits for now can't wait until then.
+          if (body.until === 'needed' && !(set.branch && board && !await heldBranches().then(held => held.has(set.branch)))) return false;
+          return later.put(body.id, set.round ?? 1, body.until);
+        });
         return done ? json(res, 200, { saved: true }) : send(res, 400, 'Not saved');
       }
       const found = topic(id);

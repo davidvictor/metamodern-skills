@@ -280,3 +280,45 @@ test("PG-10 a cancel the page hasn't seen stands, even after a lost reply or a c
     }
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })
+
+test("PG-11 finished work looks good in one tap, stays in place with Undo, and can always be found again", async t => {
+  if (!need(t)) return
+  const topic = path.join(root, "picks/shown"), { PICKS_HOME } = process.env, pic = color => `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="${color}"/></svg>`
+  await fs.mkdir(path.join(topic, "img"), { recursive: true })
+  for (const name of ["cart", "pay"]) await fs.writeFile(path.join(topic, `img/${name}.svg`), pic("teal"))
+  const look = (id, title) => ({ id, round: 1, kind: "look", title, pictures: [{ img: `img/${id}.svg`, alt: title }] }), set = { title: "What is finished", round: 1, waiting: [], questions: [look("cart", "The cart"), look("pay", "Paying")] }
+  await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify(set))
+  process.env.PICKS_HOME = env.PICKS_HOME
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root), at = `http://localhost:${server.port}/picks`
+  try {
+    const page = await (await here.newContext({ viewport: { width: 390, height: 844 } })).newPage(), cart = page.locator("#q-cart"), pay = page.locator("#q-pay")
+    await page.goto(at, { waitUntil: "networkidle" })
+    assert.match(await page.locator("[data-see][data-set=shown]").innerText(), /What is finished\s+2 to look at/)
+    await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    assert.match(await page.locator("[data-yours]").innerText(), /2 to look at/)
+    await cart.locator("[data-look-good]").click()
+    await cart.locator("[data-look-undo]").waitFor()
+    assert.match(await page.locator("[data-yours]").innerText(), /1 to look at/)
+    await cart.locator("[data-look-undo]").click(); await cart.locator("[data-look-good]").waitFor()
+    await cart.locator("[data-look-good]").click(); await cart.locator("[data-look-undo]").waitFor()
+    // Words say more than a tap, so the tap goes away while there are any.
+    await pay.locator("textarea").fill("Larger total"); await pay.locator("[data-look-good]").waitFor({ state: "detached" })
+    await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    await page.goto(at, { waitUntil: "networkidle" })
+    assert.equal(await page.locator("[data-see][data-set=shown]").count(), 0)
+    await page.goto(at + "#decisions", { waitUntil: "networkidle" }); await page.getByRole("button", { name: "Looked at" }).click()
+    await page.locator("[data-seen=cart]").waitFor()
+    assert.match(await page.locator("[data-seen=cart]").innerText(), /The cart\s+Looks good/); assert.match(await page.locator("[data-seen=pay]").innerText(), /Larger total/)
+    // On the next visit it is under Settled, and a changed picture brings it back with what is new.
+    await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    assert.equal(await cart.count(), 0); await page.locator("details.settled summary").click(); assert.match(await page.locator("details.settled").innerText(), /The cart\s+Looks good/)
+    await fs.writeFile(path.join(topic, "img/cart.svg"), pic("navy")); set.questions[0].changed = "Now in **navy**"; await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify(set))
+    await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    assert.match(await cart.locator("[data-changed]").innerText(), /New version\s*Now in navy/)
+    if (process.env.PICKS_SHOTS) await page.screenshot({ path: process.env.PICKS_SHOTS + "/look-phone.png", fullPage: true })
+    // It changes again while the page is open, so the tap is refused rather than counted for something nobody saw.
+    await page.route("**/stamp", r => r.abort()); await fs.writeFile(path.join(topic, "img/cart.svg"), pic("olive"))
+    await cart.locator("[data-look-good]").click(); await cart.locator("[role=alert]", { hasText: "This changed since" }).waitFor()
+    assert.equal((await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "shown").look, 1)
+  } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
+})

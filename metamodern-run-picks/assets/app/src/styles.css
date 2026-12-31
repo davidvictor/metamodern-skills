@@ -189,6 +189,11 @@ button.shot::after { content: ""; position: absolute; inset: 0; border-radius: i
 
 /* The note box, with None of these at the right of its label. */
 .answer { display: grid; gap: 16px; max-width: 880px; }
+.looked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 36px; }
+.q-new { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 14px; } .q-new b { font-weight: 600; color: var(--accent); }
+.looked-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 14px; color: var(--accent); }
+.looked-s { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.looked-bad { font-size: 13px; color: var(--danger); }
 .note { position: relative; }
 .note .none { position: absolute; right: 8px; bottom: 8px; z-index: 1; }
 /* None of these sits inside the box, at its bottom right, like a composer's button. */

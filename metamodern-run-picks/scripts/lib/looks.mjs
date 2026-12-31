@@ -1,13 +1,14 @@
 /** Finished work the person was shown: whether they have looked at it, and telling the conversation that they liked it.
  * A comment marks a thing as looked at in the round's own save. "Looks good" is kept beside the rounds, in answers.json under `looked`,
  * so one tap never sends answers the person has not finished. It is never a go for anything.
+ * `how` is good, comment, or cleared: the one clearing of an old list (clear.mjs), which is never a sign that the person liked it.
  *   answers.json   looked: { <question>: { print, at, how } }     rounds.<n>.prints: { <question>: print }
  *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, message }] } */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pictureFile } from './routes.mjs';
-import { answered, picturesOf } from './rules.mjs';
+import { answered, marksOf, picturesOf } from './rules.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex').slice(0, 16);
 /** How long a tap waits, so an undo right after it means nobody was told. */
@@ -42,6 +43,20 @@ export function marksFor(q, answers) {
   return [...(mark ? [mark] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 export const lookedAt = (q, answers, print) => { const it = marksFor(q, answers).find(m => samePrint(m.print, print)); return it ? { at: it.at, how: it.how } : null; };
+/** The last time the person looked at an earlier version of this, or null. Something cleared was not looked at, but a comment from then was. */
+export function lookedBefore(q, set, answers, print) {
+  const rounds = Object.entries(answers?.rounds ?? {}), cleared = answers?.looked?.[q.id]?.how === 'cleared' && !samePrint(answers.looked[q.id].print, print);
+  const was = marksFor(q, answers).filter(m => m.how !== 'cleared' && !samePrint(m.print, print));
+  // A comment from before prints were kept was on an earlier version when it's from an earlier round.
+  for (const [r, rd] of rounds) if (answered(q, rd) && rd.savedAt && !rd.prints?.[q.id] && (Number(r) < (q.round ?? 1) || cleared)) was.push({ at: rd.savedAt, how: 'comment' });
+  // It may have had another id then.
+  for (const old of (set.questions ?? []).filter(o => o.kind === 'look' && o.replacedBy === q.id)) {
+    was.push(...marksFor(old, answers).filter(m => m.how !== 'cleared'));
+    for (const [, rd] of rounds) if (answered(old, rd) && rd.savedAt) was.push({ at: rd.savedAt, how: 'comment' });
+  }
+  const [last] = was.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return last ? { at: last.at, how: last.how } : null;
+}
 /** How many still wait for a look. `looks` is [{ q, marks }], so a list row can keep it without the topic. Pictures are read only where there is a mark. */
 export async function toLook(home, looks) {
   const open = await Promise.all(looks.map(async ({ q, marks }) => { if (!marks.length) return true; const print = await printOf(home, q); return !marks.some(m => samePrint(m.print, print)); }));
@@ -56,12 +71,14 @@ export async function commentPrints(home, set, next, before) {
   }
   return prints;
 }
-/** Every thing someone looked at in one topic, one row each. A comment from before prints were kept counts too. */
+/** What the person wrote about one thing: their notes, and their comments on its pictures. */
+const wordsOn = (q, answers) => Object.keys(answers.rounds ?? {}).sort((a, b) => a - b).map(r => answers.rounds[r]).flatMap(rd => [rd.notes?.[q.id], ...marksOf(rd, q.id).map(m => m.text)]).filter(Boolean);
+/** Every thing someone looked at in one topic, one row each, with what they wrote. A comment from before prints were kept counts too. */
 export function lookRows(id, set, answers) {
   return (set.questions ?? []).filter(q => q.kind === 'look').flatMap(q => {
     const old = Object.values(answers.rounds ?? {}).filter(rd => answered(q, rd) && rd.savedAt).map(rd => ({ at: rd.savedAt, how: 'comment' }));
     const [last] = [...marksFor(q, answers), ...old].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    return last ? [{ id, title: set.title ?? id, question: q.id, name: q.title, round: q.round ?? 1, at: last.at, how: last.how }] : [];
+    return last ? [{ id, title: set.title ?? id, question: q.id, name: q.title, round: q.round ?? 1, at: last.at, how: last.how, words: wordsOn(q, answers) }] : [];
   });
 }
 

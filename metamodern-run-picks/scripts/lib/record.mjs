@@ -77,6 +77,8 @@ export async function record(project, topic, { seq, log = true } = {}) {
   }
   for (const [key, note] of Object.entries(rd.notes ?? {})) if (!byId.has(key.split(':')[0])) console.log(`- ${fieldName(key)}: ${indent(note, '  ')}`);
   for (const h of Q.heard ?? []) if (rd.notWhatIMeant?.includes(h.id)) console.log(`- NOT WHAT I MEANT, ${h.id}. Read this first.\n  Said: ${indent(h.said, '    ')}\n  What changed: ${indent(h.did, '    ')}`);
+  const fine = Q.questions.filter(q => q.kind === 'look' && (q.round ?? 1) === R && A.looked?.[q.id]?.how === 'good');
+  if (fine.length) console.log('Looks good, which is a look and never a go: ' + fine.map(q => q.title).join(' · '));
   const waiting = openQuestions(Q, A);
   const canceled = Q.questions.filter(q => canceledAt(A, q.id));
   if (waiting.length) console.log('Still open: ' + waiting.map(q => q.title).join(' · '));
@@ -85,13 +87,15 @@ export async function record(project, topic, { seq, log = true } = {}) {
   // ---------- The record ----------
   const heading = `# ${Q.title}: picks\n\nWhat ${project.person} answered on the picks page \`${id}\`, newest round first. Written from the saved answers by the metamodern-run-picks skill. A pick sets direction. It doesn't approve a release.`;
   const rounds = Object.keys(A.rounds).map(Number).sort((a, b) => b - a);
+  const liked = (q, r) => q.kind === 'look' && (q.round ?? 1) === r && A.looked?.[q.id]?.how === 'good';
   const roundText = r => {
     const saved = A.rounds[r], out = [`## Round ${r}${r === R ? ' (this round)' : ''}, last saved ${when(saved.savedAt)}`, ''];
     for (const q of Q.questions) {
       const d = q.kind === 'look' ? '' : describe(q, saved), marks = marksOf(saved, q.id), note = saved.notes?.[q.id];
       if (d) out.push(`- **${q.title}:** ${d}${(q.round ?? 1) < r ? ' (changed from an earlier round)' : ''}`);
       else if ((q.round ?? 1) === r && q.kind !== 'look' && !q.replacedBy) out.push(`- **${q.title}:** ${canceledAt(A, q.id) ? 'canceled' : 'not answered'}`);
-      else if (note || marks.length || optionNotes(q, saved).length) out.push(`- **${q.title}:**`);
+      else if (note || marks.length || optionNotes(q, saved).length) out.push(`- **${q.title}:**${liked(q, r) ? ' looks good' : ''}`);
+      else if (liked(q, r)) out.push(`- **${q.title}:** looks good`);
       for (const v of saved.explore?.[q.id] ?? []) out.push(`  - ${isLetter(v) ? v.toUpperCase() : v} · ${nameOf(q, v)}`);
       if (note) out.push(`  - Note: ${indent(note, '    ')}`);
       for (const c of optionNotes(q, saved)) out.push(`  - Note on ${letter(q, c.v)}: ${indent(c.text, '    ')}`);

@@ -113,6 +113,9 @@ test("PH-07 later puts something off without answering it, and a new round bring
   assert.equal((await row("cart")).later, null)
   assert.equal((await post(port, "/picks/_later", { id: "../x", until: "tomorrow" })).status, 400)
   assert.equal((await post(port, "/picks/_later", { id: "cart", until: "never" })).status, 400)
+  // Until something needs it, only makes sense for a branch that nothing waits for now. Anything else would hide it for good.
+  assert.equal((await post(port, "/picks/_later", { id: "cart", until: "needed" })).status, 400)
+  assert.equal((await row("cart")).later, null)
   const now = Date.now(), soon = { round: 1, until: new Date(now + 1000).toISOString() }
   assert.deepEqual([putOff(soon, { round: 1 }, now), putOff(soon, { round: 1 }, now + 2000)], [true, false])
   assert.deepEqual([putOff({ round: 1, until: "needed" }, { round: 1 }), putOff({ round: 1, until: "needed" }, { round: 1, blocking: true })], [true, false])
