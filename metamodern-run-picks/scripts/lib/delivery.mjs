@@ -4,6 +4,7 @@
 import { mkdir, readFile, readdir, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { claudeReceived, codexReceived, dispatch, historyLength, ranInT3 } from './dispatch.mjs';
+import { exclusive } from './history.mjs';
 import { CLI, TOPIC_ID, stateHome } from './project.mjs';
 import { optionNotes } from './rules.mjs';
 import { importedAs, t3Caller, t3Received, t3Send, t3Thread } from './t3.mjs';
@@ -381,9 +382,13 @@ export function deliveryFor(project) {
     if (!one?.recorded) throw Error(`${seq === undefined ? 'Nothing here is recorded yet' : `Revision ${seq} isn't recorded yet`}. First run: picks record ${id} --seq=<the delivered revision>`);
     if (words.reply && seq === undefined && at > 0) throw Error(`${project.person} sent a newer answer, revision ${all[0].seq}. Read and record that one first.`);
     if (!await mine(id, one.round)) throw Error(`Only the conversation that asked (${(await ownerOf(id, one.round))?.name}) can answer about this submission.`);
-    const file = path.join(folder(id, one.round), one.seq + '.reply.json'), now = new Date().toISOString(), next = { ...await read(file).catch(() => null) };
-    for (const [key, text] of Object.entries(words)) next[key] = { text, at: now };
-    await whole(file, next);
+    const dir = folder(id, one.round), file = path.join(dir, one.seq + '.reply.json');
+    // Its own turn, in this folder and never the topic's: the person may be saving their next answer there.
+    await exclusive(dir, async () => {
+      const now = new Date().toISOString(), next = { ...await read(file).catch(() => null) };
+      for (const [key, text] of Object.entries(words)) next[key] = { text, at: now };
+      await whole(file, next);
+    });
     return receivedOf(id, one.round, one.seq);
   }
 

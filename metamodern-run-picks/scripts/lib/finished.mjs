@@ -13,10 +13,7 @@ export function finishedFor(project) {
   /** The board and a command can write at the same moment. Each reads and writes as one step, and waits a little for the other. */
   async function change(edit) {
     await mkdir(project.state, { recursive: true });
-    for (let tries = 0; ; tries++) {
-      try { return await exclusive(project.state, async () => { const all = await read(), next = await edit(all) ?? all; await writeJSON(file, next); return next; }); }
-      catch (error) { if (tries >= 60 || !/^Another writer/.test(error.message)) throw error; await new Promise(done => setTimeout(done, 50)); }
-    }
+    return exclusive(project.state, async () => { const all = await read(), next = await edit(all) ?? all; await writeJSON(file, next); return next; });
   }
   return {
     read,

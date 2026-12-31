@@ -1,6 +1,6 @@
 /** The active files hold every outstanding question and its answers. Older settled rounds live in
  * history/<round>/. Read the whole set to edit a previous pick, deliver, check or record, never for a list. */
-import { closeSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -51,17 +51,17 @@ export function readAnswers(dir, head = activeAnswers(dir)) {
 }
 
 /** The server, record and rotate must never replace the same file at once. Claim it for the short write only.
+ * Whoever comes second waits: a person's answer must never fail because a command writes at that moment. Only after `wait` milliseconds does it give up.
  * A claim left by a process that has since stopped is cleared. */
-export async function exclusive(dir, change) {
-  const file = path.join(dir, '.picks-write');
-  const claim = () => openSync(file, 'wx', 0o600);
+export async function exclusive(dir, change, { wait = 5000 } = {}) {
+  const file = path.join(dir, '.picks-write'), until = Date.now() + wait;
   let fd;
-  try { fd = claim(); }
+  while (fd === undefined) try { fd = openSync(file, 'wx', 0o600); }
   catch (error) {
     if (error.code !== 'EEXIST') throw error;
-    if (!abandoned(file)) throw Error('Another writer owns ' + file + '. Try again in a moment.');
-    clear(file);
-    try { fd = claim(); } catch (late) { throw late.code === 'EEXIST' ? Error('Another writer owns ' + file + '. Try again in a moment.') : late; }
+    if (abandoned(file)) { clear(file); if (!existsSync(file)) continue; }
+    if (Date.now() >= until) throw Error('Another writer owns ' + file + '. Try again in a moment.');
+    await new Promise(done => setTimeout(done, 15 + Math.random() * 20));
   }
   try {
     writeFileSync(fd, String(process.pid));
@@ -88,7 +88,11 @@ function clear(file) {
 
 function abandoned(file) {
   let pid;
-  try { pid = Number(readFileSync(file, 'utf8')); } catch { return false; }
+  try {
+    pid = Number(readFileSync(file, 'utf8'));
+    // The number is written the moment the claim is made, so an old one without it was cut off right there.
+    if (!pid) return Date.now() - statSync(file).mtimeMs > 10_000;
+  } catch { return false; }
   if (!Number.isInteger(pid) || pid < 1) return false;
   try { process.kill(pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }
 }

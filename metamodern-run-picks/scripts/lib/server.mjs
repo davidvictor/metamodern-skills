@@ -171,7 +171,7 @@ async function oneAtATime(project, work) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (let tries = 0; ; tries++) {
     let mine = false;
-    try { return await exclusive(dir, () => { mine = true; return work(); }); }
+    try { return await exclusive(dir, () => { mine = true; return work(); }, { wait: 0 }); }
     catch (error) {
       if (mine) throw error;
       if (tries === 1200) throw Error('Another command is still starting or stopping this server. Try again in a moment.');
