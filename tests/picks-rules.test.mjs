@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { appAddress, onlyHere } from "../metamodern-run-picks/scripts/lib/app-link.mjs"
+import { decisionsIn } from "../metamodern-run-picks/scripts/lib/home.mjs"
 import { brand, brandCSS, contrast } from "../metamodern-run-picks/scripts/lib/brand.mjs"
 import { answered, canKeepBoth, clean, comparisonProblem, describe, openQuestions, optionNotes, madeFrom, sourceLink } from "../metamodern-run-picks/scripts/lib/rules.mjs"
 
@@ -101,4 +103,28 @@ test("PR-11 a choice in a plan can be only words, and a drawing no other app can
     for (const free of ["<div class='mini'></div>", `${step("Shop")} and more`, `<div class="node">Shop<small>May</small></div>`, step("Shop") + "<svg></svg>", step("Shop") + "<div style=\"height:100px\"></div>", 7]) assert.deepEqual(look("plan", free), [0, 1], String(free))
     assert.deepEqual(look("design"), [2, 0], "a design still shows every option")
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("PR-12 the list of decisions names the ideas that go further and those that don't", () => {
+  const options = [{ v: "a", name: "Shelf" }, { v: "b", name: "Harbor" }, { v: "c", name: "Books" }], ways = { id: "ways", kind: "several", title: "Ways", round: 1, exploring: true, options }
+  const line = (rd, q = ways) => decisionsIn("shop", { title: "Shop", round: 1, questions: [q] }, { rounds: { 1: { seq: 1, savedAt: "2026-01-05T10:00:00.000Z", ...rd } } })[0]?.lines[0]
+  const names = (...args) => { const { furtherNames, noNames } = line(...args); return [furtherNames, noNames] }
+  assert.deepEqual(names({ picks: { ways: ["c", "a"] }, no: { ways: ["b"] } }), [["Shelf", "Books"], ["Harbor"]], "in the order they were shown")
+  assert.deepEqual(names({ picks: { ways: ["b"] } }), [["Harbor"], []])
+  assert.deepEqual(names({ no: { ways: ["b"] } }), [[], ["Harbor"]])
+  assert.equal(line({ picks: { ways: ["b"] } }).answer, describe(ways, { picks: { ways: ["b"] } }), "the answer stays as it was")
+  const none = [undefined, undefined]
+  assert.deepEqual(names({ picks: { ways: ["b"] }, decided: ["ways"] }), none, "a pick that settled it is no idea to take further")
+  assert.deepEqual(names({ none: ["ways"] }), none)
+  assert.deepEqual(names({ notes: { ways: "Hm" } }), none)
+  assert.deepEqual(names({ picks: { ways: ["b", "gone"] } }), none, "one nobody knows leaves both out")
+  assert.deepEqual(names({ picks: { ways: ["b"] } }, { ...ways, options: options.map(({ name, ...o }) => o) }), none)
+  assert.deepEqual(names({ picks: { ways: ["b"] } }, { ...ways, exploring: undefined }), none, "only while exploring")
+})
+
+test("PR-13 an address of this computer is known, with and without a certificate", () => {
+  for (const at of ["http://localhost:8123/shop", "https://localhost/shop", "https://127.0.0.1:8443/shop", "https://[::1]/shop"]) assert.equal(onlyHere(at), true, at)
+  for (const at of ["https://shop.example/x", "https://localhost.example/x"]) assert.equal(onlyHere(at), false, at)
+  assert.equal(appAddress("http://shop.example/x"), null)
+  assert.equal(appAddress("https://shop.example/x/#"), "https://shop.example/x")
 })

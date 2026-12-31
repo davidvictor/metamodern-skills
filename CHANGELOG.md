@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.46.2 — 2026-12-31
+
+- `metamodern-run-picks` 0.15.2: decisions name the ideas.
+  - Lines in `/_decisions` about a question still being explored have `furtherNames` and `noNames`, so an app can show the ideas by name. `answer` stays as it was. Test: PR-12.
+  - A phone gets no link to an app at this computer's own address, also over https. Test: PR-13.
+
 ## 1.46.1 — 2026-12-31
 
 - `metamodern-run-picks` 0.15.1: links can open the app the person answers in.

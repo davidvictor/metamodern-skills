@@ -25,7 +25,7 @@
 import { existsSync, lstatSync, statSync } from 'node:fs';
 import { readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { appLink } from './app-link.mjs';
+import { appLink, onlyHere } from './app-link.mjs';
 import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from './brand.mjs';
 import { deliveryFor, inboxOpens } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
@@ -566,7 +566,7 @@ export function site(project, onPhone = phonePictures()) {
         const base = realpath(project.root), row = await rowOr(found, [], stats(), base), [now] = row ? await withLater([row], await later.read()) : [];
         const to = await appLink(project, id, now);
         // On a phone, this computer's own address leads nowhere.
-        return json(res, 200, phone && to.link?.startsWith('http:') ? {} : to);
+        return json(res, 200, phone && to.link && onlyHere(to.link) ? {} : to);
       }
       // One answer from before, as it was. It only reads.
       if (what === 'round' && rest.length === 1 && get) {
