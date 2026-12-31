@@ -36,7 +36,7 @@ import { playFile, playNow, readPlay, hashText, PLAYS } from './play.mjs';
 import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, within } from './looks.mjs';
+import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -211,11 +211,13 @@ export function site(project, onPhone = phonePictures()) {
       if (body.stamp !== undefined && body.stamp !== stamp()) return refuse('The questions changed since.');
       const looked = { ...kept.looked }, at = new Date().toISOString(), done = [], changed = [];
       for (const [key, seen] of Object.entries(prints)) {
-        const q = here.get(key), print = q && await printOf(home, q), was = kept.looked?.[key], meant = nameless(print) ? seen : print;
-        // One the page couldn't show was not seen, also when it can be read by now.
-        if (!q || !samePrint(seen, print) || nameless(meant) || (to === 'removed' && seen !== meant)) { changed.push(key); continue; }
+        const q = here.get(key), print = q && await printOf(home, q), was = kept.looked?.[key];
+        // Its picture can't be read, for the page then and here now. It can still go, but the mark never fits a picture that shows up later.
+        const missing = !!q && nameless(print) && seen === print, meant = missing ? unseen(print) : nameless(print) ? seen : print;
+        // One the page couldn't show was not seen when it can be read by now.
+        if (!q || !samePrint(seen, print) || (!missing && (nameless(meant) || (to === 'removed' && seen !== meant)))) { changed.push(key); continue; }
         // A comment they wrote meanwhile already took it off, also while it isn't sent.
-        if (to === 'removed' ? lookedAt(q, said, print) : was?.how !== 'removed') continue;
+        if (to === 'removed' ? lookedAt(q, said, missing ? print : meant) : was?.how !== 'removed') continue;
         const older = own(was);
         looked[key] = { print: meant, at, how: to === 'removed' ? 'removed' : 'open', ...(older && { was: older }) }; done.push(key);
       }

@@ -63,12 +63,20 @@ export async function exclusive(dir, change, { wait = 5000 } = {}) {
   try { return await change(); } finally { unlinkSync(file); }
 }
 
+const link = (from, to) => { if (process.env.PICKS_LINKS === 'off') throw Object.assign(Error('no links'), { code: 'ENOTSUP' }); linkSync(from, to); };
+/** Whether this drive can make links. */
+function links(file) {
+  const one = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}`, two = one + 'l';
+  try { writeFileSync(one, '', { flag: 'wx', mode: 0o600 }); link(one, two); return true; } catch { return false; }
+  finally { for (const f of [one, two]) try { unlinkSync(f); } catch { /* it was never made */ } }
+}
+
 /** Takes the turn, or says that someone has it. The claim appears with its owner's number already in it, so nobody can take one without for a claim that was cut off. */
 function claim(file) {
   if (existsSync(file)) return false;
   const own = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}`, taken = error => { if (error.code === 'EEXIST') return false; throw error; };
   writeFileSync(own, String(process.pid), { flag: 'wx', mode: 0o600 });
-  try { linkSync(own, file); return true; }
+  try { link(own, file); return true; }
   catch (error) {
     if (error.code === 'EEXIST') return false;
     // Some drives have no links. There the number follows right after.
@@ -95,7 +103,8 @@ function abandoned(file) {
   try {
     pid = Number(readFileSync(file, 'utf8'));
     // Only an earlier version, or a drive without links, could leave one without a number. An old one was cut off right there.
-    if (!pid) return Date.now() - statSync(file).mtimeMs > 10_000;
+    // Without links one that is being made looks the same, so there it stays, and whoever waits says so.
+    if (!pid) return Date.now() - statSync(file).mtimeMs > 10_000 && links(file);
   } catch { return false; }
   if (!Number.isInteger(pid) || pid < 1) return false;
   try { process.kill(pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }

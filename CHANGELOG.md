@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.45.2 — 2026-12-31
+
+- `metamodern-run-picks` 0.14.2: finished work without its picture can go.
+  - **Remove works when a picture is missing.** It was refused, which is just when someone wants the thing gone. It is never a liking, and it holds only while the picture is missing: once every picture shows, the thing is on the list again. Test: PL-21.
+  - `picks open` names everything that still waits for the person and has lost a picture. Test: PL-21.
+  - **A pinch on a prototype no longer zooms the page around it,** and the player hears of every finger that lands. A prototype that is packed already has to be packed again. Test: PY-10.
+  - On a drive without links, a claim that is being made is never taken for one that was cut off. What a stopped process leaves stays out of Git. Test: PD-33.
+
 ## 1.45.1 — 2026-12-31
 
 - `metamodern-run-picks` 0.14.1: small fixes.

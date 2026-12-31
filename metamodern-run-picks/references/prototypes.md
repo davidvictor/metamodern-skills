@@ -73,9 +73,13 @@ The settings the person changed come with the options they picked, kept going or
 - `/data` has `keepsTried: true` when this Picks keeps settings, and `plays`: for each prototype, whether it is still the file the question names (`ok`), its `size`, and whether a phone may have it (`phone`).
 - `/picks/<topic>/play/<question>` gives the exact file, only as a download, with its `X-Play-Hash`. `?for=phone` asks by the phone's rule: `403` means only on the Mac, and only an answer with `X-Play-For: phone` was checked. `409` means the file isn't the one the question names.
 - Open it in a frame with `sandbox="allow-scripts"` and never `allow-same-origin`, at an address that has nothing else, with the header above.
-- The app sends `set` with `choice`, `knobs` and `look`, all three every time, and `reset`. The prototype sends `ready` with `format`, `state` with `changed`, `problem` with a short `text`, `touch` when it is touched, and `controls` for a tap with two fingers. Take them only from that frame, and never show their text as your own words.
+- The app sends `set` with `choice`, `knobs` and `look`, all three every time, and `reset`. The prototype sends `ready` with `format`, `state` with `changed`, `problem` with a short `text`, `touch` for every finger that lands on it, so a tap with two can send it twice, and `controls` for a tap with two fingers. Take them only from that frame, and never show their text as your own words.
 - Save the draft before opening one. An endless loop in a prototype can stop the page around it, and only a reload helps.
 - Send `tried` with the answer: `{ "<question>": { "hash": "…", "choices": { "a": { "knobs": { "bounce": 0.35 } } } } }`. A save without `tried` keeps what was there. `{}` takes it out.
+
+## What a prototype can't have
+
+A pinch of its own. The player needs two fingers for its controls, and a pinch would zoom the page around the prototype, so it is kept from doing anything.
 
 ## What went wrong before
 

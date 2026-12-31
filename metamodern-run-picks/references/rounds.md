@@ -87,6 +87,8 @@ It takes what they commented on. What was only there when they answered stays, b
 
 The person can let go of a question or an unsent answer (`/picks/<topic>/cancel`), and take finished work off the list (`/picks/<topic>/looked`). Nothing is deleted, no conversation is told, and each can be put back.
 
+Finished work whose picture is missing can be taken off too, with the `print` that `/data` gives for it, such as `1.?`. It is `removed`, never a liking, and it holds only while the picture is missing: once every picture of it shows, whether the old one or another, it is on the list again. "Looks good" stays refused, because nobody saw it. `picks open` names everything that still waits and has lost a picture.
+
 - `{"to": "removed", "round": 2, "prints": {"<question>": "<print>"}}` takes one or several finished things off. `prints` is what the person saw, from `looks` in `/data`. The answer names what went in `done`, and what stayed because it had changed in `changed`. `{"to": "back", …}` with the same shape puts them back. It is marked `removed`, which says nothing about whether they liked it. A new version comes up again.
 - `/cancel` takes `expectedSeq`, `stamp` and `expectedCanceled`, as sending an answer does, and refuses with `409` when something changed since. Finished work beside a canceled answer stays on the list.
 - `outside: true` on a topic in `/_home`, `/_list`, `/data` and `/round`, and on its rows in `/_decisions` and `/_looked`, means its folder really lies outside the project, through a link, or that nobody can tell. Another app can leave it out. A list can be older than the next request, so a picture or prototype asked for with `?for=phone` says it again, as it is then, in `X-Topic-Outside`.

@@ -671,4 +671,10 @@ test("PD-33 an answer is saved while a command writes in the topic, and two comm
   // A claim that was cut off before it had a name goes too.
   const cut = path.join(topic, ".picks-write"), old = new Date(Date.now() - 60_000); await fs.writeFile(cut, ""); await fs.utimes(cut, old, old)
   assert.equal((await save(12, 11, { picks: { opening: "a" } })).status, 200); assert.equal(await exists(cut), false)
+  // Without links nobody can tell it from one that is being made, so it stays, and nobody writes beside it.
+  const { exclusive } = await import("../metamodern-run-picks/scripts/lib/history.mjs"); process.env.PICKS_LINKS = "off"
+  try {
+    assert.equal(await exclusive(topic, () => fs.readFile(cut, "utf8")), String(process.pid)); assert.deepEqual((await fs.readdir(topic)).filter(n => n.startsWith(".picks-write")), [])
+    await fs.writeFile(cut, ""); await fs.utimes(cut, old, old); await assert.rejects(exclusive(topic, () => {}, { wait: 60 }), /Another writer/); await fs.rm(cut)
+  } finally { delete process.env.PICKS_LINKS }
 })

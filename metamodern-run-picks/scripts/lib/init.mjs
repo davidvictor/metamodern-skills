@@ -73,7 +73,7 @@ export function init(from, options) {
   // Pictures are usually large renders. Keep an earlier choice to track them.
   const track = options.trackPictures || (had.includes(`# ${NAME}:start`) && !had.includes('/img/'));
   const rules = folders.flatMap(f => [`${f}**/working/check/`, `${f}**/working/marks/`, ...(track ? [] : [`${f}*/img/`, `${f}**/picks/img/`])]);
-  writes.set(ignore, withBlock(had, `# ${NAME}:start`, `# ${NAME}:end`, [...rules, '.picks-write'].join('\n')));
+  writes.set(ignore, withBlock(had, `# ${NAME}:start`, `# ${NAME}:end`, [...rules, '.picks-write', '.picks-write.*'].join('\n')));
 
   const changed = [...writes].filter(([target, text]) => readText(target) !== text);
   if (!options.dryRun) {

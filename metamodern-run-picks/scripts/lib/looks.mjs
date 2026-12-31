@@ -41,6 +41,9 @@ export async function printOf(home, q) {
 }
 /** Whether a print names no picture. It is never saved, because it would fit every later version too. */
 export const nameless = print => !/^\d+\.(-|[0-9a-f]{16})$/.test(print ?? '');
+/** What is saved when someone takes a thing off the list while a picture of it can't be read. It holds only as long as that is so: `samePrint` fits it to "?",
+ * and to no picture. Once every picture shows, whether the old one or another, the thing is on the list again. */
+export const unseen = print => String(print).replace(/\..*$/, '.!');
 export function samePrint(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const [one, was] = a.split('.'), [two, now] = b.split('.');

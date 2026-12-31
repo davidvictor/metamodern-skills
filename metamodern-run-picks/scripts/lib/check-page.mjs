@@ -23,9 +23,9 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
   const copy = path.join(tmp, 'topics', id), copyDir = path.join(copy, path.relative(home, dir));
   mkdirSync(copyDir, { recursive: true });
   // Pictures are read through links. The questions and answers are separate files.
-  const own = new Set(['questions.json', 'answers.json', 'history', 'records', 'picks.md', '.picks-write']);
+  const own = new Set(['questions.json', 'answers.json', 'history', 'records', 'picks.md']);
   const link = (from, to, skip) => { for (const name of readdirSync(from)) if (!skip(name) && !name.endsWith('.tmp')) symlinkSync(path.join(from, name), path.join(to, name)); };
-  link(dir, copyDir, name => own.has(name));
+  link(dir, copyDir, name => own.has(name) || name.startsWith('.picks-write'));
   if (home !== dir) link(home, copy, name => name === path.basename(dir));
   const before = structuredClone(A);
   if (before.rounds) delete before.rounds[R];

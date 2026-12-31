@@ -192,15 +192,21 @@ const commands = {
     console.log(linkTo(project, (await ensureRunning(project)).port, id));
   },
   async open() {
-    const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions } = await import('./lib/rules.mjs');
+    const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions, picturesOf } = await import('./lib/rules.mjs'), { looksNow, lookedAt, printOf } = await import('./lib/looks.mjs'), { pictureFile } = await import('./lib/routes.mjs');
     const { deliveryFor } = await import('./lib/delivery.mjs'), delivery = deliveryFor(project);
-    const all = id ? [topicIn(project)] : [...findTopics(project).topics.values()], gone = [];
+    const all = id ? [topicIn(project)] : [...findTopics(project).topics.values()], gone = [], lost = [];
     let sets = 0, total = 0;
-    for (const { id: topic, dir } of all) {
+    for (const { id: topic, dir, home } of all) {
       const set = JSON.parse(readFileSync(path.join(dir, 'questions.json'), 'utf8')), file = path.join(dir, 'answers.json');
       if (set.done || set.parked) continue;
       const answers = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { rounds: {} }, open = openQuestions(set, answers), round = set.round ?? 1;
       gone.push(...canceledLately(topic, set, answers, id ? Infinity : 7));
+      // What still waits for them and has lost a picture since. A look they already dealt with waits for nothing.
+      for (const q of [...open.filter(q => q.kind !== 'look'), ...looksNow(set)]) {
+        if (q.kind === 'look' && lookedAt(q, answers, await printOf(home, q))) continue;
+        const without = [...picturesOf(q).keys()].filter(img => { const at = pictureFile(home, img); return !at || !existsSync(at); });
+        if (without.length) lost.push(`  - ${q.title} (${topic}): ${without.join(', ')}`);
+      }
       if (!open.length) continue;
       sets++; total += open.length;
       const owner = await delivery.requestInfo(topic, set, answers.rounds?.[round]?.seq);
@@ -208,6 +214,7 @@ const commands = {
       for (const q of open) console.log(`  - ${q.title} (${q.kind}, round ${q.round ?? 1}${(q.round ?? 1) === round && !set.waiting?.includes(q.id) ? ', not waited on' : ''})`);
     }
     console.log(total ? `${total} open in ${sets} topic${sets === 1 ? '' : 's'}. Unsent drafts are private and still count as open.` : 'Nothing is open.');
+    if (lost.length) console.log(`These still wait for ${project.person} and a picture of them is missing. Put it back, or show the work again:\n` + lost.join('\n'));
     if (gone.length) console.log(`Canceled by ${project.person}. Don't wait for these or ask them again:\n` + gone.join('\n'));
   },
   async prototype() {
