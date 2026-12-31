@@ -193,6 +193,7 @@ button.shot::after { content: ""; position: absolute; inset: 0; border-radius: i
 .q-new { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 14px; } .q-new b { font-weight: 600; color: var(--accent-text); }
 .looked-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 14px; color: var(--accent-text); }
 .looked-s { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.done-r .looked-s, .done-r .looked-bad { grid-column: 1; }
 .looked-bad { font-size: 13px; color: var(--danger); }
 .note { position: relative; }
 .note .none { position: absolute; right: 8px; bottom: 8px; z-index: 1; }

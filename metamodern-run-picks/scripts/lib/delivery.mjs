@@ -178,6 +178,7 @@ export function deliveryFor(project) {
     const owner = await ownerOf(id, round);
     if (!owner) return null;
     const files = places(owner.thread, id, round, seq), { delivery } = await stateOf(owner, id, round, seq);
+    if (await read(files.stem + '.withdrawn.json')) return null;
     if (delivery === 'unconfirmed' && again) { if (!await claim(files.unsure, files.pending)) return delivery; }
     else if (delivery) return delivery;
     else {
@@ -185,6 +186,25 @@ export function deliveryFor(project) {
       catch (error) { if (error.code === 'EEXIST') return 'waiting'; throw error; }
     }
     return hand(owner, ownerFile(id, round), files, 'steer', { first: false, now: again, look: again }).catch(() => 'waiting'); // Already logged and kept.
+  }
+  /** Takes back a look message a newer one replaces, so the older news never arrives last. True when it never went, false while it is just being sent,
+   * null when it went or may have. One that may have is never repeated by itself any more. */
+  async function withdraw(id, round, seq) {
+    const owner = await ownerOf(id, round);
+    if (!owner) return null;
+    const { stem, pending, unsure, signal } = places(owner.thread, id, round, seq), back = stem + '.withdrawn.json';
+    if (await read(back)) return true;
+    await stateOf(owner, id, round, seq); // Settles a claim a stopped server left.
+    const last = async (note, from) => { await writeFile(from, JSON.stringify({ ...note, retried: true }), { mode: 0o600 }); if (from !== unsure) await rename(from, unsure); return null; };
+    if (await claim(signal, pending)) {
+      const note = await read(pending);
+      if (note.look || note.held) return last(note, pending);
+      await rename(pending, back);
+      return true;
+    }
+    if (await stat(pending).catch(() => null)) return false;
+    const note = await read(unsure);
+    return note && !note.retried ? last(note, unsure) : null;
   }
   const owned = async (id, round) => !!await ownerOf(id, round);
   const where = async (id, round, seq) => { const owner = await ownerOf(id, round); return owner ? stateOf(owner, id, round, seq) : {}; };
@@ -305,7 +325,7 @@ export function deliveryFor(project) {
     await claim(signal, stem + '.steered.json');
   }
 
-  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, owned, where, sweep, settled, markRecorded };
+  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, owned, where, sweep, settled, markRecorded };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */

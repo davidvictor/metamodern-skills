@@ -337,6 +337,11 @@ test("PG-11 finished work looks good in one tap, stays in place with Undo, and c
     assert.equal(await waits(), 1); await fs.writeFile(path.join(topic, "img/pay.svg"), pic("gray"))
     await real.locator("textarea").fill("Larger total, please"); await page.waitForTimeout(900); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
     assert.deepEqual([await words(), await waits()], ["Larger total, please", 2])
+    // Written and not saved yet. The picture changes, the page is opened again, and the words are still about the old one.
+    await page.route("**/answers", r => r.abort()); await real.locator("textarea").fill("Larger still"); await page.waitForTimeout(900)
+    await fs.writeFile(path.join(topic, "img/pay.svg"), pic("black")); await page.unroute("**/answers")
+    await page.reload({ waitUntil: "networkidle" }); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    assert.deepEqual([await words(), await waits()], ["Larger still", 2])
     // It changes again while the page is open, so the tap is refused rather than counted for something nobody saw.
     await page.route("**/stamp", r => r.abort()); await fs.writeFile(path.join(topic, "img/cart.svg"), pic("olive"))
     await cart.locator("[data-look-good]").click(); await cart.locator("[role=alert]", { hasText: "This changed since" }).waitFor()

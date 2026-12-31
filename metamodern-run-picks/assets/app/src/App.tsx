@@ -9,7 +9,7 @@ import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, change, co
 import type { SetEntry } from "./store";
 import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
-import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, fileSrc, openIn } from "./Question";
+import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, Telling, fileSrc, openIn } from "./Question";
 import { Home } from "./Home";
 import { Viewer } from "./Viewer";
 import { setTabIcon } from "./tabIcon";
@@ -429,6 +429,8 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
     {gone ? <span className="done-a">Canceled {new Date(gone).toLocaleDateString("en-US", { month: "long", day: "numeric" })}</span> : q.kind === "look" ? <span className={"done-a" + (now ? "" : " quiet")}>{lookWord(q, v.A)}{now && now.looked?.how === "cleared" ? " " + new Date(now.looked.at).toLocaleDateString("en-US", { month: "long", day: "numeric" }) : ""}</span>
       : answer && <span className="done-a">{describeShort(q, answer)}</span>}
     {answer && optionNotes(q, answer).map(n => <span className="done-n" key={n.v}>{letter(q, n.v)}: {n.text}</span>)}
+    {now && !gone && <Telling id={q.id} />}
+    {now && S.lookError?.id === q.id && <span className="looked-bad" role="alert">{S.lookError.text}</span>}
     {note && <span className="done-n">{note}</span>}
     {!!marks.length && <div className="marknotes" aria-label="Earlier picture comments">{marks.map((m, i) => {
       const stamp = S.PICS[m.picture];

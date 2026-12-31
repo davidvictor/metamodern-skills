@@ -212,7 +212,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
 function LookAnswer({ q }: { q: Question }) {
   const it = S.looks[q.id], good = it?.looked?.how === "good";
   if (!it || S.meta?.parked || S.Q?.done || (!good && !it.before && answered(q, S.cur))) return null;
-  const busy = S.looking === q.id, wrong = S.lookError?.id === q.id ? S.lookError.text : "";
+  const busy = !!S.looking, wrong = S.lookError?.id === q.id ? S.lookError.text : "";
   return <div className="looked" data-looked={q.id} data-how={it.looked?.how ?? ""}>
     {good ? <><span className="looked-t"><Check {...I} />Looks good</span><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void tapLook(q.id, "back")} data-look-undo>Undo</Button></>
       : <Button type="button" size="md" variant="secondary" disabled={busy} onClick={() => void tapLook(q.id, "good")} data-look-good><Check {...I} />Looks good</Button>}

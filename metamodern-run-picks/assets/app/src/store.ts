@@ -44,6 +44,7 @@ export const S = {
   jump: null as string | null, // a question to scroll to after the next paint
   meta: null as Meta | null,
   looks: {} as Looks,                            // the finished work in this round, and whether it was looked at
+  wrote: {} as Record<string, string>,           // the print each look had when its comment was written
   tapped: new Set<string>(),                     // looked at on this visit
   looking: null as string | null,                // a tap on its way
   lookError: null as { id: string; text: string } | null,
@@ -104,7 +105,7 @@ function draft(): Draft | null {
   try { return JSON.parse(localStorage.getItem(KEY()) || "null"); } catch { return null; }
 }
 function saveLocal() {
-  try { localStorage.setItem(KEY(), JSON.stringify({ seq: lastSeq, expectedSeq: S.conflict ? -1 : savedSeq, sent: [...sent].slice(-20), ...S.cur })); } catch { /* private window */ }
+  try { localStorage.setItem(KEY(), JSON.stringify({ seq: lastSeq, expectedSeq: S.conflict ? -1 : savedSeq, sent: [...sent].slice(-20), ...S.cur, prints: S.wrote })); } catch { /* private window */ }
 }
 function clearDraft(seq: number) {
   try { if (draft()?.seq === seq) localStorage.removeItem(KEY()); } catch { /* private window */ }
@@ -138,7 +139,7 @@ function save() {
   if (draft()?.seq === seq) saveLocal(); // so a reload knows this save was ours too
   flight = fetch(base + "/answers", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, expectedCanceled: canceledNow, seq, ...S.cur, prints: Object.fromEntries(Object.entries(S.looks).map(([id, l]) => [id, l.print])) }),
+    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, expectedCanceled: canceledNow, seq, ...S.cur, prints: { ...Object.fromEntries(Object.entries(S.looks).map(([id, l]) => [id, l.print])), ...S.wrote } }),
   })
     .then(async r => {
       if (r.status === 409) {
@@ -247,9 +248,12 @@ export function setNone(q: Question, on: boolean) {
   if (on) { c.decided = c.decided.filter(x => x !== id); c.none.push(id); delete c.picks[id]; delete c.more[id]; delete c.no[id]; }
   changed();
 }
+/** A comment is about the picture that was on the page when it was written, also when it is saved later. */
+function wroteOn(id: string) { if (S.looks[id]) S.wrote[id] = S.looks[id].print; }
 export function setNote(id: string, text: string) {
   const t = text.trim();
   if (t) S.cur.notes[id] = t; else delete S.cur.notes[id];
+  wroteOn(id);
   changed(true);
 }
 /** A question's marks, all its pictures at once. Numbers follow the order made on each picture and close up after a delete. */
@@ -257,6 +261,7 @@ export function setMarks(id: string, list: Mark[]) {
   const seen: Record<string, number> = {};
   const out = list.filter(m => m.text.trim()).map(m => ({ ...m, n: (seen[m.picture] = (seen[m.picture] ?? 0) + 1) }));
   if (out.length) S.cur.marks[id] = out; else delete S.cur.marks[id];
+  wroteOn(id);
   changed();
 }
 /** The tick under a "What I heard" line. */
@@ -281,6 +286,8 @@ export async function tapLook(id: string, to: "good" | "back" | "again") {
     if (r.status !== 409 && !r.ok) throw Error(String(r.status));
     const now = r.ok || r.headers.get("content-type")?.includes("json") ? await r.json() : null;
     lookTurn++;
+    // The page moved to a new round meanwhile. This reply is about the one before.
+    if (S.R !== round) { S.looking = null; emit(); return; }
     if (now?.saved) {
       if (to !== "again") S.tapped.add(id);
       // Another thing's picture may have been replaced meanwhile. This reply brings no pictures, so what the page still shows keeps its own print.
@@ -404,7 +411,7 @@ export function load(first: boolean): Promise<void> {
     S.recipient = d.recipient ?? null;
     S.sendError = "";
     const server = S.A.rounds?.[S.R];
-    S.cur = fromRound(server);
+    S.cur = fromRound(server); S.wrote = {};
     lastSeq = savedSeq = server?.seq ?? 0; canceledNow = canceledStamp(S.A);
     // Only recover drafts on arrival. A second open tab may have its own draft while we poll.
     const local = first || newRound !== round ? draft() : null;
@@ -414,7 +421,7 @@ export function load(first: boolean): Promise<void> {
       if (JSON.stringify(pending) === JSON.stringify(S.cur)) clearDraft(local.seq);
       else {
         if (S.recipient) S.recipient.delivery = null;
-        S.cur = pending;
+        S.cur = pending; S.wrote = { ...local.prints };
         lastSeq = local.seq;
         // Older local copies had no base version. Keep them available to copy, never replay them blindly.
         for (const n of local.sent ?? []) sent.add(n);

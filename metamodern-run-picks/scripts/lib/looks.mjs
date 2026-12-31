@@ -3,7 +3,7 @@
  * so one tap never sends answers the person has not finished. It is never a go for anything.
  * `how` is good, comment, or cleared: the one clearing of an old list (clear.mjs), which is never a sign that the person liked it.
  *   answers.json   looked: { <question>: { print, at, how } }     rounds.<n>.prints: { <question>: print }
- *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, message }] } */
+ *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, was, message }] } */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -87,7 +87,7 @@ export function lookRows(id, set, answers) {
  * marked now, so an undo in time sends nothing, and a later one says the thing is open again.
  * `inTopic(id, work)` runs work in the topic's own save queue and gives it { set, answers }, or null when the topic has gone. */
 export function tellerFor(project, delivery, inTopic) {
-  const requests = path.join(project.state, 'requests'), due = new Map();
+  const requests = path.join(project.state, 'requests'), due = new Map(), owed = new Map();
   const fileOf = (id, round) => path.join(requests, id, String(round), 'looks.json');
   const read = async (id, round) => { try { return JSON.parse(await readFile(fileOf(id, round), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
   const save = async (id, round, data) => { const file = fileOf(id, round); await mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); await rename(file + '.tmp', file); };
@@ -109,21 +109,33 @@ export function tellerFor(project, delivery, inTopic) {
       + `There is nothing to record. Go on with what was already agreed. The Picks page sent this and cannot read a reply.`;
   }
   async function tellNow(id, round) {
+    const key = id + '\n' + round, bring = async send => { owed.set(key, send); await delivery.tell(id, round, send.seq, send.message); owed.delete(key); };
+    // One that was written down and could not be handed over goes first.
+    if (owed.has(key)) await bring(owed.get(key));
     const send = await inTopic(id, async it => {
       const kept = await read(id, round);
       if (!kept?.due || kept.due > Date.now()) return null;
-      const { due: _, ...rest } = kept, shown = (it?.set.questions ?? []).filter(q => q.kind === 'look' && (q.round ?? 1) === round && differs(kept, it.answers, q));
+      const { due: _, ...rest } = { ...kept, sends: [...kept.sends], told: { ...kept.told } };
+      // News that still waits for the conversation is taken back and told as it is now. One being sent this moment is let through first.
+      for (let old; (old = rest.sends.at(-1)); ) {
+        const taken = await delivery.withdraw(id, round, old.seq);
+        if (taken === false) { due.set(key, Date.now() + 2000); return null; }
+        if (!taken) break;
+        rest.sends.pop();
+        for (const [q, print] of Object.entries(old.was ?? {})) if (print) rest.told[q] = print; else delete rest.told[q];
+      }
+      const shown = (it?.set.questions ?? []).filter(q => q.kind === 'look' && (q.round ?? 1) === round && differs(rest, it.answers, q));
       const good = shown.filter(q => liked(it.answers, q)), back = shown.filter(q => !liked(it.answers, q));
       if (!shown.length) { await save(id, round, rest); return null; }
       const told = { ...rest.told };
       for (const q of good) told[q.id] = liked(it.answers, q);
       for (const q of back) delete told[q.id];
-      const next = { seq: Math.max(Date.now() * 1000, (rest.sends.at(-1)?.seq ?? 0) + 1), good: good.map(q => q.id), back: back.map(q => q.id), message: wording(it.set, good, back) };
+      const next = { seq: Math.max(Date.now() * 1000, (rest.sends.at(-1)?.seq ?? 0) + 1), good: good.map(q => q.id), back: back.map(q => q.id), was: Object.fromEntries(shown.map(q => [q.id, rest.told[q.id] ?? null])), message: wording(it.set, good, back) };
       // Written down first. One that was cut off right here is found and sent by the next server.
       await save(id, round, { told, sends: [...rest.sends, next] });
       return next;
     });
-    if (send) await delivery.tell(id, round, send.seq, send.message);
+    if (send) await bring(send);
   }
   /** What an earlier server left: taps still held, and a message written down and not sent. */
   let found = null;
@@ -152,17 +164,30 @@ export function tellerFor(project, delivery, inTopic) {
   async function telling(id, round, q, answers, kept) {
     kept ??= await read(id, round);
     if (!kept) return null;
-    if (kept.due && differs(kept, answers, q)) return 'soon';
+    if (kept.due && differs(kept, answers, q)) return kept.due + 10_000 > Date.now() ? 'soon' : 'waiting';
     const last = kept.sends.findLast(s => s.good.includes(q.id) || s.back.includes(q.id));
     if (!last) return null;
     const { delivery: at } = await delivery.where(id, round, last.seq);
     return at === 'unconfirmed' ? at : ['sent', 'steered', 'queued', 'recorded'].includes(at) ? 'sent' : 'waiting';
   }
   const told = async (id, round, q) => !!(await read(id, round))?.told?.[q.id];
-  /** The person asked to look again for a message nobody can confirm. */
+  /** The person asked to look again for a message nobody can confirm. One that told of several things is repeated only while all of it still holds.
+   * Otherwise only what still holds is told, in a message of its own. */
   async function again(id, round, q) {
-    const last = (await read(id, round))?.sends.findLast(s => s.good.includes(q.id) || s.back.includes(q.id));
-    if (last) await delivery.tell(id, round, last.seq, last.message, { again: true });
+    const next = await inTopic(id, async it => {
+      const kept = await read(id, round), about = (s, id) => s.good.includes(id) || s.back.includes(id), newest = one => kept.sends.findLast(s => about(s, one)), last = kept && newest(q.id);
+      if (!last || !it) return null;
+      const all = [...last.good, ...last.back], asked = one => it.set.questions.find(x => x.id === one);
+      const holds = all.filter(one => asked(one) && newest(one) === last && !differs(kept, it.answers, asked(one)));
+      if (holds.length === all.length) return { ...last, again: true };
+      if (!holds.includes(q.id) || (await delivery.where(id, round, last.seq)).delivery !== 'unconfirmed') return null;
+      await delivery.withdraw(id, round, last.seq);
+      const good = last.good.filter(one => holds.includes(one)), back = last.back.filter(one => holds.includes(one));
+      const send = { seq: Math.max(Date.now() * 1000, kept.sends.at(-1).seq + 1), good, back, was: Object.fromEntries(holds.map(one => [one, kept.told[one] ?? null])), message: wording(it.set, good.map(asked), back.map(asked)) };
+      await save(id, round, { ...kept, sends: [...kept.sends, send] });
+      return send;
+    });
+    if (next) await delivery.tell(id, round, next.seq, next.message, { again: !!next.again });
   }
   return { touch, beat, telling, told, again };
 }

@@ -190,8 +190,9 @@ export function site(project) {
       const good = body.to === 'good', { [q.id]: _, ...others } = kept.looked ?? {};
       if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was && was.how !== 'comment') {
         const looked = good ? { ...others, [q.id]: { print, at: new Date().toISOString(), how: 'good' } } : others, { looked: __, ...rest } = kept;
-        await saveFile(path.join(dir, 'answers.json'), { ...rest, set: id, rounds: kept.rounds ?? {}, ...(Object.keys(looked).length && { looked }) });
+        // The wish to tell comes first. After a stop between the two it finds nothing new, and nothing is lost.
         if (good || was.how === 'good') await teller.touch(id, round);
+        await saveFile(path.join(dir, 'answers.json'), { ...rest, set: id, rounds: kept.rounds ?? {}, ...(Object.keys(looked).length && { looked }) });
       }
       const after = await now(true);
       return { ...after, ...after.looks[q.id], ...(!good && { sent }) };

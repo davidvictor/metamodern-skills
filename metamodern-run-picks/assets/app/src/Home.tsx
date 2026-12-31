@@ -314,8 +314,8 @@ function Decisions({ act, archive, turn, onBack }: { turn: number; onBack: (id: 
 
 /** Everything looked at, newest first, so something that has left the list can always be found again. */
 function SeenList({ turn }: { turn: number }) {
-  const [rows, setRows] = useState<Seen[] | null>(null), [next, setNext] = useState<string | null>(null), [failed, setFailed] = useState(false);
-  const read = (before: string | null) => load<{ rows: Seen[]; next: string | null }>("/picks/_looked?limit=60" + (before ? "&before=" + encodeURIComponent(before) : "")).then(d => { setRows(was => [...(before ? was ?? [] : []), ...d.rows]); setNext(d.next); setFailed(false); }, () => setFailed(true));
+  const [rows, setRows] = useState<Seen[] | null>(null), [next, setNext] = useState<string | null>(null), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false);
+  const read = (before: string | null) => { setBusy(true); return load<{ rows: Seen[]; next: string | null }>("/picks/_looked?limit=60" + (before ? "&before=" + encodeURIComponent(before) : "")).then(d => { setRows(was => [...(before ? was ?? [] : []), ...d.rows]); setNext(d.next); setFailed(false); }, () => setFailed(true)).finally(() => setBusy(false)); };
   useEffect(() => { void read(null); }, [turn]); // eslint-disable-line react-hooks/exhaustive-deps
   const days: [string, Seen[]][] = [], how = { good: "Looks good", comment: "Commented", cleared: "Cleared" };
   for (const s of rows ?? []) { const name = day(s.at), last = days.at(-1); if (last?.[0] === name) last[1].push(s); else days.push([name, [s]]); }
@@ -324,7 +324,7 @@ function SeenList({ turn }: { turn: number }) {
       : days.map(([name, list]) => <Group key={name} title={name}>{list.map(s => <a className="h-row" key={s.id + s.question} data-seen={s.question} href={url(s.id)}>
         <span className={"h-tick" + (s.how === "good" ? " yes" : "")}>{s.how === "good" ? <Check {...I} /> : s.how === "comment" ? <MessageSquare {...I} /> : <Minus {...I} />}</span>
         <span className="h-main"><Html as="span" className="h-t" text={s.name} />{s.words?.map(w => <span className="h-line" key={w}><q>{w}</q></span>)}<span className="h-m">{[how[s.how], s.title, `Round ${s.round}`, time(s.at)].join(" · ")}</span></span></a>)}</Group>)}
-    {next && <Button type="button" variant="secondary" size="sm" onClick={() => void read(next)}>Show earlier</Button>}</div>;
+    {next && <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void read(next)}>Show earlier</Button>}</div>;
 }
 
 // ---- The board. It is only for looking: every line comes from Git or from an open topic.

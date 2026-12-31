@@ -23,7 +23,8 @@ async function sentIn(project, id, round) {
 }
 /** Why one thing can go, or why it stays. */
 async function verdict(home, q, answers, sent, round) {
-  if (Object.values(answers.rounds ?? {}).some(rd => answered(q, rd))) return { clear: 'commented on' };
+  // A comment that is known to be on an earlier picture says nothing about this one.
+  if (Object.values(answers.rounds ?? {}).some(rd => answered(q, rd) && !rd.prints?.[q.id])) return { clear: 'commented on' };
   if (!sent.length) return { keep: hasFeedback(answers.rounds?.[round]) ? 'unsure: answers are saved, with no record of what was on the page' : 'nothing answered in this round' };
   const with_ = sent.filter(s => s.questions.some(old => old.id === q.id));
   if (!with_.length) return { keep: 'added after the answer' };
@@ -61,7 +62,7 @@ export async function clearLooks(project, { write = false, only } = {}) {
   const folder = path.join(project.state, 'cleared'), list = path.join(folder, at.replace(/[:.]/g, '-') + '.json');
   await mkdir(folder, { recursive: true, mode: 0o700 });
   // The list comes first, so whatever was marked can be undone, also after a stop halfway.
-  await save(list, { at, topics: Object.fromEntries(go.map(t => [t.id, t.items.map(({ question, title, print, clear }) => ({ question, title, print, why: clear }))])) }, 0o600);
+  await save(list, { at, topics: Object.fromEntries(go.map(t => [t.id, t.items.map(({ question, title, print, clear }) => ({ question, title, print, why: clear, ...(t.answers.looked?.[question] && { was: t.answers.looked[question] }) }))])) }, 0o600);
   let done = 0;
   for (const { topic } of go) await exclusive(topic.dir, async () => {
     // Looked at again here: the person or an agent may have been quicker.
@@ -84,10 +85,12 @@ export async function undoClear(project, file) {
     if (!topic) { console.log(`${id} is no longer here.`); continue; }
     await exclusive(topic.dir, async () => {
       const answers = await read(path.join(topic.dir, 'answers.json'), { rounds: {} }), { looked = {}, ...rest } = answers;
-      const mine = items.filter(i => looked[i.question]?.how === 'cleared' && looked[i.question].at === at).map(i => i.question);
+      const mine = items.filter(i => looked[i.question]?.how === 'cleared' && looked[i.question].at === at);
       if (!mine.length) return;
       back += mine.length;
-      const left = Object.fromEntries(Object.entries(looked).filter(([q]) => !mine.includes(q)));
+      // Something liked in an earlier version gets that mark back.
+      const left = { ...looked };
+      for (const { question, was } of mine) if (was) left[question] = was; else delete left[question];
       await save(path.join(topic.dir, 'answers.json'), { ...rest, ...(Object.keys(left).length && { looked: left }) }, 0o600);
     });
   }

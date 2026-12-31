@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
+import { syncBuiltinESMExports } from "node:module"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
@@ -235,4 +236,59 @@ test("PL-10 answering a question marks nothing beside it", async () => {
   await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" } })
   await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
   assert.equal((await row()).look, 2); assert.deepEqual((await get("_looked")).rows, [])
+})
+
+test("PL-11 news that still waits is replaced, so what they said last is what arrives last", async () => {
+  // A conversation in the middle of something, so messages wait for it.
+  await live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  const waiting = () => fs.readdir(path.join(sandbox.env.PICKS_HOME, "inbox")).then(all => all.length, () => 0), soon = async () => { await wait(300); await server.pages.teller.beat() }
+  await tap("cart"); await tap("pay"); await soon()
+  assert.deepEqual([await waiting(), (await looks()).cart.telling], [1, "waiting"])
+  await tap("cart", "back"); await soon()
+  assert.equal(await waiting(), 1, "one message, with what holds now")
+  await live(); await beat()
+  const all = await told()
+  assert.equal(all.length, 1); assert.match(all[0].message, /Looks good: "Paying"\./); assert.doesNotMatch(all[0].message, /The cart/)
+  // Everything taken back before it went: nobody hears of it.
+  await live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  await tap("cart"); await soon(); assert.equal(await waiting(), 1)
+  await tap("cart", "back"); await soon(); assert.equal(await waiting(), 0)
+  await open(); await live(); await beat()
+  assert.equal((await told()).length, 1, "also after a restart")
+})
+
+test("PL-12 looking again for a message repeats only what still holds, and one that could not be handed over is tried again", async () => {
+  await live({ mute: true })
+  await tap("cart"); await tap("pay"); await wait(300); await server.pages.teller.beat()
+  assert.equal((await looks()).pay.telling, "unconfirmed")
+  await live(); await tap("cart", "back"); await wait(300); await server.pages.teller.beat()
+  const before = await told(); assert.match(before.at(-1).message, /Open again.*The cart/)
+  assert.equal((await looks()).pay.telling, "unconfirmed")
+  assert.equal((await tap("pay", "again")).data.telling, "sent")
+  const after = await told()
+  assert.equal(after.length, before.length + 1); assert.match(after.at(-1).message, /Looks good: "Paying"\./); assert.doesNotMatch(after.at(-1).message, /The cart/)
+  await beat(); assert.equal((await told()).length, after.length, "the old one is never sent again")
+  // The folder can't be written for a moment.
+  await tap("cart"); await wait(300)
+  const real = fs.writeFile; let failed = 0
+  fs.writeFile = async (to, ...rest) => { if (String(to).endsWith(".pending") && !failed++) throw Object.assign(Error("No space"), { code: "ENOSPC" }); return real(to, ...rest) }
+  syncBuiltinESMExports()
+  try { await server.pages.teller.beat() } finally { fs.writeFile = real; syncBuiltinESMExports() }
+  assert.deepEqual([failed, (await told()).length], [1, after.length])
+  await server.pages.teller.beat(Date.now() + 10_000)
+  await beat(); assert.match((await told()).at(-1).message, /Looks good: "The cart"\./)
+})
+
+test("PL-13 a comment on an older picture clears nothing, and undoing the clearing brings an older mark back", async () => {
+  const old = new Date(Date.now() - 3600_000)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" }, notes: { cart: "Wider" } })
+  await tap("pay"); const mark = (await read("answers")).looked.pay
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green")); await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await fs.utimes(path.join(topic, "img/pay.svg"), old, old)
+  await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  const { stdout } = await run(sandbox.env, root, "clear-looks", "--write"), list = /--undo="([^"]+)"/.exec(stdout)[1]
+  assert.match(stdout, /The cart: its picture was saved after the answer/)
+  assert.deepEqual([(await looks()).cart.looked, (await looks()).pay.looked.how], [null, "cleared"])
+  await run(sandbox.env, root, "clear-looks", "--undo=" + list)
+  assert.deepEqual((await read("answers")).looked.pay, mark)
+  assert.equal((await looks()).pay.before.how, "good")
 })
