@@ -4,6 +4,7 @@
  * Whatever it can't be sure of stays, with the reason. */
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { exclusive } from './history.mjs';
 import { looksNow, lookedAt, printOf } from './looks.mjs';
 import { findTopics } from './project.mjs';
@@ -23,8 +24,10 @@ async function sentIn(project, id, round) {
 }
 /** Why one thing can go, or why it stays. */
 async function verdict(home, q, answers, sent, round) {
-  // A comment that is known to be on an earlier picture says nothing about this one.
-  if (Object.values(answers.rounds ?? {}).some(rd => answered(q, rd) && !rd.prints?.[q.id])) return { clear: 'commented on' };
+  const said = Object.values(answers.rounds ?? {}).filter(rd => answered(q, rd));
+  // Whatever reaches this was not looked at as it is now, so a comment that names its picture was on an earlier one.
+  if (said.some(rd => rd.prints?.[q.id])) return { keep: 'changed since their comment' };
+  if (said.length) return { clear: 'commented on' };
   if (!sent.length) return { keep: hasFeedback(answers.rounds?.[round]) ? 'unsure: answers are saved, with no record of what was on the page' : 'nothing answered in this round' };
   const with_ = sent.filter(s => s.questions.some(old => old.id === q.id));
   if (!with_.length) return { keep: 'added after the answer' };
@@ -67,7 +70,7 @@ export async function clearLooks(project, { write = false, only } = {}) {
   for (const { topic } of go) await exclusive(topic.dir, async () => {
     // Looked at again here: the person or an agent may have been quicker.
     const now = await plan(project, topic), clear = now?.items.filter(i => i.clear) ?? [], listed = go.find(t => t.topic === topic).items;
-    const mark = clear.filter(i => listed.some(l => l.question === i.question && l.print === i.print));
+    const mark = clear.filter(i => listed.some(l => l.question === i.question && l.print === i.print) && isDeepStrictEqual(now.answers.looked?.[i.question], go.find(t => t.topic === topic).answers.looked?.[i.question]));
     if (!mark.length) return;
     done += mark.length;
     await save(path.join(topic.dir, 'answers.json'), { ...now.answers, looked: { ...now.answers.looked, ...Object.fromEntries(mark.map(i => [i.question, { print: i.print, at, how: 'cleared' }])) } }, 0o600);

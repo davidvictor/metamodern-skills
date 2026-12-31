@@ -286,9 +286,15 @@ test("PL-13 a comment on an older picture clears nothing, and undoing the cleari
   await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green")); await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await fs.utimes(path.join(topic, "img/pay.svg"), old, old)
   await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
   const { stdout } = await run(sandbox.env, root, "clear-looks", "--write"), list = /--undo="([^"]+)"/.exec(stdout)[1]
-  assert.match(stdout, /The cart: its picture was saved after the answer/)
+  assert.match(stdout, /The cart: changed since their comment/)
   assert.deepEqual([(await looks()).cart.looked, (await looks()).pay.looked.how], [null, "cleared"])
   await run(sandbox.env, root, "clear-looks", "--undo=" + list)
   assert.deepEqual((await read("answers")).looked.pay, mark)
   assert.equal((await looks()).pay.before.how, "good")
+  // Replaced while they wrote, so the new picture is older than the answer and still not the one they meant.
+  const { print } = (await looks()).cart, rounds = (await read("answers")).rounds
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("gold")); await fs.utimes(path.join(topic, "img/cart.svg"), old, old)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: rounds[1].seq, seq: 20, picks: { color: "a" }, notes: { cart: "Wider still" }, prints: { cart: print } })
+  await post(port, "/picks/sheet/send", { round: 1, seq: 20, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  assert.match((await run(sandbox.env, root, "clear-looks")).stdout, /The cart: changed since their comment/)
 })
