@@ -375,7 +375,7 @@ export function site(project, onPhone = phonePictures()) {
   /** Rows of one topic share one reading of it. */
   function byTopic(rule) {
     const seen = new Map();
-    return id => { if (!seen.has(id)) { const found = topic(id); seen.set(id, found ? orderOf(found).then(o => ({ found, allow: rule(found), ...o }), () => null) : Promise.resolve(null)); } return seen.get(id); };
+    return id => { if (!seen.has(id)) { const found = topic(id); seen.set(id, found ? Promise.all([orderOf(found), outside(found)]).then(([o, away]) => ({ found, allow: rule(found), outside: away, ...o }), () => null) : Promise.resolve(null)); } return seen.get(id); };
   }
   const setStamp = dir => { const s = statSync(path.join(dir, 'questions.json')); return `${s.mtimeMs}:${s.size}`; };
   const inBatches = async (all, work) => { const out = []; for (let i = 0; i < all.length; i += 24) out.push(...await Promise.all(all.slice(i, i + 24).map(work))); return out; };
@@ -442,18 +442,18 @@ export function site(project, onPhone = phonePictures()) {
         const sorted = all.sort((a, b) => (place(a) < place(b) ? 1 : -1)), rest = ask.get('before') ? sorted.filter(r => place(r) < ask.get('before')) : sorted, page = rest.slice(0, limit);
         const one = byTopic(rule), shown = await inBatches(page, async row => {
           const at = await one(row.id);
-          if (!at) return row;
+          if (!at) return { ...row, outside: true };
           const opens = await stillOpens(at.found.home, at.set, row), [img] = opens ? picturesOf(at.set.questions.find(q => q.id === row.question)).keys() : [], picture = img && await shot(at.found, at.all, img, at.allow);
-          return { ...row, ...(opens !== undefined && { opens }), ...(picture && { picture, questions: setStamp(at.found.dir) }) };
+          return { ...row, outside: at.outside, ...(opens !== undefined && { opens }), ...(picture && { picture, questions: setStamp(at.found.dir) }) };
         });
         return json(res, 200, { rows: shown, next: rest.length > limit ? place(page.at(-1)) : null });
       }
       if (id === '_decisions' && get) {
         const one = byTopic(rule), decisions = await inBatches(await decided(), async ({ habit, ...row }) => {
           const at = await one(row.id);
-          if (!at) return row;
+          if (!at) return { ...row, outside: true };
           const image = row.picture && await shot(at.found, at.all, row.picture, at.allow), then = image && row.seq && (await copyOf(project, row.id, row.round, row.seq))?.pictures?.[row.picture];
-          return { ...row, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }) };
+          return { ...row, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }) };
         });
         return json(res, 200, { decisions, rules: await rules.read() });
       }
@@ -498,7 +498,8 @@ export function site(project, onPhone = phonePictures()) {
           if (!picture) return phone ? send(res, 404, 'Not found') : send(res, 403, 'Only on the Mac');
         }
         // An older Picks doesn't know `for`, and gives the picture out anyway. This says the check was made.
-        const give = (data, type) => { if (whose.length) res.setHeader('X-Picture-For', 'phone'); return send(res, 200, data, type); };
+        const away = whose.length ? await outside(found) : false;
+        const give = (data, type) => { if (whose.length) { res.setHeader('X-Picture-For', 'phone'); res.setHeader('X-Topic-Outside', String(away)); } return send(res, 200, data, type); };
         // A picture never runs scripts, even when it is opened on its own.
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
         const wide = Number(ask.get('w'));
@@ -520,7 +521,7 @@ export function site(project, onPhone = phonePictures()) {
         const data = await readPlay(checked);
         if (!data || hashText(data) !== q.play.hash) return send(res, 409, 'Not the file the question names');
         res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'"); res.setHeader('Content-Disposition', 'attachment; filename="prototype.html"'); res.setHeader('X-Play-Hash', q.play.hash);
-        if (whose.length) res.setHeader('X-Play-For', 'phone');
+        if (whose.length) { res.setHeader('X-Play-For', 'phone'); res.setHeader('X-Topic-Outside', String(await outside(found))); }
         return send(res, 200, data, 'application/octet-stream');
       }
       if (rest.length && what !== 'round') return send(res, 404, 'Not found');
@@ -539,7 +540,7 @@ export function site(project, onPhone = phonePictures()) {
           const file = pictureFile(home, img), { stamp: from, width, height } = file ? await measure(file) : { stamp: '', width: null, height: null }, size = { stamp: from, width, height }, given = !!size.stamp && !!await servable(found, img), forPhone = given && !!await allow(img);
           pictures[img] = { ...size, since: await since(kept?.[img], file), file: phone ? forPhone : given, phone: forPhone };
         });
-        return json(res, 200, { ...said, pictures });
+        return json(res, 200, { ...said, pictures, outside: await outside(found) });
       }
       if (['data', 'history'].includes(what) && get) {
         const now = stamp(), [set, answers] = await load(), data = pageData(dir, set, answers, what === 'history');

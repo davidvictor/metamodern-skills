@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { MoreHorizontal, X } from "lucide-react";
+import { MoreHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
 
 const I = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
-/** What someone is about to let go of. Without questions, it is everything open in the topic and anything not sent. */
-export type Canceling = { id: string; round: number; title: string; questions?: string[]; count: number; unsent?: boolean; who?: string | null; waiting?: boolean };
+/** What someone is about to take off the list. Without questions, it is everything open in the topic and anything not sent. `look` is finished work instead. */
+export type Canceling = { id: string; round: number; title: string; questions?: string[]; count: number; unsent?: boolean; who?: string | null; waiting?: boolean; look?: boolean };
 
 const post = async (id: string, body: unknown) => {
   const r = await fetch("/picks/" + encodeURIComponent(id) + "/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -15,8 +15,22 @@ const post = async (id: string, body: unknown) => {
 export const cancelIt = ({ id, round, questions }: Canceling) => post(id, { to: "canceled", round, questions });
 export const putBack = (id: string, what: { at: string } | { questions: string[] }) => post(id, { to: "back", ...what });
 
+const looked = async (id: string, body: unknown) => {
+  const r = await fetch("/picks/" + encodeURIComponent(id) + "/looked", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw Error(String(r.status));
+};
+/** Takes the finished work off that still waits for a look, as it is now. Gives back how to undo exactly that. */
+export async function removeLooks(id: string) {
+  const d = await (await fetch("/picks/" + encodeURIComponent(id) + "/data", { cache: "no-store" })).json() as { stamp: string; questions: { round?: number }; looks: Record<string, { print: string; looked: unknown }> };
+  const round = d.questions.round ?? 1, prints = Object.fromEntries(Object.entries(d.looks).filter(([, l]) => !l.looked).map(([q, l]) => [q, l.print]));
+  await looked(id, { to: "removed", round, stamp: d.stamp, prints });
+  return () => looked(id, { to: "back", round, prints });
+}
+/** The last thing in a menu, apart from the rest. */
+export const remove = (run: () => void, name = "Remove…") => ({ name, run, danger: true });
+
 /** Three dots at the end of something, or a right-click on it. */
-export function RowMenu({ label, children, items }: { label: string; children?: ReactNode; items: { name: string; hint?: string; icon?: ReactNode; href?: string; run?: () => void }[] }) {
+export function RowMenu({ label, children, items }: { label: string; children?: ReactNode; items: { name: string; hint?: string; icon?: ReactNode; href?: string; run?: () => void; danger?: boolean }[] }) {
   const [at, setAt] = useState<null | "button" | { left: number; top: number }>(null), ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!at) return;
@@ -31,7 +45,7 @@ export function RowMenu({ label, children, items }: { label: string; children?: 
   const menu = <span className="menu-w dots">
     <button type="button" className="icon-btn" data-dots aria-label={"More for " + label} aria-haspopup="menu" aria-expanded={!!at} onClick={() => setAt(at ? null : "button")}><MoreHorizontal {...I} /></button>
     {at && <div className="menu" role="menu" style={at === "button" ? undefined : { position: "fixed", right: "auto", ...at }}>{items.map(i => i.href ? <a role="menuitem" className="menu-i" key={i.name} href={i.href}>{i.name}</a>
-      : <button type="button" role="menuitem" className="menu-i" key={i.name} onClick={() => { setAt(null); i.run?.(); }}><span>{i.name}</span>{i.hint && <span className="menu-h">{i.hint}</span>}</button>)}</div>}</span>;
+      : <button type="button" role="menuitem" className={"menu-i" + (i.danger ? " danger" : "")} key={i.name} onClick={() => { setAt(null); i.run?.(); }}><span>{i.danger && <Trash2 {...I} />}{i.name}</span>{i.hint && <span className="menu-h">{i.hint}</span>}</button>)}</div>}</span>;
   return <div className={children ? "h-rw" : "dots-w"} ref={ref} onContextMenu={children ? e => {
     if ((e.target as Element).closest(".menu, input, textarea")) return;
     e.preventDefault(); setAt({ left: Math.max(8, Math.min(e.clientX, innerWidth - 250)), top: Math.max(8, Math.min(e.clientY, innerHeight - 110)) });
@@ -42,18 +56,17 @@ export function RowMenu({ label, children, items }: { label: string; children?: 
 export function ConfirmCancel({ what, send = cancelIt, onClose, onDone }: { what: Canceling; send?: typeof cancelIt; onClose: () => void; onDone: (at: string) => void }) {
   const box = useRef<HTMLDialogElement>(null), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   useEffect(() => { box.current?.showModal(); }, []);
-  const many = what.unsent || what.count > 1, it = many ? "them" : "it", who = what.who || "";
+  const title = what.title.replace(/[“”]/g, "");
   const go = async () => {
     setBusy(true); setFailed(false);
     try { const { at } = await send(what); onDone(at); } catch { setBusy(false); setFailed(true); }
   };
   return <dialog ref={box} className="explore-dialog confirm" data-confirm aria-labelledby="confirm-t" onClose={onClose} onKeyDown={e => e.stopPropagation()} onClick={e => { if (e.target === box.current) box.current?.close(); }}>
-    <h3 id="confirm-t">{what.unsent ? "Cancel these answers?" : what.count > 1 ? `Cancel these ${what.count} questions?` : "Cancel this question?"}</h3>
-    <p className="confirm-n">{what.title}</p>
-    <p className="muted">{what.unsent ? `They won’t be sent${who ? ` to ${who}` : ""}, and anything still open there goes away too. Your answers are kept.`
-      : what.waiting && who ? `${who} is waiting for this and won’t be told. To tell them no, answer it.` : `${many ? "They go" : "It goes"} away without an answer.`} You can put {it} back from Decisions.</p>
+    <h3 id="confirm-t">Remove “{title}”</h3>
+    <p className="muted">{what.look ? `${what.count > 1 ? `These ${what.count} finished things won’t` : "It won’t"} count as “Looks good”, and no agent gets a message.`
+      : `${what.unsent ? "The answer you started won’t be sent. " : what.count > 1 ? `All ${what.count} questions go. ` : ""}No agent gets a message, and it isn’t a yes or a no.`} You can still find {what.count > 1 ? "them" : "it"} under Decisions.</p>
     {failed && <p className="h-bad" role="alert">That didn’t work. It may have changed, so close this and look again.</p>}
-    <div className="explore-actions"><Button type="button" size="sm" variant="secondary" autoFocus onClick={() => box.current?.close()}>Keep {it}</Button>
-      <Button type="button" size="sm" className="accentBtn" disabled={busy} data-confirm-yes onClick={() => void go()}><X {...I} />Cancel {it}</Button></div>
+    <div className="explore-actions"><Button type="button" size="sm" variant="secondary" autoFocus onClick={() => box.current?.close()}>Keep it</Button>
+      <Button type="button" size="sm" className="dangerBtn" disabled={busy} data-confirm-yes onClick={() => void go()}>Remove</Button></div>
   </dialog>;
 }

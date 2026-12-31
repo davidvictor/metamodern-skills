@@ -4,7 +4,7 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
-import { RowMenu } from "./Cancel";
+import { RowMenu, remove } from "./Cancel";
 import { S, SET, askCancel, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance, leaveTried, tapLook } from "./store";
 import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, inLine, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, triedOn, whereOf } from "./logic";
 import type { Band, Design, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
@@ -163,7 +163,8 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
         <span className="q-n">{n}</span>
         <Html as="h2" text={q.title} />
         <span className="q-state" data-state-for={q.id}><State q={q} /></span>
-        {band === "open" && q.kind !== "look" && !answered(q, c) && !S.meta?.parked && <RowMenu label={q.title} items={[{ name: "Cancel this question…", run: () => askCancel({ id: SET!, round: S.R, title: q.title, questions: [q.id], count: 1, who: S.recipient?.name, waiting: !!v.Q.waiting?.includes(q.id) }) }]} />}
+        {band === "open" && q.kind !== "look" && !answered(q, c) && !S.meta?.parked && <RowMenu label={q.title} items={[remove(() => askCancel({ id: SET!, round: S.R, title: q.title, questions: [q.id], count: 1, who: S.recipient?.name, waiting: !!v.Q.waiting?.includes(q.id) }))]} />}
+        {q.kind === "look" && !!S.looks[q.id] && !S.looks[q.id].looked && !S.meta?.parked && !v.Q.done && <RowMenu label={q.title} items={[remove(() => askCancel({ id: SET!, round: S.R, title: q.title, questions: [q.id], count: 1, look: true }))]} />}
       </div>
       <p className="q-meta"><span>{q.exploring ? "Pick, or take further" : KIND[q.kind]}</span><span aria-hidden>·</span><span className={tag === "New" ? "new" : undefined}>{tag}</span></p>
       {q.kind === "look" && (S.looks[q.id]?.before || q.changed) && <p className="q-new" data-changed={q.id}>{S.looks[q.id]?.before && <b>New version</b>}{q.changed && <Html as="span" text={q.changed} />}</p>}

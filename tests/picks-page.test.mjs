@@ -241,7 +241,7 @@ test("PG-09 calls given as a list read as sentences, and a page never takes back
     await page.route("**/cancel", slow); await page.route("**/data", r => r.abort())
     await page.route("**/answers", async r => { const reply = await r.fetch(); replies.push(reply.status()); await new Promise(done => setTimeout(done, 900)); await r.fulfill({ response: reply }).catch(() => {}) })
     await page.locator(`#q-${one.id} [data-opt="${one.options[0].v}"] [data-stance="pick"]`).click()
-    await page.locator(`#q-${other.id} [data-dots]`).click(); await page.locator(`#q-${other.id} [role=menuitem]`, { hasText: /Cancel/ }).click()
+    await page.locator(`#q-${other.id} [data-dots]`).click(); await page.locator(`#q-${other.id} [role=menuitem]`, { hasText: /Remove/ }).click()
     await page.locator("[data-confirm-yes]").click(); await page.locator("[data-confirm]").waitFor({ state: "detached" })
     await pick(one.options[1].v)
     await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
@@ -270,7 +270,7 @@ test("PG-10 a cancel the page hasn't seen stands, even after a lost reply or a c
         assert.equal((await elsewhere()).status, 200)
       } else {
         assert.equal((await elsewhere()).status, 200)
-        await page.locator("#q-three [data-dots]").click(); await page.locator("#q-three [role=menuitem]", { hasText: /Cancel/ }).click()
+        await page.locator("#q-three [data-dots]").click(); await page.locator("#q-three [role=menuitem]", { hasText: /Remove/ }).click()
         await page.locator("[data-confirm-yes]").click(); await page.locator("[data-confirm]").waitFor({ state: "detached" })
       }
       await pick("two")

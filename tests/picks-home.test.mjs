@@ -337,7 +337,7 @@ test("PH-13 letting go of a question answers nothing, tells nobody, and can be t
   const listed = (await run(mine, root, "open", id)).stdout
   assert.match(listed, /Nothing is open\.\nCanceled by Sam\. Don't wait for these/)
   const [entry] = (await get("/picks/_decisions")).data.decisions
-  assert.deepEqual([entry.canceled, entry.yes, entry.at], [true, false, gone.data.at]); assert.match(entry.lines[0].answer, /^Canceled/)
+  assert.deepEqual([entry.canceled, entry.yes, entry.at], [true, false, gone.data.at]); assert.match(entry.lines[0].answer, /^Removed/)
   // The topic stays open to a new question.
   const set = await read(id)
   await edit(id, { round: 2, questions: [...set.questions, { id: "again", round: 2, kind: "go", for: "join this to main", title: "The cart, closer" }], waiting: ["again"] })
@@ -363,7 +363,7 @@ test("PH-14 answers nobody sent are kept, never sent while canceled, and come ba
   assert.equal((await post(port, "/picks/cart/send", { round: 1, seq: 10, mode: "steer", stamp: await stamp() })).status, 409)
   const everywhere = JSON.stringify((await get("/picks/_decisions")).data) + await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8") + (await run(mine, root, "open")).stdout
   assert.doesNotMatch(everywhere, /too far away|notyet/, "a private answer stays private")
-  assert.match(everywhere, /Canceled before it was sent/)
+  assert.match(everywhere, /Removed before it was sent/)
   assert.equal((await post(port, "/picks/cart/cancel", { to: "back", at })).status, 200)
   assert.equal((await row("cart")).pending, true)
   assert.equal((await get("/picks/cart/data")).data.answers.rounds[1].notes.ask, "The total is too far away")

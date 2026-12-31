@@ -8,6 +8,7 @@
   - **The settings go with the answer,** in `tried`, for the options they picked, kept going or wrote about, and the record says them in words. A changed prototype never costs an answer. Picks' own page shows them and can leave them out. Tests: PY-01 to PY-03.
   - **Finished work can be removed.** `/looked` takes `to: "removed"` with `prints`, for one thing or several. It is a mark of its own, never a liking, nobody is told, and a new version comes up again. Test: PL-19.
   - **`/cancel` refuses when something changed since,** with `expectedSeq`, `stamp` and `expectedCanceled`. Finished work beside a canceled answer stays on the list. Test: PL-20.
+  - **Remove, on Picks' own page.** It is last in the dots of everything on the list, also finished work, in red, and asks first. It takes the place of Cancel. Tests: PV-10, PV-17.
   - `outside` on a topic says that its folder really lies outside the project, through a link. Test: PY-06.
 
 ## 1.43.1 — 2026-12-30

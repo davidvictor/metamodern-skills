@@ -118,6 +118,13 @@ test("PY-06 a topic that really lies outside the project says so, without saying
   await fs.mkdir(path.join(root, "picks/deck")); await fs.symlink(away, path.join(root, "picks/deck/picks")); await fs.mkdir(path.join(root, "picks/one")); await fs.symlink(path.join(away, "questions.json"), path.join(root, "picks/one/questions.json"))
   const home = await ask("_home"), by = Object.fromEntries(home.data.rows.map(r => [r.id, r.outside]))
   assert.deepEqual(by, { moves: false, deck: true, one: true }); assert.doesNotMatch(home.text, /private/)
+  assert.deepEqual([(await get("deck/round/1").catch(() => null))?.outside ?? null, (await ask("moves/files/img/a.svg?for=phone")).headers["x-topic-outside"], (await ask("moves/play/sheet?for=phone")).headers["x-topic-outside"], (await ask("moves/files/img/a.svg")).headers["x-topic-outside"]], [null, "false", "false", undefined])
+  // A topic whose folder is swapped for a link after the list was read says so on the next fetch.
+  await answer(10, 0, { picks: { sheet: "a" } }); await post(port, "/picks/moves/send", { round: 1, seq: 10, stamp: (await get("moves/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  assert.deepEqual([(await get("_decisions")).decisions[0].outside, (await get("moves/round/1?seq=10")).outside], [false, false])
+  const linked = path.join(sandbox.home, "private/q.json"); await fs.rename(path.join(topic, "questions.json"), linked); await fs.symlink(linked, path.join(topic, "questions.json"))
+  assert.deepEqual([(await ask("moves/files/img/a.svg?for=phone")).headers["x-topic-outside"], (await get("_decisions")).decisions[0].outside, (await get("moves/round/1?seq=10")).outside], ["true", true, true])
+  await fs.rm(path.join(topic, "questions.json")); await fs.rename(linked, path.join(topic, "questions.json"))
   assert.deepEqual([(await get("moves/data")).outside, (await get("deck/data")).outside, Object.fromEntries((await get("_list")).map(r => [r.id, r.outside])).deck], [false, true, true])
 })
 

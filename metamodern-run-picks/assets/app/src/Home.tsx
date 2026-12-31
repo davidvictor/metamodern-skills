@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, Clock, Link2, LoaderCircle, MessageSquare, Minus, PanelLeft, Pause, Search, Send, Undo2, X } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
-import { ConfirmCancel, RowMenu, putBack } from "./Cancel";
+import { ConfirmCancel, RowMenu, cancelIt, putBack, remove, removeLooks } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { Html } from "./Question";
 import { setTabIcon } from "./tabIcon";
@@ -124,9 +124,12 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     note(r?.ok ? text : "That didn’t work. Nothing changed."); await refresh();
   };
 
+  const undoLooks = useRef<(() => Promise<void>) | null>(null);
+  const send = async (what: Canceling) => { if (!what.look) return cancelIt(what); undoLooks.current = await removeLooks(what.id); return { at: "" }; };
   const canceled = async (what: Canceling, at: string) => {
     setCanceling(null); setTurn(n => n + 1); await refresh();
-    note("Canceled", () => { setToast(null); void putBack(what.id, { at }).then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Try it from Decisions.")); });
+    if (what.look) { const back = undoLooks.current; return note("Removed", back ? () => { setToast(null); void back().then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Open it to see it as it is now.")); } : undefined); }
+    note("Removed", () => { setToast(null); void putBack(what.id, { at }).then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Try it from Decisions.")); });
   };
   const rows = data?.rows ?? [], held = pending.current?.id;
   const needs = rows.filter(r => needsNow(r) && r.id !== held), wait = rows.filter(r => canWait(r) && r.id !== held), see = rows.filter(r => toSee(r) && r.id !== held).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)), notSent = rows.filter(r => unsent(r) && r.id !== held);
@@ -158,8 +161,8 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     {needs.length ? <Group>{needs.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>
       : !missed && <div className="h-group h-calm"><b>You’re done for now</b><span className="muted">Everything below can wait.</span></div>}
     {!!wait.length && <Group title="When you have time">{wait.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>}
-    <ToSee rows={see} />
-    {!!notSent.length && <Group title="Answered, but not sent">{notSent.map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: "Cancel these answers…", run: () => setCanceling(letGo(r)) }]}><div className="h-row" data-set={r.id}><Thumb r={r} /><span className="h-main"><a className="h-t" href={url(r.id)}>{r.title}</a><span className="h-m">{[r.area, r.date.replace(/, \d{4}$/, "")].filter(Boolean).join(" · ")}</span></span>
+    <ToSee rows={see} onRemove={r => setCanceling({ id: r.id, round: r.round, title: r.title, count: r.look ?? 1, look: true })} />
+    {!!notSent.length && <Group title="Answered, but not sent">{notSent.map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(() => setCanceling(letGo(r)))]}><div className="h-row" data-set={r.id}><Thumb r={r} /><span className="h-main"><a className="h-t" href={url(r.id)}>{r.title}</a><span className="h-m">{[r.area, r.date.replace(/, \d{4}$/, "")].filter(Boolean).join(" · ")}</span></span>
       <Button type="button" size="sm" variant="secondary" onClick={() => void sendDraft(r, note, refresh)}>Send</Button></div></RowMenu>)}</Group>}
     {!!(done.length || data.offers.length) && <section className="h-sec"><h2>Done for you</h2>
       {data.offers.map(o => <div className="h-offer" key={o.id}><b>Stop asking about this?</b><span>{o.text}. You’ve said yes {o.count} times in a row, and you’d still see each one here.</span>
@@ -180,7 +183,7 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
         {searching ? archive(find, setCanceling, turn) : tab === "board" && data?.board ? <BoardTab rows={rows} /> : tab === "decisions" ? <Decisions act={act} archive={by => archive(by, setCanceling, turn)} turn={turn} onBack={(id, at) => void putBack(id, { at }).then(() => { note("It’s back"); setTurn(n => n + 1); return refresh(); }, () => note("That didn’t work. Nothing changed."))} /> : inbox}
       </main>
     </div>
-    {canceling && <ConfirmCancel what={canceling} onClose={() => setCanceling(null)} onDone={at => void canceled(canceling, at)} />}
+    {canceling && <ConfirmCancel what={canceling} send={send} onClose={() => setCanceling(null)} onDone={at => void canceled(canceling, at)} />}
     {toast && <div className="h-toast" role="status">{toast.text}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}</div>}
   </div>;
 }
@@ -198,15 +201,15 @@ function InboxRow({ r, onOpen, onCancel }: { r: Row; onOpen?: () => void; onCanc
   const about = r.ask ? KIND[r.ask] : `${r.exploring ? "Exploring, round" : "Round"} ${r.round}${r.ideas ? `, ${r.ideas} ${r.exploring ? "ideas" : "options"}` : ""}`;
   const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span>{r.delivery === "waiting" && r.detail && <span className="h-st stuck">{stateIcon("stuck")}{stands(r)!.text}</span>}</span></>;
   const row = onOpen ? <button type="button" className="h-row" data-set={r.id} onClick={onOpen}>{inside}<ChevronDown {...I} /></button> : <a className="h-row" data-set={r.id} href={url(r.id)}>{inside}<ChevronRight {...I} /></a>;
-  return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: r.open > 1 ? `Cancel ${r.open} questions…` : "Cancel this question…", run: onCancel }]}>{row}</RowMenu>;
+  return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(onCancel)]}>{row}</RowMenu>;
 }
 
 /** Finished work to look at when there is time, newest first. */
-function ToSee({ rows }: { rows: Row[] }) {
+function ToSee({ rows, onRemove }: { rows: Row[]; onRemove: (r: Row) => void }) {
   const [all, setAll] = useState(false), most = 6;
   if (!rows.length) return null;
-  return <Group title="To look at">{(all ? rows : rows.slice(0, most)).map(r => <a className="h-row" key={r.id} data-set={r.id} data-see href={url(r.id)}><Thumb r={r} /><span className="h-main"><span className="h-t">{r.title}</span>
-    <span className="h-m">{[r.area, `${r.look} to look at`, r.lookAgain ? (r.lookAgain === r.look ? "new version" : `${r.lookAgain} new version${r.lookAgain > 1 ? "s" : ""}`) : null, r.requester].filter(Boolean).join(" · ")}</span></span><ChevronRight {...I} /></a>)}
+  return <Group title="To look at">{(all ? rows : rows.slice(0, most)).map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(() => onRemove(r))]}><a className="h-row" data-set={r.id} data-see href={url(r.id)}><Thumb r={r} /><span className="h-main"><span className="h-t">{r.title}</span>
+    <span className="h-m">{[r.area, `${r.look} to look at`, r.lookAgain ? (r.lookAgain === r.look ? "new version" : `${r.lookAgain} new version${r.lookAgain > 1 ? "s" : ""}`) : null, r.requester].filter(Boolean).join(" · ")}</span></span><ChevronRight {...I} /></a></RowMenu>)}
     {!all && rows.length > most && <button type="button" className="h-row h-all" onClick={() => setAll(true)}><span className="h-main">Show all {rows.length}</span><ChevronDown {...I} /></button>}</Group>;
 }
 
@@ -249,7 +252,7 @@ function AskItem({ r, hold, act, note, onCancel }: { onCancel: () => void; r: Ro
   const ask = d.questions.ask, go = q.kind === "go", send = r.ask === "words", hasPictures = !!q.pictures?.length;
   return <article className="h-item" data-set={r.id} aria-label={r.title}>
     <div className="h-ih"><div><p className="h-m">{[r.area, r.ask && KIND[r.ask]].filter(Boolean).join(" · ")}</p><h3>{r.title}</h3></div>
-      <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: "Cancel this question…", run: onCancel }]} /></div>
+      <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(onCancel)]} /></div>
     {hasPictures && <div className="h-shots">{q.pictures!.map(p => { const size = d.sizes[p.img]; return <figure key={p.img}>
       <div className={"h-shot" + (no ? " pointing" : "")} style={size ? { aspectRatio: size.join(" / "), maxWidth: size[0] } : undefined} onClick={e => point(p.img, e)}>
         <img src={file(r.id, p.img)} alt={p.alt ?? p.caption ?? r.title} />

@@ -50,7 +50,7 @@ function letGo(id, set, answers) {
     const asked = (set.questions ?? []).filter(q => keys.includes(q.id)), whole = keys.find(k => k.startsWith('round:'));
     const what = asked.length === 1 ? (asked[0].title === set.title ? '' : asked[0].title) : asked.length ? `${asked.length} questions: ${asked.map(q => q.title).join(' · ')}` : '';
     return { id, round: whole ? Number(whole.slice(6)) : Math.max(1, ...asked.map(q => q.round ?? 1)), seq: null, at, title: set.title ?? id, area: set.area ?? null, yes: false, went: null, canceled: true,
-      lines: [{ title: '', answer: (whole ? 'Canceled before it was sent' : 'Canceled') + (what ? '. ' + what : ''), words: [] }], picture: null };
+      lines: [{ title: '', answer: (whole ? 'Removed before it was sent' : 'Removed') + (what ? '. ' + what : ''), words: [] }], picture: null };
   });
 }
 export function decisionsIn(id, set, answers) {

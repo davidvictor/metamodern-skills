@@ -277,7 +277,7 @@ export function setNotWhatIMeant(id: string, on: boolean) {
 /** Looks good, taking that back, or looking again for a message nobody could confirm. It is saved apart from the round, so it never sends an
  * answer that isn't finished. */
 let lookTurn = 0;
-export async function tapLook(id: string, to: "good" | "back" | "again") {
+export async function tapLook(id: string, to: "good" | "back" | "again" | "removed") {
   const it = S.looks[id];
   if (!it || S.looking) return;
   const round = S.R;
