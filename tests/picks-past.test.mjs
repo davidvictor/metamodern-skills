@@ -10,6 +10,8 @@ import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/serv
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic, saved
+// Said up front: on Node 22 a test that skips itself halfway never runs afterEach, so its server would keep the whole run open.
+const mac = { skip: process.platform !== "darwin" && "only macOS makes them" }
 const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="${color}"/></svg>`
 /** A plain PNG of any size. */
 const png = (w, h, shade = 120) => { const part = (type, data) => { const head = Buffer.alloc(4), end = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type), data]); head.writeUInt32BE(data.length); end.writeUInt32BE(crc32(body)); return Buffer.concat([head, body, end]) }, size = Buffer.alloc(13); size.writeUInt32BE(w); size.writeUInt32BE(h, 4); size.set([8, 0, 0, 0, 0], 8); return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), part("IHDR", size), part("IDAT", deflateSync(Buffer.alloc((w + 1) * h, shade))), part("IEND", Buffer.alloc(0))]) }
@@ -91,13 +93,16 @@ test("PT-04 lists say what still opens, with its picture's place in the topic, s
   await write({ ...await read(), round: 2 }); assert.equal((await get("_looked")).rows[0].opens, false)
 })
 
-test("PT-05 a small picture is exactly as wide as asked, made once, and the original goes when there is none", async t => {
-  await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 333)); const raw = async w => fetch(`http://localhost:${port}/picks/sheet/files/img/${w}`), state = path.join(loadProject(root).state, "small")
+test("PT-11 the original goes when there is no smaller picture", async () => {
+  await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 333)); const raw = async w => fetch(`http://localhost:${port}/picks/sheet/files/img/${w}`)
   const full = await raw("big.png"); assert.equal(full.headers.get("x-picture-width"), null)
   for (const [route, wide] of [["big.png?w=1280", "1000"], ["big.png?w=500", "1000"], ["a.svg?w=320", null]]) { const r = await raw(route); assert.deepEqual([r.status, r.headers.get("x-picture-width"), r.headers.get("content-type")], [200, wide, /svg/.test(route) ? "image/svg+xml" : "image/png"], route) }
   process.env.PICKS_SIPS = "/usr/bin/false"; const without = await raw("big.png?w=320"); delete process.env.PICKS_SIPS
   assert.deepEqual([without.headers.get("x-picture-width"), (await without.arrayBuffer()).byteLength], ["1000", (await fs.stat(path.join(topic, "img/big.png"))).size])
-  if (process.platform !== "darwin") return t.skip("only macOS makes them")
+})
+
+test("PT-05 a small picture is exactly as wide as asked and made once", mac, async () => {
+  await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 333)); const raw = async w => fetch(`http://localhost:${port}/picks/sheet/files/img/${w}`), state = path.join(loadProject(root).state, "small")
   const some = await Promise.all([1, 2, 3].map(() => raw("big.png?w=320"))); for (const r of some) assert.deepEqual([r.headers.get("x-picture-width"), r.headers.get("content-type")], ["320", "image/avif"])
   const made = async () => (await fs.readdir(state, { recursive: true })).filter(f => /[^.]\S*\.avif$/.test(f)), [name] = await made(); assert.equal((await made()).length, 1)
   const { execFileSync } = await import("node:child_process"); assert.match(execFileSync("/usr/bin/sips", ["-g", "pixelWidth", "-g", "pixelHeight", path.join(state, name)], { encoding: "utf8" }), /pixelWidth: 320\s+pixelHeight: 107/)
@@ -108,8 +113,7 @@ test("PT-05 a small picture is exactly as wide as asked, made once, and the orig
   Object.assign(process.env, { PICKS_SIPS: sips, PICKS_SMALL_WAIT: "150" }); const wait = Date.now(), first = await raw("slow.png?w=320"); assert.equal(first.headers.get("x-picture-width"), "900"); assert.ok(Date.now() - wait < 900)
   await server.pages.small.settled(); assert.equal((await raw("slow.png?w=320")).headers.get("x-picture-width"), "320"); delete process.env.PICKS_SIPS; delete process.env.PICKS_SMALL_WAIT})
 
-test("PT-07 the small pictures keep to their limit, the longest unused go first, and so do those of pictures that are gone", async t => {
-  if (process.platform !== "darwin") return t.skip("only macOS makes them")
+test("PT-07 the small pictures keep to their limit, the longest unused go first, and so do those of pictures that are gone", mac, async () => {
   const state = path.join(loadProject(root).state, "small"), left = async () => (await Promise.all((await fs.readdir(state)).map(async d => (await fs.readdir(path.join(state, d))).some(f => f.endsWith(".avif")) && path.basename(await fs.readFile(path.join(state, d, "from"), "utf8"))))).filter(Boolean).sort()
   const ask = async n => { await fs.writeFile(path.join(topic, `img/${n}.png`), png(800, 600, n * 20)); const r = await fetch(`http://localhost:${port}/picks/sheet/files/img/${n}.png?w=320`); assert.equal(r.headers.get("x-picture-width"), "320"); await server.pages.small.settled(); return (await r.arrayBuffer()).byteLength }
   const size = await ask(1); await ask(2); await ask(3); assert.deepEqual(await left(), ["1.png", "2.png", "3.png"])
@@ -142,8 +146,7 @@ test("PT-06 a picture's address never leads out of the topic, except to a pictur
   assert.deepEqual([await status("img/shown.svg"), await status("img/inside.svg"), await status("img/unnamed.svg"), await status("img/note.svg"), await status("..%2F..%2F..%2Felsewhere%2Fshown.svg"), await status("img/gone.svg")], [200, 200, 404, 404, 400, 404])
 })
 
-test("PT-09 a photo's size and its small version are as it is shown, however it is stored, and every kind has a size", async t => {
-  if (process.platform !== "darwin") return t.skip("only macOS makes them")
+test("PT-09 a photo's size and its small version are as it is shown, however it is stored, and every kind has a size", mac, async () => {
   const { execFileSync } = await import("node:child_process"), sips = (...a) => execFileSync("/usr/bin/sips", a, { stdio: "pipe" }), at = n => path.join(topic, "img", n)
   // Dark in the top left quarter, as it should be shown when nothing is turned.
   const rows = Buffer.alloc(601 * 400, 255); for (let y = 0; y < 400; y++) { rows[y * 601] = 0; if (y < 200) rows.fill(0, y * 601 + 1, y * 601 + 301) }
