@@ -76,7 +76,9 @@ Only the named files are served, on this computer and on the phone page. Each mu
 
 `picks connect`, `picks link` and `picks start` start it in the background. `picks status` shows it and `picks stop` stops it. It listens only on this computer, answers only its own pages and runs one per project. After the skill updates, the next command restarts it.
 
-It does not start after a reboot. Any of the commands above starts it again. Setting up a login service is the person's choice and is not part of this skill.
+On a Mac, macOS runs it, so it stays when the conversation that started it closes, and comes back after a crash. The job is a file in the project's private folder, not in LaunchAgents, and holds only the settings Picks needs, such as `PATH`. It never copies API keys. Where macOS won't take it, such as over SSH, and on other systems, it runs as a background process of its own. `PICKS_LAUNCHCTL=off` always does that.
+
+It does not start after a reboot or a new login. Any of the commands above starts it again. Setting up a login service is the person's choice and is not part of this skill.
 
 For an app's preview pane, run `picks start` and open the address it prints.
 

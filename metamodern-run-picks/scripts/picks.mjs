@@ -42,7 +42,7 @@ The board
 Keep it tidy
   park <topic> | unpark <topic>
   rotate <topic> [--write]                 move settled rounds out of a long topic
-  start | stop | status | serve            the page's server
+  start | stop | status | serve            the page's server. On a Mac, macOS runs it until you stop it or restart the Mac
   serve --keep                             for a login service: waits while another one runs`;
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -226,14 +226,17 @@ const commands = {
     console.log(`${started ? 'Started' : 'Already running'}: http://localhost:${port}/picks`);
   },
   async stop() {
-    const { stop } = await import('./lib/server.mjs');
-    console.log(await stop(loadProject()) ? 'Stopped.' : 'It was not running.');
+    const { running, stop } = await import('./lib/server.mjs'), project = loadProject(), stopped = await stop(project);
+    // A login service, or a job someone made by hand, takes over a few seconds later.
+    if (stopped) await new Promise(done => setTimeout(done, 200));
+    console.log(!stopped ? 'It was not running.' : await running(project) ? 'Stopped, and something else on this computer started it again, such as a login service. Stop that one too.' : 'Stopped.');
   },
   async status() {
-    const project = loadProject(), { running, linkTo, phone } = await import('./lib/server.mjs'), there = await running(project), { topics, clashes } = findTopics(project);
+    const project = loadProject(), { running, linkTo, phone } = await import('./lib/server.mjs'), there = await running(project), { topics, clashes, unread } = findTopics(project);
     console.log(`${project.name}, picks by ${project.person}\n  Project: ${project.root}\n  Topics:  ${[...topics.keys()].join(', ') || 'none yet'}\n  Server:  ${there ? linkTo(project, there.port) + (there.version === VERSION ? '' : ` (${there.version}, restarts as ${VERSION})`) : 'stopped'}`
       + `\n  Phone:   ${phone(project) ? 'set up' : 'not set up'}\n  Private: ${project.state}`);
     for (const c of clashes) console.log('  Two topics share a name: ' + c);
+    for (const folder of unread) console.log('  Could not open: ' + folder);
   },
   async phone() {
     const project = loadProject(), { ensureRunning, linkTo, phone, savePhone, stop } = await import('./lib/server.mjs');

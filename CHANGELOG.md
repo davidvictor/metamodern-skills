@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.39.0 — 2026-12-30
+
+- `metamodern-run-picks` 0.8.0 fixes four things found in daily use.
+  - **The inbox says when it isn't complete.** A topic whose file couldn't be read, or a folder that didn't open, was left out with a line in the log, so the inbox could say nothing was waiting. Now the page names what it couldn't open and never calls that done, and `/picks/_home` has `complete` and `missed`. The folder for answers on their way counts too, and so does a second topic with a name that's taken. A new project without a topics folder is complete. `/picks/_list` is the same plain list. Tests: PH-21, PH-22, PH-24, PV-16.
+  - **A page stays when the conversation that started it closes.** An app can end everything a conversation started, including a detached server. On a Mac the server now runs as macOS's own job, until `picks stop` or a restart. Nothing starts at login. Anywhere else it starts as before. Test: PS-15.
+  - **A save can't take back a cancel it hasn't seen.** Canceling doesn't change the saved answers' number, so an older page's save still matched and undid it. `/answers` takes `expectedCanceled` and `stamp`, both optional and compared inside the save queue. The page sends them. Callers that don't work as before. Tests: PH-23, PG-09.
+  - **`calls` can be a list.** It ran together as one text. Test: PG-09.
+
 ## 1.38.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.7.0 reaches conversations that run in T3 Code. T3 closes an idle session after a few minutes. Picks took that for a closed conversation and resumed it itself, outside T3, where the reply didn't show and one conversation could run in two places. Now the message goes to the T3 thread through T3's own command, whether it is open, busy or closed.

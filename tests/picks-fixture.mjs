@@ -62,7 +62,7 @@ else {
   console.log(JSON.stringify({ threadId: id, delivery: busy ? "queued" : "started" }))
 }
 `, { mode: 0o755 })
-  env.PICKS_T3 = "off"
+  env.PICKS_T3 = env.PICKS_LAUNCHCTL = "off"
   await fs.writeFile(env.PICKS_STATE, "{}")
   return { home, env, t3: { command: t3, set: all => (all ? fs.writeFile(threads, JSON.stringify(all)) : fs.rm(threads, { force: true })), get: async id => JSON.parse(await fs.readFile(threads, "utf8"))[id] }, live: state => fs.writeFile(env.PICKS_STATE, JSON.stringify(state)),
     calls: async () => (await fs.readFile(env.PICKS_LOG, "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => JSON.parse(line)) }

@@ -5,7 +5,8 @@ import { mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync 
 import { realpath, readFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import path from 'node:path';
-import { readQuestions } from './history.mjs';
+import { exclusive, readQuestions } from './history.mjs';
+import { handOver, takeBack } from './launchd.mjs';
 import { CLI, VERSION } from './project.mjs';
 import { pictureFile, site } from './routes.mjs';
 import { picturesOf } from './rules.mjs';
@@ -177,31 +178,61 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
   };
 }
 
-/** Starts the server in the background, or finds the one already running. An older version is replaced. */
-export async function ensureRunning(project) {
+/** Two conversations can start or stop the same server at once. Each waits for the other, so there is one server and one job. */
+async function oneAtATime(project, work) {
+  const dir = path.join(project.state, 'starting');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (let tries = 0; ; tries++) {
+    let mine = false;
+    try { return await exclusive(dir, () => { mine = true; return work(); }); }
+    catch (error) {
+      if (mine) throw error;
+      if (tries === 300) throw Error('Another command is still starting or stopping this server. Try again in a moment.');
+      await wait(100);
+    }
+  }
+}
+
+/** Starts the server in the background, or finds the one already running. An older version is replaced.
+ * On a Mac it runs as macOS's own job, so it outlives the conversation that asked for it. */
+export const ensureRunning = project => oneAtATime(project, () => startIt(project));
+async function startIt(project) {
   const there = await running(project);
   // One too busy to say who it is gets left alone, and nothing starts beside it.
   if (there && (there.version === VERSION || there.unsure)) return { ...there, started: false };
-  if (there) await stop(project);
+  if (there) await stopIt(project);
   mkdirSync(project.state, { recursive: true, mode: 0o700 });
-  const log = openSync(path.join(project.state, 'server.log'), 'a', 0o600);
+  const file = path.join(project.state, 'server.log'), log = openSync(file, 'a', 0o600);
   const env = { ...process.env };
   for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', ...T3_KEYS]) delete env[key];
-  spawn(process.execPath, [CLI, 'serve'], { cwd: project.root, env, detached: true, stdio: ['ignore', log, log] }).unref();
-  for (let i = 0; i < 40; i++) {
-    await wait(150);
-    const now = await running(project);
-    if (now) return { ...now, started: true };
+  const up = async () => {
+    for (let i = 0; i < 40; i++) {
+      await wait(150);
+      const now = await running(project);
+      if (now) return { ...now, started: true };
+    }
+  };
+  if (await handOver(project, [process.execPath, CLI, 'serve'], file, env)) {
+    const now = await up();
+    if (now) return now;
+    // macOS can keep its own jobs out of a folder this conversation may read, such as Documents.
+    await takeBack(project);
   }
+  spawn(process.execPath, [CLI, 'serve'], { cwd: project.root, env, detached: true, stdio: ['ignore', log, log] }).unref();
+  const now = await up();
+  if (now) return now;
   throw Error('The server did not start. Read ' + path.join(project.state, 'server.log') + '.');
 }
 
 /** Stops only this project's own server, after it has said who it is. */
-export async function stop(project) {
+export const stop = project => oneAtATime(project, () => stopIt(project));
+async function stopIt(project) {
   const there = await running(project);
-  if (!there?.pid) return false;
+  // A job whose server is down for a moment would bring it back.
+  if (!there?.pid) return takeBack(project);
   if (there.unsure) throw Error('The server is too busy to answer, so it was left running. Try again in a moment.');
-  process.kill(there.pid, 'SIGTERM');
+  await takeBack(project);
+  try { process.kill(there.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
   for (let i = 0; i < 40 && await running(project); i++) await wait(100);
   rmSync(serverFile(project), { force: true });
   return true;

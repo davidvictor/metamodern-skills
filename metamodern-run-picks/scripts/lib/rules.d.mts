@@ -6,7 +6,7 @@ export type Design = { branch: string; commit: string; screen?: string };
 export type Opt = { v: string; name: string; words?: string; img?: string; caption?: string; alt?: string; maxWidth?: number; rec?: boolean; mock?: string; source?: Source; design?: Design };
 export type Pic = { img: string; caption?: string; alt?: string; maxWidth?: number };
 export type Question = {
-  id: string; round?: number; kind: Kind; title: string; why?: string; layout?: string; options?: Opt[]; calls?: string; for?: string;
+  id: string; round?: number; kind: Kind; title: string; why?: string; layout?: string; options?: Opt[]; calls?: string | string[]; for?: string;
   /** Finds out what's worth pushing further. It never waits and recommends nothing. */
   exploring?: boolean;
   /** The person's words that narrowed this part, when the project explores first. */

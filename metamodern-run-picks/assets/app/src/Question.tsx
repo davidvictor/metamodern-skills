@@ -6,7 +6,7 @@ import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
 import { RowMenu } from "./Cancel";
 import { S, SET, askCancel, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance } from "./store";
-import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
+import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, inLine, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
 import type { Band, Design, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
 import { MarkLayer } from "./Viewer";
 import type { Gallery, Shot } from "./Viewer";
@@ -192,7 +192,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
         <span className="marknote-t">{m.text}</span>
       </button>)}
     </div>}
-    {q.calls && <p className="q-calls"><span className="calls-k">My calls, not yours:</span> <span dangerouslySetInnerHTML={{ __html: fmt(q.calls) }} /></p>}
+    {!!inLine(q.calls) && <p className="q-calls"><span className="calls-k">My calls, not yours:</span> <span dangerouslySetInnerHTML={{ __html: fmt(inLine(q.calls)) }} /></p>}
     {e && <p className="was small"><span className="muted">Picked in round {e.round}: {describe(q, e.rd) || "a note"}.</span> <button type="button" className="linkish" onClick={() => keep(q.id)} data-keep={q.id}>Keep it as it was</button></p>}
     <div className="answer">
       <NoteBox id={q.id} label={q.exploring ? "Add a note on all of them" : "Add a note"} side={(q.kind === "one" || q.kind === "several") && <div className="none">

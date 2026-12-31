@@ -9,7 +9,8 @@
  *         /picks/_theme.js, _brand.css  Light and Dark, and the project's colors
  *         /picks/_fonts/<file>        a font the project names in theme.fonts, and no other file
  * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>
- *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed
+ *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed. A page can also send
+ *                                     `expectedCanceled` and `stamp`, as it got them, to be refused when something was canceled or asked anew since
  *         POST <topic>/send           submits one saved revision to the conversation that asked
  *         POST <topic>/cancel         lets go of questions or unsent answers, or takes that back
  *         POST <topic>/park           pauses or restores a topic, on this computer only
@@ -20,7 +21,7 @@ import { existsSync, lstatSync, statSync } from 'node:fs';
 import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from './brand.mjs';
-import { deliveryFor } from './delivery.mjs';
+import { deliveryFor, inboxOpens } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
@@ -130,8 +131,8 @@ export function site(project) {
   let live = project;
   const settings = () => { if (!project.fixed) try { live = { ...readConfig(project.root), state: project.state, port: project.port }; } catch { /* keep it */ } return live; };
 
-  let topics = new Map();
-  const find = () => { topics = findTopics(settings()).topics; return topics; };
+  let topics = new Map(), unread = [], clashes = [];
+  const find = () => { ({ topics, unread, clashes } = findTopics(settings())); return topics; };
   /** A topic, or null. Looks again before saying no, so one added since the server started is found. */
   const topic = id => {
     const known = topics.get(id);
@@ -150,14 +151,17 @@ export function site(project) {
     const file = path.join(dir, 'answers.json'), set = await readJSON(path.join(dir, 'questions.json'));
     const was = await delivery.withDraft(id, set, await savedAnswers(dir));
     const next = await change(was, set, () => saveFile(file, was));
-    if (next === was) return;
+    if (next === was) return null;
     const round = set.round ?? 1, draft = await delivery.draftFile(id, round);
     // Answering again takes back what was let go. A draft is private, so that part is saved on its own.
     const canceled = Object.fromEntries(Object.entries(next.canceled ?? {}).filter(([key]) => key !== roundKey(round) && !answered({ id: key, options: set.questions.find(q => q.id === key)?.options }, next.rounds[round])));
     const back = Object.keys(canceled).length !== Object.keys(next.canceled ?? {}).length;
-    if (!draft) return saveFile(file, withCanceled(next, canceled));
-    await saveFile(draft, next.rounds[round]);
-    if (back) await saveFile(file, withCanceled(await savedAnswers(dir), canceled));
+    if (!draft) await saveFile(file, withCanceled(next, canceled));
+    else {
+      await saveFile(draft, next.rounds[round]);
+      if (back) await saveFile(file, withCanceled(await savedAnswers(dir), canceled));
+    }
+    return { canceled };
   });
   const withCanceled = ({ canceled: _, ...answers }, canceled) => (Object.keys(canceled).length ? { ...answers, canceled } : answers);
 
@@ -185,6 +189,8 @@ export function site(project) {
         result = { at: when, canceled: ids.length };
       }
       await saveFile(path.join(dir, 'answers.json'), withCanceled({ ...answers, set: id, rounds: answers.rounds ?? {} }, canceled));
+      // What is canceled now, so the page that asked can go on saving without asking again.
+      result.stands = canceledStamp({ canceled });
     });
     return result;
   }
@@ -217,14 +223,26 @@ export function site(project) {
       delivery: from?.delivery, detail: from?.detail, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
   }
 
-  /** Every topic's row. One that cannot be read is left out, and the rest still show. */
-  async function listAll() {
-    const all = [...find().values()], list = [];
-    for (const known of rows.keys()) if (!topics.has(known)) rows.delete(known);
-    for (let i = 0; i < all.length; i += 12) {
-      list.push(...await Promise.all(all.slice(i, i + 12).map(t => listRow(t.id, t.dir).catch(error => { console.warn('Could not list', t.id, error.message); }))));
+  /** A row, or what is missing. An agent may be writing the file just now, so a half-written one is read again before anybody hears of it. */
+  async function rowOr({ id, dir }, missed) {
+    for (let tries = 0; ; tries++) try { return await listRow(id, dir); } catch (error) {
+      if (error instanceof SyntaxError && tries < 3) { await new Promise(done => setTimeout(done, 120)); continue; }
+      // It has gone since the folder was read.
+      if (error.code === 'ENOENT' && !existsSync(dir)) return null;
+      console.warn('Could not list', id, error.message);
+      missed.push({ id, title: rows.get(id)?.row.title ?? id });
+      return null;
     }
-    return list.filter(Boolean);
+  }
+  /** Every topic's row. One that cannot be read is left out and named in `missed`, with the folders that did not open and any second topic of the same name, and the rest still show. */
+  async function listAll() {
+    const all = [...find().values()], list = [], missed = [...unread, ...clashes.map(folder => folder + ' (another topic has this name)')].map(title => ({ title }));
+    // A topic in a folder that did not open is still remembered by name.
+    for (const known of rows.keys()) if (!topics.has(known) && !unread.length) rows.delete(known);
+    for (let i = 0; i < all.length; i += 12) {
+      list.push(...await Promise.all(all.slice(i, i + 12).map(t => rowOr(t, missed))));
+    }
+    return { list: list.filter(Boolean), missed };
   }
   /** Answers already read, by file, so only a changed topic is read again. */
   const read = new Map();
@@ -249,11 +267,12 @@ export function site(project) {
   }
   /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
   const homeData = oneAtATime(async () => {
-    const [list, off, set, all] = await Promise.all([listAll(), later.read(), rules.read(), decided()]);
+    const [{ list, missed }, off, set, all, opens] = await Promise.all([listAll(), later.read(), rules.read(), decided(), inboxOpens()]);
+    if (!opens) missed.push({ title: 'answers on their way to a conversation' });
     // What the rest of the work waits for: a branch someone said waits for this topic's branch, or a moving one it is part of. Only something put off until then needs it.
     const until = board && list.some(row => off[row.id]?.until === 'needed'), held = new Set(until ? (await board.board()).cards.flatMap(c => c.inside ? [...c.waits, c.branch] : c.waits) : []);
     const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
-    return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board };
+    return { rows: list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null })), offers: offers(asks, set), board: !!board, complete: !missed.length, missed };
   });
   /** Hold, Go on and Put back: a round of its own, already answered, sent to the conversation that did the work. */
   async function change(id, dir, to) {
@@ -300,7 +319,7 @@ export function site(project) {
         const { data } = rest.length ? {} : await readFont(settings(), what);
         return data ? send(res, 200, data, TYPES[path.extname(what).toLowerCase()]) : send(res, 404, 'Not found');
       }
-      if (id === '_list' && get) return json(res, 200, await listAll());
+      if (id === '_list' && get) return json(res, 200, (await listAll()).list);
       if (id === '_home' && get) return json(res, 200, await homeData());
       if (id === '_decisions' && get) return json(res, 200, { decisions: (await decided()).map(({ habit, ...d }) => d), rules: await rules.read() });
       // A finished line can show a picture from anywhere in the project. Only pictures in that list are served. A branch's name can have a slash,
@@ -385,13 +404,15 @@ export function site(project) {
       if (what === 'answers' && post) {
         const body = await readBody(req), { seq } = body;
         let round, refused;
-        await writeAnswers(id, dir, (was, set) => {
+        const wrote = await writeAnswers(id, dir, (was, set) => {
           round = set.round ?? 1;
           const before = was.rounds?.[round], current = before?.seq ?? 0;
-          const refuse = message => { refused = { saved: false, round, seq: current, message }; return was; };
+          const refuse = message => { refused = { saved: false, round, seq: current, canceled: canceledStamp(was), message }; return was; };
           // Compare inside the queue. A newer device clock says nothing about which answers that page saw.
           if (body.round !== round) return refuse('This page is on an older round.');
           if (body.expectedSeq !== current || !Number.isSafeInteger(seq) || seq <= current) return refuse('Reload the saved picks first.');
+          if (body.expectedCanceled !== undefined && body.expectedCanceled !== canceledStamp(was)) return refuse('Something here was canceled or brought back since.');
+          if (body.stamp !== undefined && body.stamp !== stamp()) return refuse('The questions changed since.');
           const source = revisitsHistory(set, body) ? readQuestions(dir, set) : set, next = clean(source, body);
           // Refuse a partial save rather than drop someone's words.
           const lostNote = Object.entries(body.notes ?? {}).some(([key, text]) => next.notes[key] !== String(text).trim());
@@ -402,7 +423,9 @@ export function site(project) {
           if (problem) return refuse(problem);
           return { ...was, set: id, rounds: { ...was.rounds, [round]: { ...next, seq, savedAt: new Date().toISOString() } } };
         });
-        return refused ? json(res, 409, refused) : json(res, 200, { saved: true, round, seq });
+        if (refused) return json(res, 409, refused);
+        // Answering takes a cancel back, so a page that keeps track needs to know what is still canceled for its next save. This is as of this save. A later cancel is news to it.
+        return json(res, 200, { saved: true, round, seq, ...(body.expectedCanceled !== undefined && { canceled: canceledStamp(wrote) }) });
       }
       return send(res, 404, 'Not found');
     } catch (error) {

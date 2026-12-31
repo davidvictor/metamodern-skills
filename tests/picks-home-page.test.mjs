@@ -303,3 +303,26 @@ test("PV-12 a topic's page waits for its questions before it looks again", async
   await page.getByText(heading).first().waitFor({ timeout: 20_000 })
   assert.deepEqual([most, looks], [1, 1])
 })
+
+test("PV-16 the inbox never says all is done when something could not be opened", { skip: process.getuid?.() === 0 && "root reads everything" }, async t => {
+  if (!need(t)) return
+  const p = await page(), warned = p.getByText("Some questions couldn’t be opened")
+  assert.equal(await warned.count(), 0)
+  // Its date changes last, so a look at it in between can't count as the newest one.
+  await fs.chmod(file("cart"), 0); await fs.utimes(file("cart"), new Date(), new Date())
+  await warned.waitFor({ timeout: 9000 })
+  assert.match(await warned.textContent(), /^Some questions couldn’t be opened: The cart opens in a sheet\. Everything else is here\.$/)
+  await snap(p, "missed")
+  // Nothing else waits, and the page still doesn't call it done.
+  await p.route("**/picks/_home", async r => { const was = await (await r.fetch()).json(); await r.fulfill({ json: { ...was, rows: was.rows.map(x => ({ ...x, needs: 0, open: 0, pending: false })) } }) })
+  await p.getByRole("heading", { name: "Something may need you" }).waitFor({ timeout: 9000 })
+  assert.equal(await p.getByText("You’re done for now").count(), 0)
+  await p.setViewportSize({ width: 360, height: 740 }); await p.waitForTimeout(200)
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0)
+  await snap(p, "missed-phone")
+  // A server from before this says nothing about it, and then the page is as it was.
+  await p.route("**/picks/_home", async r => { const { complete, missed, ...was } = await (await r.fetch()).json(); await r.fulfill({ json: was }) })
+  await warned.waitFor({ state: "detached", timeout: 9000 })
+  await fs.chmod(file("cart"), 0o600)
+  assert.deepEqual(p.errors, []); await p.context().close()
+})

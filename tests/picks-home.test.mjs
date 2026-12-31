@@ -405,3 +405,69 @@ test("PH-16 a list row follows every change: a draft, a send, a new round and an
   await edit("cart", { round: 2, questions: [...set.questions, { ...set.questions[0], id: "ask2", round: 2 }] })
   assert.deepEqual(await now(), [1, false, null, undefined], "a new round starts clean")
 })
+
+test("PH-21 the inbox says when something could not be opened, and still shows the rest", { skip: process.getuid?.() === 0 && "root reads everything" }, async () => {
+  const home = async () => (await get("/picks/_home")).data, bad = path.join(root, "picks/sums/questions.json"), folder = path.join(root, "picks/plans")
+  await fs.rm(path.join(root, "picks"), { recursive: true, force: true })
+  assert.deepEqual((({ rows, complete, missed }) => ({ rows, complete, missed }))(await home()), { rows: [], complete: true, missed: [] }, "a project without its first topic is whole")
+  await ask("cart", "question"); await ask("sums", "question", { title: "How to round the sums" })
+  assert.deepEqual([(await home()).complete, (await home()).rows.length], [true, 2])
+  await fs.chmod(bad, 0)
+  await fs.utimes(bad, new Date(), new Date())
+  let now = await home()
+  assert.deepEqual([now.complete, now.rows.map(r => r.id), now.missed], [false, ["cart"], [{ id: "sums", title: "How to round the sums" }]], "a topic seen before keeps its name")
+  assert.ok(Array.isArray((await get("/picks/_list")).data), "an older page still gets a plain list")
+  await open()
+  assert.deepEqual((await home()).missed, [{ id: "sums", title: "sums" }], "after a restart only its folder's name is known")
+  await fs.chmod(bad, 0o600)
+  await fs.mkdir(path.join(folder, "spring/picks"), { recursive: true })
+  assert.equal((await home()).complete, true)
+  await fs.chmod(folder, 0)
+  now = await home()
+  await fs.chmod(folder, 0o700)
+  assert.deepEqual([now.complete, now.rows.length, now.missed], [false, 2, [{ title: "picks/plans" }]])
+  await fs.writeFile(bad, "{ half")
+  assert.deepEqual((await home()).missed.map(m => m.id), ["sums"], "a damaged file counts too")
+  const slow = home(); await fs.writeFile(bad, JSON.stringify({ title: "Sums", round: 1, questions: [] }))
+  assert.equal((await slow).complete, true, "one caught while it is being written is read again")
+})
+
+test("PH-24 a second topic with the same name is named, not left out in silence", async () => {
+  await ask("cart", "question")
+  await fs.cp(path.join(root, "picks/cart"), path.join(root, "picks/spring/cart"), { recursive: true })
+  const { rows, complete, missed } = (await get("/picks/_home")).data
+  assert.deepEqual([rows.map(r => r.id), complete, missed], [["cart"], false, [{ title: "picks/spring/cart (another topic has this name)" }]])
+  await fs.rename(path.join(root, "picks/spring/cart"), path.join(root, "picks/spring/basket"))
+  // A folder listed on its own and inside another is found twice, and it is still one topic.
+  const config = path.join(root, "picks.config.json"), own = await fs.readFile(config, "utf8")
+  await fs.writeFile(config, JSON.stringify({ ...JSON.parse(own), topics: ["picks", "picks/spring"] }))
+  const twice = (await get("/picks/_home")).data
+  await fs.writeFile(config, own)
+  assert.deepEqual([twice.rows.length, twice.complete, twice.missed], [2, true, []])
+  const after = (await get("/picks/_home")).data
+  assert.deepEqual([after.rows.length, after.complete], [2, true])
+})
+
+test("PH-22 an inbox folder that cannot be read is not an empty one", { skip: process.getuid?.() === 0 && "root reads everything" }, async () => {
+  const waiting = path.join(sandbox.env.PICKS_HOME, "inbox")
+  await fs.mkdir(waiting, { recursive: true })
+  assert.equal((await get("/picks/_home")).data.complete, true)
+  await fs.chmod(waiting, 0)
+  const { data } = await get("/picks/_home")
+  await fs.chmod(waiting, 0o700)
+  assert.deepEqual([data.complete, data.missed], [false, [{ title: "answers on their way to a conversation" }]])
+})
+
+test("PH-23 a save made before a cancel cannot take it back", async () => {
+  await ask("cart", "question"); await connect("cart")
+  const { data: seen } = await get("/picks/cart/data"), save = more => post(port, "/picks/cart/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { ask: "a" }, ...more })
+  const canceled = async () => !!JSON.parse(await fs.readFile(path.join(root, "picks/cart/answers.json"), "utf8")).canceled?.ask
+  assert.equal((await post(port, "/picks/cart/cancel", { round: 1, to: "canceled", questions: ["ask"] })).status, 200)
+  const late = await save({ expectedCanceled: "", stamp: seen.stamp })
+  assert.deepEqual([late.status, late.data.saved, await canceled()], [409, false, true])
+  // Whoever has seen the cancel can still answer after all.
+  const { data: now } = await get("/picks/cart/stamp"), again = await save({ expectedCanceled: now.canceled, stamp: now.stamp })
+  assert.deepEqual([again.status, again.data.canceled, await canceled()], [200, "", false])
+  assert.equal((await save({ expectedSeq: 10, seq: 20, stamp: "1:1" })).status, 409, "questions that changed since are refused too")
+  assert.equal((await save({ expectedSeq: 10, seq: 20 })).status, 200, "a page that sends neither saves as before")
+})

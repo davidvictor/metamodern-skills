@@ -137,18 +137,27 @@ export function loadProject(from = process.cwd()) {
 /** Every topic: id -> { id, home, dir }. `dir` holds questions.json. Pictures are relative to `home`.
  *  picks/<topic>/questions.json       home and dir are both the topic's folder
  *  plans/<plan>/picks/questions.json  the topic is the plan, and its pictures can sit anywhere in it
- *  A name used twice would share one link, so the second is left out and listed in `clashes`. */
+ *  A name used twice would share one link, so the second is left out and listed in `clashes`.
+ *  `unread` has every folder that is there and could not be opened, so nobody takes a short list for a whole one. */
 export function findTopics(project) {
-  const topics = new Map(), clashes = [];
+  const topics = new Map(), clashes = [], unread = [];
   const add = (home, dir) => {
     const id = path.basename(home);
     if (!TOPIC_ID.test(id)) return;
-    if (topics.has(id)) clashes.push(path.relative(project.root, home));
+    // The same folder, reached through two of the listed ones, is one topic.
+    if (topics.has(id)) { if (realpathSync(topics.get(id).dir) !== realpathSync(dir)) clashes.push(path.relative(project.root, home)); }
     else topics.set(id, { id, home, dir });
   };
   const walk = (folder, depth) => {
     let entries;
-    try { entries = readdirSync(folder, { withFileTypes: true }); } catch { return; }
+    try { entries = readdirSync(folder, { withFileTypes: true }); }
+    catch (error) {
+      // A folder that isn't there yet, or has just gone, holds nothing.
+      if (error.code !== 'ENOENT') unread.push(path.relative(project.root, folder) || '.');
+      return;
+    }
+    // Its names can be read and nothing in it can.
+    if (depth && entries.some(e => e.name === 'questions.json')) return void unread.push(path.relative(project.root, folder));
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || SKIP.has(entry.name)) continue;
       const dir = path.join(folder, entry.name);
@@ -158,7 +167,7 @@ export function findTopics(project) {
     }
   };
   for (const folder of project.topics) walk(folder, 0);
-  return { topics, clashes };
+  return { topics, clashes, unread };
 }
 
 export const topicFolders = project => project.topics.map(folder => path.relative(project.root, folder) || '.');

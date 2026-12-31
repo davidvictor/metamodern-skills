@@ -5,7 +5,7 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { ConfirmCancel, RowMenu } from "./Cancel";
 import type { Canceling } from "./Cancel";
-import { S, SET, askCancel, bringBack, canSend, canceled, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, useStore, view } from "./store";
+import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, useStore, view } from "./store";
 import type { SetEntry } from "./store";
 import { answered, canceledAt, describe, fmt, glance, letter, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
@@ -304,7 +304,7 @@ function SetPage() {
     {S.stale > 0 && <div className="banner" data-stale role="alert"><p>This page moved to round {S.stale}. Your edits here weren’t saved. Copy them before you reload.</p><Button size="sm" variant="primary" className="accentBtn" onClick={() => location.reload()}>Show the new round</Button></div>}
     {(v.roundCanceled || S.justCanceled) && <div className="banner quiet" data-canceled role="status"><p>{v.roundCanceled ? `You canceled these answers on ${new Date(v.roundCanceled).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. They weren’t sent.` : S.justCanceled!.text}</p>
       <Button size="sm" variant="secondary" onClick={() => void bringBack({ at: v.roundCanceled ?? S.justCanceled!.at })}>{v.roundCanceled ? "Put them back" : "Undo"}</Button></div>}
-    {S.canceling && <ConfirmCancel what={S.canceling} onClose={() => askCancel(null)} onDone={at => void canceled(at, S.canceling!.count > 1 ? "Canceled. They’re under Settled." : "Canceled. It’s under Settled.")} />}
+    {S.canceling && <ConfirmCancel what={S.canceling} send={cancelHere} onClose={() => askCancel(null)} onDone={at => void canceled(at, S.canceling!.count > 1 ? "Canceled. They’re under Settled." : "Canceled. It’s under Settled.")} />}
     {S.parkError && <div className="banner" role="alert"><p>{S.parkError}</p></div>}
     {!!S.meta?.parked && <div className="banner quiet" data-parked><p>Parked on {new Date(S.meta.parked + "T12:00").toLocaleDateString("en-US", { month: "long", day: "numeric" })}. Its questions don’t count as yours, and your taps still save.</p>{S.meta.canPark && <Button size="sm" variant="secondary" onClick={() => standPicks("back")} data-unpark-banner>Put it back</Button>}</div>}
     <div className="cols">
