@@ -286,6 +286,11 @@ test("PT-14 a decision's row shows what they chose, only while it's the picture 
   await write({ ...base, questions: [{ ...color, kind: "several", exploring: true }] })
   await answer(30, 20, { color: ["b", "a"] }); await sendIt(30)
   assert.equal((await chosen())[0]?.[0], "img/a.svg")
-  await answer(40, 30, {}, { none: ["color"] }); await sendIt(40); assert.equal((await chosen())[0], undefined)
+  // One of several without a picture leaves the turn to the next one that has one, and only a note on a yes or no chooses nothing.
+  await write({ ...base, waiting: ["ok"], questions: [{ id: "ok", round: 1, kind: "go", for: "publish", title: "Publish it?", pictures: [image("img/a.svg")] }, { ...color, kind: "several", options: [{ v: "p", name: "Plain" }, ...color.options] }] })
+  await answer(35, 30, { color: ["p", "b"] }, { notes: { ok: "Not yet" } }); await sendIt(35)
+  assert.deepEqual((await chosen())[0]?.slice(0, 2), ["img/b.svg", "Blue"])
+  await write({ ...base, questions: [{ ...color, kind: "several", exploring: true }] })
+  await answer(40, 35, {}, { none: ["color"] }); await sendIt(40); assert.equal((await chosen())[0], undefined)
   await answer(50, 40, {}, { notes: { color: "Hm" } }); await sendIt(50); assert.equal((await chosen())[0], undefined)
 })
