@@ -379,7 +379,9 @@ test("PL-15 a picture that can't be read never stands for every later one, and a
   await beat(); const before = (await told()).length
   await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 2)
   // Liked before, replaced, then cleared. Another tap in the topic goes out, and says nothing about the cleared one.
-  const data = await read("answers"); data.looked.cart = { print: (await looks()).cart.print, at: new Date().toISOString(), how: "cleared" }; // As version 0.10.0 saved it. await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(data))
+  // As version 0.10.0 saved it.
+  const data = await read("answers"); data.looked.cart = { print: (await looks()).cart.print, at: new Date().toISOString(), how: "cleared" };
+  await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(data))
   await tap("pay"); await beat()
   const all = await told()
   assert.equal(all.length, before + 1); assert.match(all.at(-1).message, /Paying/); assert.doesNotMatch(all.at(-1).message, /The cart|Open again/)
