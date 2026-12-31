@@ -9,6 +9,7 @@
   - **Every kind of picture has a size** in `/data`: JPEG, AVIF and GIF too. A photo stored turned counts as it is shown, and its small version stands upright. Test: PT-09.
   - **A picture's address no longer follows every link.** It gives out what is in the topic's folder, and a picture a question names through a link. Test: PT-06.
   - Picks notes what every picture looked like when an answer is sent, so a later reader can tell whether one has changed. A picture that fails or hangs never stops or delays the answer. Test: PT-08.
+  - **What the phone may show, for apps that read Picks on the Mac.** `?for=phone` on a picture's address checks the phone address's own rule at that moment: `X-Picture-For: phone` when it may, `403` when it opens only on the Mac. `/data` has `macOnly`, and pictures in `/_looked`, `/_decisions` and `/round` have `phone`. The rule is in one place, `phone-pictures.mjs`, and what can't be checked is refused. Test: PT-10.
   - The settled list on a topic's page is called "Settled".
   - **`clear-looks` no longer takes an answer for a look.** Finished work that was only there when the person answered stays, unless `--answered-here` says they answered on the Picks page. Another app may not have shown it. A comment on the thing still counts. Test: PL-09.
 

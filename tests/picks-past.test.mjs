@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
+import http from "node:http"
 import { syncBuiltinESMExports } from "node:module"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { deflateSync, crc32 } from "node:zlib"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
-import { startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
+import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic, saved
@@ -157,4 +158,43 @@ test("PT-09 a photo's size and its small version are as it is shown, however it 
     assert.deepEqual([W, H], [320, side ? 480 : 213], name); assert.deepEqual({ TL: dark(9, 9), TR: dark(W - 9, 9), BL: dark(9, H - 9), BR: dark(W - 9, H - 9) }, { TL: false, TR: false, BL: false, BR: false, [corner[turn]]: true }, name)
     for (const tag of ["011200030000000100", "12010300010000000"]) { const i = small.indexOf(Buffer.from(tag.slice(0, 16), "hex")); if (i > 0) assert.ok([small.readUInt16BE(i + 8), small.readUInt16LE(i + 8)].includes(1), name + " would be turned twice") }
   }
+})
+
+test("PT-10 a list and a file say what the phone address would, checked when the file is read, and nothing on the Mac gets around it", async () => {
+  const drive = path.join(sandbox.home, "drive"), place = path.join(drive, "sheet/img"), away = path.join(sandbox.home, "away"), link = (to, name) => fs.symlink(to, path.join(topic, "img", name))
+  await fs.mkdir(place, { recursive: true }); await fs.mkdir(away)
+  await fs.writeFile(path.join(place, "moved.png"), png(900, 300)); await fs.writeFile(path.join(away, "private.png"), png(900, 300, 9)); await fs.writeFile(path.join(away, "cut.png"), png(20, 20))
+  await link(path.join(place, "moved.png"), "moved.png"); await link(path.join(away, "private.png"), "private.png"); await link(path.join(away, "cut.png"), "cut.png")
+  const project = loadProject(root), who = { host: "mac.tail1.ts.net", login: "sam@example.com", https: 443, port: 1, pictures: drive }
+  await fs.writeFile(path.join(project.state, "phone.json"), JSON.stringify(who)); server.close(); server = await startServer(project, { quiet: true, port: 0 }); port = server.port
+  const set = await read(); set.questions[0].options[0].img = "img/private.png"; set.questions[1].pictures = [{ img: "img/moved.png" }, { img: "img/dark.svg" }]; set.heard = [{ text: "x", cut: "img/cut.png" }]; await write(set)
+  const phone = http.createServer(phonePage(who, server.pages, project.topics)); await new Promise(done => phone.listen(0, "127.0.0.1", done))
+  const there = route => request(phone.address().port, "/picks/" + route, { headers: { host: who.host, "tailscale-user-login": who.login } })
+  const file = async (name, more = "") => { const { status, headers } = await ask(`sheet/files/img/${name}?for=phone${more}`); return [status, headers["x-picture-for"]] }
+  try {
+    // One made small on the Mac first, from a picture the phone may not have.
+    for (const more of ["", "?w=320", "?w=1280"]) { const mac = await ask("sheet/files/img/private.png" + more); assert.deepEqual([mac.status, mac.headers["x-picture-for"]], [200, undefined]); assert.equal((await there("sheet/files/img/private.png" + more)).status, 404) }
+    for (const more of ["", "&w=320", "&w=1280"]) { assert.deepEqual(await file("private.png", more), [403, undefined]); assert.deepEqual(await file("moved.png", more), [200, "phone"]) }
+    assert.equal((await ask("sheet/files/img/private.png?for=phone")).text, "Only on the Mac")
+    assert.deepEqual([await file("dark.svg"), await file("cut.png"), await file("b.svg"), await file("gone.svg")], [[200, "phone"], [403, undefined], [200, "phone"], [404, undefined]])
+    assert.equal((await there("sheet/files/img/moved.png")).status, 200)
+    for (const odd of ["for=", "for=mac", "for=phone&for=mac"]) assert.equal((await ask("sheet/files/img/dark.svg?" + odd)).status, 400, odd)
+    // Every list says the same, on both addresses.
+    await answer(10, 0, { color: "a" }); await sendIt(10)
+    for (const from of [ask, there]) {
+      const read = async route => (await from(route)).data, { macOnly, pictures } = await read("sheet/data"), one = (await read("sheet/round/1?seq=10")).pictures
+      assert.deepEqual([macOnly, typeof pictures["img/private.png"]], [["img/private.png", "img/cut.png"], "string"])
+      assert.deepEqual(Object.fromEntries(Object.entries(one).map(([k, p]) => [k, [p.phone, p.file]])), { "img/private.png": [false, from === ask], "img/b.svg": [true, true], "img/moved.png": [true, true], "img/dark.svg": [true, true], "img/cut.png": [false, from === ask] })
+      assert.equal((await read("_decisions")).decisions.find(d => d.id === "sheet").image.phone, false); assert.equal((await read("_looked")).rows.find(l => l.question === "dark").picture.phone, true)
+    }
+    // A link that changes after the list was read, to a picture of the same size saved at the same moment.
+    const from = path.join(topic, "img/moved.png"), { atime, mtime } = await fs.stat(from); await fs.utimes(path.join(away, "private.png"), atime, mtime)
+    await fs.rm(from); await link(path.join(away, "private.png"), "moved.png")
+    for (const more of ["", "&w=320"]) assert.deepEqual(await file("moved.png", more), [403, undefined])
+    // An old picture no question names any more, in an answer from before.
+    const later = await read(); later.questions[0].options[1].img = "img/a.svg"; await write(later)
+    assert.deepEqual([(await get("sheet/round/1?seq=10")).pictures["img/b.svg"].phone, await file("b.svg"), (await ask("sheet/files/img/b.svg")).status], [false, [403, undefined], 200])
+    // When the questions can't be read, nothing is known to be allowed.
+    await fs.writeFile(path.join(topic, "questions.json"), "{"); assert.deepEqual(await file("dark.svg"), [403, undefined])
+  } finally { phone.close(); phone.closeAllConnections() }
 })

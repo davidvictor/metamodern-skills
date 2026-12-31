@@ -65,6 +65,10 @@ It takes what they commented on. What was only there when they answered stays, b
 
 `/picks/<topic>/round/<round>?seq=<revision>` returns one saved answer as it was: the questions from Picks' own copy when it kept one (`asked` is `sent`), or as they are today (`now`), what the person sent, where it was delivered, and for each picture whether it still shows the same (`since`). A canceled one opens by the time it was canceled, `?canceled=<at>`. It only reads.
 
+## Showing pictures in another app
+
+Some pictures open only on the computer, because the phone address refuses them. An app that shows pictures on a phone, but reads them on this computer, asks by the same rule: `/picks/<topic>/files/<picture>?for=phone`, also with `&w=320` or `&w=1280`. It is checked at that moment. `403` means only on the Mac, and `404` means it is gone. Show the picture only when the answer has the header `X-Picture-For: phone`, because an older Picks ignores the question and gives the picture out. The lists say it ahead of time: `macOnly` in `/data`, and `phone` with each picture in `/_looked`, `/_decisions` and `/round`. When one of these is missing, take it as no.
+
 ## An unconnected round
 
 Without `connect`, answers save straight to the topic. When the person says they are done, run `picks record <topic>`.

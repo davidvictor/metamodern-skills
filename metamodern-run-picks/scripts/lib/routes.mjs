@@ -8,7 +8,7 @@
  *         /picks/_app/<file>          the built page (assets/page)
  *         /picks/_theme.js, _brand.css  Light and Dark, and the project's colors
  *         /picks/_fonts/<file>        a font the project names in theme.fonts, and no other file
- * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>[?w=320|1280]
+ * Calls:  GET  _list, <topic>/data, <topic>/history, <topic>/stamp, <topic>/files/<picture>[?w=320|1280][&for=phone]
  *              <topic>/round/<round>[?seq=|?canceled=]   one answer from before, as it was (past.mjs)
  *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed. A page can also send
  *                                     `expectedCanceled` and `stamp`, as it got them, to be refused when something was canceled or asked anew since
@@ -29,6 +29,7 @@ import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { copyOf, fingerprints, picturesIn, savedRound, since, stillOpens } from './past.mjs';
+import { phonePictures } from './phone-pictures.mjs';
 import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
@@ -108,7 +109,8 @@ function pageData(dir, set, answers, full) {
   return { questions: { ...head, questions }, answers: { ...rest, rounds }, settledCount };
 }
 
-export function site(project) {
+/** `onPhone` is the rule for what may be shown on a phone, with the folder the person moved pictures to. */
+export function site(project, onPhone = phonePictures()) {
   const delivery = deliveryFor(project), later = laterFor(project), rules = rulesFor(project), board = boardFor(project), small = smaller(project);
   /** Colors and topic folders follow the config file while the server runs. A half-written file keeps the last good one. */
   let live = project;
@@ -329,14 +331,14 @@ export function site(project) {
     return { set, all: orders.get(id).all };
   }
   /** What a list needs to show one picture: its place in the topic's /data, its stamp and its size. Null when it is gone. */
-  async function shot(topic, order, img) {
+  async function shot(topic, order, img, allow) {
     const file = await servable(topic, img), { stamp, width, height } = file ? await measure(file) : {}, index = order.indexOf(img);
-    return stamp ? { file: img, ...(index >= 0 && { index }), stamp, width, height } : null;
+    return stamp ? { file: img, ...(index >= 0 && { index }), stamp, width, height, phone: !!await allow(img) } : null;
   }
   /** Rows of one topic share one reading of it. */
-  function byTopic() {
+  function byTopic(rule) {
     const seen = new Map();
-    return id => { if (!seen.has(id)) { const found = topic(id); seen.set(id, found ? orderOf(found).then(o => ({ found, ...o }), () => null) : Promise.resolve(null)); } return seen.get(id); };
+    return id => { if (!seen.has(id)) { const found = topic(id); seen.set(id, found ? orderOf(found).then(o => ({ found, allow: rule(found), ...o }), () => null) : Promise.resolve(null)); } return seen.get(id); };
   }
   const setStamp = dir => { const s = statSync(path.join(dir, 'questions.json')); return `${s.mtimeMs}:${s.size}`; };
   const inBatches = async (all, work) => { const out = []; for (let i = 0; i < all.length; i += 24) out.push(...await Promise.all(all.slice(i, i + 24).map(work))); return out; };
@@ -371,7 +373,7 @@ export function site(project) {
     return result;
   }
 
-  async function handle(req, res, parts, { phone = false, serves = null } = {}) {
+  async function handle(req, res, parts, { phone = false, rule = onPhone } = {}) {
     const [, id, what, ...rest] = parts, get = req.method === 'GET', post = req.method === 'POST';
     try {
       if (!id || (!what && get && !id.startsWith('_') && topic(id))) {
@@ -401,19 +403,19 @@ export function site(project) {
       if (id === '_looked' && get) {
         const ask = new URL(req.url, 'http://x').searchParams, limit = Math.min(200, Math.max(1, Number(ask.get('limit')) || 50)), place = r => [r.at, r.id, r.question, r.saved?.seq ?? ''].join('|'), all = await decided(it => it.looked);
         const sorted = all.sort((a, b) => (place(a) < place(b) ? 1 : -1)), rest = ask.get('before') ? sorted.filter(r => place(r) < ask.get('before')) : sorted, page = rest.slice(0, limit);
-        const one = byTopic(), shown = await inBatches(page, async row => {
+        const one = byTopic(rule), shown = await inBatches(page, async row => {
           const at = await one(row.id);
           if (!at) return row;
-          const opens = await stillOpens(at.found.home, at.set, row), [img] = opens ? picturesOf(at.set.questions.find(q => q.id === row.question)).keys() : [], picture = img && await shot(at.found, at.all, img);
+          const opens = await stillOpens(at.found.home, at.set, row), [img] = opens ? picturesOf(at.set.questions.find(q => q.id === row.question)).keys() : [], picture = img && await shot(at.found, at.all, img, at.allow);
           return { ...row, ...(opens !== undefined && { opens }), ...(picture && { picture, questions: setStamp(at.found.dir) }) };
         });
         return json(res, 200, { rows: shown, next: rest.length > limit ? place(page.at(-1)) : null });
       }
       if (id === '_decisions' && get) {
-        const one = byTopic(), decisions = await inBatches(await decided(), async ({ habit, ...row }) => {
+        const one = byTopic(rule), decisions = await inBatches(await decided(), async ({ habit, ...row }) => {
           const at = await one(row.id);
           if (!at) return row;
-          const image = row.picture && await shot(at.found, at.all, row.picture), then = image && row.seq && (await copyOf(project, row.id, row.round, row.seq))?.pictures?.[row.picture];
+          const image = row.picture && await shot(at.found, at.all, row.picture, at.allow), then = image && row.seq && (await copyOf(project, row.id, row.round, row.seq))?.pictures?.[row.picture];
           return { ...row, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }) };
         });
         return json(res, 200, { decisions, rules: await rules.read() });
@@ -449,17 +451,26 @@ export function site(project) {
       if (post && (req.headers['content-type']?.split(';')[0] !== 'application/json' || !req.headers.origin)) return send(res, 403, 'Not here');
 
       if (what === 'files' && get) {
-        const picture = await servable(found, rest.join('/'));
+        const img = rest.join('/'), ask = new URL(req.url, 'http://x').searchParams, whose = ask.getAll('for');
+        if (whose.length > 1 || (whose.length && whose[0] !== 'phone')) return send(res, 400, 'Only for=phone');
+        let picture = await servable(found, img);
         if (!picture) return send(res, 404, 'Not found');
+        if (phone || whose.length) {
+          // From here on it is the file that was checked, so a link that changes meanwhile leads nowhere else.
+          picture = await rule(found)(img);
+          if (!picture) return phone ? send(res, 404, 'Not found') : send(res, 403, 'Only on the Mac');
+        }
+        // An older Picks doesn't know `for`, and gives the picture out anyway. This says the check was made.
+        const give = (data, type) => { if (whose.length) res.setHeader('X-Picture-For', 'phone'); return send(res, 200, data, type); };
         // A picture never runs scripts, even when it is opened on its own.
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
-        const wide = Number(new URL(req.url, 'http://x').searchParams.get('w'));
+        const wide = Number(ask.get('w'));
         if (wide && !/svg$/i.test(picture)) {
           const { stamp: from, width, height, turn } = await measure(picture), less = width && await small(picture, from, [width, height], wide, turn);
           if (width) res.setHeader('X-Picture-Width', less ? wide : width);
-          if (less) return send(res, 200, less, 'image/avif');
+          if (less) return give(less, 'image/avif');
         }
-        return send(res, 200, await readFile(picture), TYPES[path.extname(picture).toLowerCase()]);
+        return give(await readFile(picture), TYPES[path.extname(picture).toLowerCase()]);
       }
       if (rest.length && what !== 'round') return send(res, 404, 'Not found');
       if (what === 'stamp' && get) {
@@ -472,10 +483,10 @@ export function site(project) {
         if (!/^\d+$/.test(rest[0]) || !Number.isSafeInteger(round) || round < 1 || (seq !== null && (!/^\d+$/.test(seq) || !Number.isSafeInteger(Number(seq))))) return send(res, 404, 'No such answer');
         const one = await savedRound(project, found, { round, seq: seq === null ? undefined : Number(seq), canceled }, delivery);
         if (!one) return send(res, 404, 'No such answer');
-        const { kept, ...said } = one, pictures = {};
+        const { kept, ...said } = one, pictures = {}, allow = rule(found);
         await inBatches(picturesIn(said), async img => {
-          const file = pictureFile(home, img), { stamp: from, width, height } = file ? await measure(file) : { stamp: '', width: null, height: null }, size = { stamp: from, width, height };
-          pictures[img] = { ...size, since: await since(kept?.[img], file), file: !!size.stamp && !!(serves ? await serves(img).catch(() => false) : await servable(found, img)) };
+          const file = pictureFile(home, img), { stamp: from, width, height } = file ? await measure(file) : { stamp: '', width: null, height: null }, size = { stamp: from, width, height }, given = !!size.stamp && !!await servable(found, img), forPhone = given && !!await allow(img);
+          pictures[img] = { ...size, since: await since(kept?.[img], file), file: phone ? forPhone : given, phone: forPhone };
         });
         return json(res, 200, { ...said, pictures });
       }
@@ -491,8 +502,11 @@ export function site(project) {
           const { width, height } = await measure(path.join(home, img));
           if (width) sizes[img] = [width, height]; // Holds the space before a phone downloads a lazy picture.
         }));
+        // What is there and may not be shown on a phone.
+        const allow = rule(found), cuts = (data.questions.heard ?? []).map(h => h.cut).filter(cut => cut && pictureFile(home, cut) && pictureStamp(pictureFile(home, cut)));
+        const macOnly = (await inBatches([...new Set([...drawn, ...cuts])], async img => (await allow(img) ? null : img))).filter(Boolean);
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), pictures, sizes, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), pictures, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
