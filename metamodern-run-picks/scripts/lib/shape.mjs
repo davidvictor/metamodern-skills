@@ -14,7 +14,7 @@ export async function pictureShape(file) {
     // The content says what it is. A name can be wrong.
     const b = await at(0, 30);
     if (b.length < 10) return null;
-    if (b.toString('ascii', 0, 3) === 'GIF') return { size: [b.readUInt16LE(6), b.readUInt16LE(8)], turn: 1 };
+    if (b.toString('ascii', 0, 3) === 'GIF') return { size: [b.readUInt16LE(6), b.readUInt16LE(8)], turn: 1, moves: await secondFrame(handle, b[10]) };
     if (b[0] === 0xff && b[1] === 0xd8) return await jpeg(at);
     if (b.length < 30) return null;
     if (b.toString('ascii', 1, 4) === 'PNG') return { size: [b.readUInt32BE(16), b.readUInt32BE(20)], turn: 1, moves: await animated(at) };
@@ -24,6 +24,22 @@ export async function pictureShape(file) {
       VP8L: () => [1 + (b.readUInt16LE(21) & 0x3fff), 1 + ((b.readUInt32LE(21) >>> 14) & 0x3fff)] }[b.toString('ascii', 12, 16)]?.();
     return size ? { size, turn: 1, moves: b.toString('ascii', 12, 16) === 'VP8X' && !!(b[20] & 2) } : null;
   } finally { await handle.close(); }
+}
+/** Whether a GIF has a second picture. It has no note about that at its start, so this goes from part to part until there is one, or the file ends. */
+async function secondFrame(handle, flags) {
+  let start = 0, held = Buffer.alloc(0);
+  const byte = async i => {
+    if (i < start || i >= start + held.length) { const b = Buffer.alloc(262_144), { bytesRead } = await handle.read(b, 0, b.length, i); start = i; held = b.subarray(0, bytesRead); }
+    return held[i - start];
+  };
+  const colors = f => (f & 0x80 ? 3 * 2 ** ((f & 7) + 1) : 0);
+  for (let i = 13 + colors(flags), seen = 0; ;) {
+    const kind = await byte(i);
+    if (kind === 0x2c) { if (seen++) return true; i += 11 + colors(await byte(i + 9)); } else if (kind === 0x21) i += 2; else return false;
+    for (let long; (long = await byte(i)); ) i += long + 1;
+    if (await byte(i) === undefined) return false;
+    i++;
+  }
 }
 /** An animated PNG says so in a part before its first picture. */
 async function animated(at) {

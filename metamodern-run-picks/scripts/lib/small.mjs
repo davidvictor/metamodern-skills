@@ -1,4 +1,5 @@
 /** Smaller versions of pictures, for lists and phones. Each is made once, on the first ask, and kept with Picks' private files, never in the project.
+ * A still is the first moment of a picture that moves, made the same way, for whoever can't show the movement.
  * macOS makes them. Where it can't, or for a drawing, an animation or a picture that isn't wider, the original goes out unchanged.
  * The folder has a limit, and can be deleted at any time: whatever is asked for again is made again.
  *   small/<picture>/from      the picture's path        small/<picture>/<stamp>-<width>-<way>.avif */
@@ -41,7 +42,7 @@ async function inLine(work) {
   try { return await work(); } finally { const next = line.shift(); if (next) next(); else busy--; }
 }
 export function smaller(project) {
-  const folder = path.join(project.state, 'small'), making = new Map();
+  const folder = path.join(project.state, 'small'), making = new Map(), failed = new Map();
   let tidied = 0, tidying = null;
   /** Drops what belongs to pictures that are gone, then what nobody asked for the longest, until there is room again. */
   async function tidy() {
@@ -94,6 +95,17 @@ export function smaller(project) {
     if (kept) { const now = new Date(); void stat(out).then(s => Date.now() - s.mtimeMs > HOUR && utimes(out, now, now)).catch(() => {}); return kept; }
     if (!making.has(out)) making.set(out, inLine(() => make(file, own, out, size, width, turn)).finally(() => making.delete(out)));
     return within(PATIENCE(), making.get(out), null);
+  };
+  /** A still, at most `width` wide and always made anew. Undefined while it isn't ready, and null when it can't be made. A busy computer can fail once, so it is tried twice. */
+  small.still = async (file, stamp, size, width, turn = 1) => {
+    if (!WIDTHS.includes(width) || !size?.[0] || !/\.(webp|png|jpe?g|avif|gif)$/i.test(file)) return null;
+    const wide = Math.min(width, size[0]), key = [file, stamp, wide].join(':');
+    if (failed.get(key) >= 2) return null;
+    const own = path.join(folder, createHash('sha256').update(file).digest('hex').slice(0, 24)), out = path.join(own, `${stamp.replace(/\W/g, '_')}-${wide}-${WAY}.avif`);
+    const kept = await readFile(out).catch(() => null);
+    if (kept) return kept;
+    if (!making.has(out)) making.set(out, inLine(() => make(file, own, out, size, wide, turn)).then(data => { if (data) failed.delete(key); else failed.set(key, (failed.get(key) ?? 0) + 1); return data; }).finally(() => making.delete(out)));
+    return await within(PATIENCE(), making.get(out), undefined) ?? (failed.get(key) >= 2 ? null : undefined);
   };
   /** Everything started has finished. */
   small.settled = async () => { while (making.size || tidying) await Promise.all([...making.values(), tidying]); };

@@ -5,7 +5,7 @@ import http from "node:http"
 import { syncBuiltinESMExports } from "node:module"
 import path from "node:path"
 import test, { after, afterEach, beforeEach } from "node:test"
-import { deflateSync, crc32 } from "node:zlib"
+import { crc32, deflateSync, inflateSync } from "node:zlib"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { launch } from "../metamodern-run-picks/scripts/lib/browser.mjs"
@@ -293,4 +293,40 @@ test("PT-14 a decision's row shows what they chose, only while it's the picture 
   await write({ ...base, questions: [{ ...color, kind: "several", exploring: true }] })
   await answer(40, 35, {}, { none: ["color"] }); await sendIt(40); assert.equal((await chosen())[0], undefined)
   await answer(50, 40, {}, { notes: { color: "Hm" } }); await sendIt(50); assert.equal((await chosen())[0], undefined)
+})
+
+// Two pictures in one GIF, red and then blue, 400 by 200.
+const MOVING = "eNpz93SzsEycwHiCoZGB4Y6cHAMMKP7n9nMNCXZ2DHA10jNgZgQJ/WRhEAHSOiB5kBYGjv8MjBwyHhsWHGzmENaKObFh4eF2AWWvOR4bFx3tljDOunNi4+Lj/QrOXTKem5acnKwRvCrm5Kalp6cbJJ+a47l52dnZFsWv7pzcvPz8fIdmLlmvLSsuLvaYrBV7asvKy8sDFnvN9dq66urqiM1Zd09tXX19fcLhLlnvbWtubs64vCr29La1t7cXPD4113v7uru7Kz6/unt6+/r7+xuYueV8dmx4eLhDWDvuzI6Nj49PUPae57Nz09PTM4yz753Zufn5+QXO3XK+u7a8vLwieHXc2V1bX1/fkHx6nu/ubW9v7yh+fe/s7u3v7x9o5pb327Pj4+MTk7Xjz+3Z+fn5hcXe8/327vr6+sbm7Pvn9u7+/v7B4e4b8v779vz8/OLy6vjz+/b+/v7h8en5/vv3/f394/Pr++f37///n4FN40EDi1jGg0YOtRUPmnjMXjxoFnDTeNgiEpbxsFUibcXDNpmyFw/bFdo0HnWoTMt41KmxbMWjLp1tLx51GxzTeNxjci3jca/FsxWP+2y+vXjc78Cm+WSCi1jmk4keaiufTPIxe/lkcoCb5tMpIWGZT6dGpK18Oi2m7OXT6Qltms9mpEzLfDYzY9nKZ7Nytr18NrvgmObzOSXXMp/PrXi28vm8mm8vn89vYNN6saBFLOvFwg61VS8W9Zi9erH4BCsLKLIZRRgYEZHdKGdzB546RiN+2Ea8NQCaPznB"
+
+test("PT-15 a picture that moves says so, and gives its first moment to who asks for a still, never the original", async () => {
+  const gif = inflateSync(Buffer.from(MOVING, "base64")), plain = Buffer.concat([gif.subarray(0, 537), Buffer.from(";")]), base = await read()
+  await fs.writeFile(path.join(topic, "img/moving.gif"), gif); await fs.writeFile(path.join(topic, "img/plain.gif"), plain); await fs.writeFile(path.join(topic, "img/broken.gif"), gif.subarray(0, 40)); await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 333))
+  assert.deepEqual([(await pictureShape(path.join(topic, "img/moving.gif"))).moves, (await pictureShape(path.join(topic, "img/plain.gif"))).moves, (await pictureShape(path.join(topic, "img/broken.gif"))).moves], [true, false, false])
+  await write({ ...base, questions: [{ ...base.questions[0], options: [{ v: "a", name: "Moves", img: "img/moving.gif" }, { v: "b", name: "Still", img: "img/plain.gif" }] }, { ...base.questions[1], pictures: [{ img: "img/moving.gif" }] }] })
+  assert.deepEqual((await get("sheet/data")).pictureInfo, { "img/moving.gif": { bytes: gif.length, moves: true }, "img/plain.gif": { bytes: plain.length } })
+  await answer(10, 0, { color: "a" }, { notes: { dark: "Fine" } }); await sendIt(10)
+  const { decisions: [row] } = await get("_decisions"), [seen] = (await get("_looked")).rows, { pictures } = await get("sheet/round/1?seq=10")
+  for (const [where, one] of Object.entries({ image: row.image, chosen: row.chosen, looked: seen.picture, round: pictures["img/moving.gif"] })) assert.deepEqual([one.moves, one.bytes], [true, gif.length], where)
+  assert.deepEqual([pictures["img/plain.gif"].bytes, "moves" in pictures["img/plain.gif"]], [plain.length, false])
+  const ask = async (name, more = "") => { const r = await fetch(`http://localhost:${port}/picks/sheet/files/img/${name}?w=320${more}`); return [r.status, r.headers.get("content-type")?.split(";")[0], r.headers.get("x-picture-still"), r.headers.get("x-picture-width"), Buffer.from(await r.arrayBuffer()), r.headers.get("retry-after")] }
+  // Without asking for a still it comes whole, so the page keeps the movement.
+  const whole = await ask("moving.gif"); assert.deepEqual([whole[0], whole[2], whole[4].equals(gif)], [200, null, true])
+  // One that can't be made is an answer without a picture, first to ask again and then for good.
+  process.env.PICKS_SIPS = "/usr/bin/false"
+  const no = [await ask("moving.gif", "&still=1"), await ask("moving.gif", "&still=1"), await ask("a.svg", "&still=1"), await ask("broken.gif", "&still=1")]; delete process.env.PICKS_SIPS
+  assert.deepEqual(no.slice(0, 3).map(r => [r[0], r[2], r[5]]), [[503, null, "2"], [422, null, null], [422, null, null]]); assert.ok(no.every(r => !/^image/.test(r[1]) && r[4].length < 40))
+  if (process.platform !== "darwin") return
+  await fs.writeFile(path.join(topic, "img/moving.gif"), Buffer.concat([gif, Buffer.from([0])])); await fs.writeFile(path.join(topic, "img/little.png"), png(200, 100))
+  const until = async (...args) => { for (let i = 0; ; i++) { const r = await ask(...args); if (r[0] !== 503 || i > 20) return r } }
+  for (const [name, wide] of [["moving.gif", "320"], ["little.png", "200"], ["big.png", "320"]]) { const r = await until(name, "&still=1"); assert.deepEqual(r.slice(0, 4), [200, "image/avif", "1", wide], name) }
+  const out = path.join(sandbox.home, "still.avif"); await fs.writeFile(out, (await until("moving.gif", "&still=1"))[4]); execFileSync("/usr/bin/sips", ["-s", "format", "bmp", out, "--out", out + ".bmp"])
+  const b = await fs.readFile(out + ".bmp"), at = b.readUInt32LE(10); assert.ok(b[at + 2] > 180 && b[at] < 90, "the first moment is the red one")
+})
+
+test("PT-16 the check names a picture that moves, and only in what is asked now", async () => {
+  const base = await read(), gif = inflateSync(Buffer.from(MOVING, "base64")); await fs.writeFile(path.join(topic, "img/moving.gif"), gif); await fs.writeFile(path.join(topic, "img/plain.gif"), Buffer.concat([gif.subarray(0, 537), Buffer.from(";")]))
+  const said = async () => (await run(sandbox.env, root, "check", "sheet", "--file")).stdout, options = [{ v: "a", name: "Moves", img: "img/moving.gif" }, { v: "b", name: "Still", img: "img/plain.gif" }]
+  await write({ ...base, questions: [{ ...base.questions[0], options }, ...base.questions.slice(1)] })
+  const first = await said(); assert.match(first, /img\/moving\.gif moves, and an app can show only its first moment/); assert.doesNotMatch(first, /plain\.gif moves/)
+  await write({ ...base, round: 2, questions: [{ ...base.questions[0], options }, ...base.questions.slice(1)] }); assert.doesNotMatch(await said(), /gif moves/)
 })

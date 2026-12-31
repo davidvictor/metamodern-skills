@@ -107,6 +107,8 @@ Nobody can judge finished work they can't see, so Picks keeps it off the list wh
 
 Some pictures open only on the computer, because the phone address refuses them. An app that shows pictures on a phone, but reads them on this computer, asks by the same rule: `/picks/<topic>/files/<picture>?for=phone`, also with `&w=320` or `&w=1280`. It is checked at that moment. `403` means only on the Mac, and `404` means it is gone. Show the picture only when the answer has the header `X-Picture-For: phone`, because an older Picks ignores the question and gives the picture out. The lists say it ahead of time: `macOnly` in `/data`, and `phone` with each picture in `/_looked`, `/_decisions` and `/round`. When one of these is missing, take it as no.
 
+A picture that moves has `moves: true`, and every picture has `bytes`, the size of its file: in `/_looked`, `/_decisions` and `/round`, and in `pictureInfo` in `/data`. An app that can't play it asks for its first moment with `&still=1` beside `w`. The answer is a new AVIF with `X-Picture-Still: 1`, or no picture at all: `503` means not ready yet, so ask again, and `422` that none can be made. It never gives out the original instead. Ask only when `moves` is there, and drop an answer without the header, because an older Picks ignores `still`.
+
 ## An unconnected round
 
 Without `connect`, answers save straight to the topic. When the person says they are done, run `picks record <topic>`.
