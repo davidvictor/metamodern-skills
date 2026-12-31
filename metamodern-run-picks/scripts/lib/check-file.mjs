@@ -195,14 +195,17 @@ export function checkFile({ home, dir }, { exploreFirst = false, play: plays = f
       else if (q.kind === 'look') bad(`waiting names "${id}", a look. A look never waits.`);
     }
   }
-  // Files are read for this, so whoever asks waits for it: checkFile(…).moving().
-  const moving = async () => {
-    for (const q of all) if (!q.replacedBy && (q.round ?? 1) === R && !q.play) for (const img of picturesOf(q).keys()) {
-      const file = pictureFile(home, img);
-      if (file && (await pictureShape(file).catch(() => null))?.moves) warn(`Question "${q.id}": ${img} moves, and an app can show only its first moment. Send a prototype instead, or say in the question that it moves and to open it on the Picks page.`);
-    }
-  };
   const size = statSync(path.join(dir, 'questions.json')).size + (existsSync(path.join(dir, 'answers.json')) ? readFileSync(path.join(dir, 'answers.json')).length : 0);
   if (size > 128 * 1024) warn(`The active files are ${Math.round(size / 1024)} KB. Move settled rounds out with: picks.mjs rotate`);
-  return { problems, notes, set: Q, answers: A, asked: asked.length, moving };
+  return { problems, notes, set: Q, answers: A, asked: asked.length };
+}
+
+/** What to say about each picture that moves, in what is asked now. Each file is opened for it, so it is a question of its own. */
+export async function movingPictures({ home }, set) {
+  const said = [];
+  for (const q of set?.questions ?? []) if (!q.replacedBy && (q.round ?? 1) === (set.round ?? 1) && !q.play) for (const img of picturesOf(q).keys()) {
+    const file = pictureFile(home, img);
+    if (file && (await pictureShape(file).catch(() => null))?.moves) said.push(`Question "${q.id}": ${img} moves, and an app can show only its first moment. Send a prototype instead, or say in the question that it moves and to open it on the Picks page.`);
+  }
+  return said;
 }

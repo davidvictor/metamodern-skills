@@ -163,9 +163,9 @@ const commands = {
     }
   },
   async check() {
-    const project = loadProject(), topic = topicIn(project), { checkFile } = await import('./lib/check-file.mjs');
+    const project = loadProject(), topic = topicIn(project), { checkFile, movingPictures } = await import('./lib/check-file.mjs');
     const file = checkFile(topic, project), { set } = file;
-    await file.moving?.();
+    if (!file.problems.length) file.notes.push(...await movingPictures(topic, set));
     if (project.checks) {
       const { default: own } = await import(pathToFileURL(project.checks).href), { readAnswers } = await import('./lib/history.mjs');
       const more = await own(set, { id, home: topic.home, dir: topic.dir, answers: readAnswers(topic.dir) }) ?? {};
