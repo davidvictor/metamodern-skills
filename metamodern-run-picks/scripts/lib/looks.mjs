@@ -179,7 +179,7 @@ export function tellerFor(project, delivery, inTopic) {
   }
   const told = async (id, round, q) => !!(await read(id, round))?.told?.[q.id];
   /** The person asked to look again for a message nobody can confirm. One that told of several things is repeated only while all of it still holds.
-   * Otherwise only what still holds is told, in a message of its own. */
+   * Otherwise only what still holds is told again. */
   async function again(id, round, q) {
     const next = await inTopic(id, async it => {
       const kept = await read(id, round), about = (s, id) => s.good.includes(id) || s.back.includes(id), newest = one => kept.sends.findLast(s => about(s, one)), last = kept && newest(q.id);
@@ -187,15 +187,17 @@ export function tellerFor(project, delivery, inTopic) {
       const all = [...last.good, ...last.back], asked = one => it.set.questions.find(x => x.id === one);
       const holds = [];
       for (const one of all) if (asked(one) && newest(one) === last && !differs(kept, it.answers, asked(one)) && await stands(it, asked(one))) holds.push(one);
-      if (holds.length === all.length) return { ...last, again: true };
+      if (holds.length === all.length) return last;
       if (!holds.includes(q.id) || (await delivery.where(id, round, last.seq)).delivery !== 'unconfirmed') return null;
       await delivery.withdraw(id, round, last.seq);
-      const good = last.good.filter(one => holds.includes(one)), back = last.back.filter(one => holds.includes(one));
-      const send = { seq: Math.max(Date.now() * 1000, kept.sends.at(-1).seq + 1), good, back, was: Object.fromEntries(holds.map(one => [one, kept.told[one] ?? null])), message: wording(it.set, good.map(asked), back.map(asked)) };
-      await save(id, round, { ...kept, sends: [...kept.sends, send] });
-      return send;
+      // As if it was never told, so it goes the one way everything goes, in order with whatever else still waits.
+      const told = { ...kept.told };
+      for (const one of holds) if (last.good.includes(one)) delete told[one]; else told[one] = 'heard';
+      await save(id, round, { ...kept, told, due: Date.now() });
+      return { due: true };
     });
-    if (next) await delivery.tell(id, round, next.seq, next.message, { again: !!next.again });
+    if (next?.due) return tellNow(id, round).catch(error => { due.set(id + '\n' + round, Date.now()); console.error(new Date().toISOString(), 'looks', id, error.message); });
+    if (next) await delivery.tell(id, round, next.seq, next.message, { again: true });
   }
   return { touch, beat, telling, told, again };
 }

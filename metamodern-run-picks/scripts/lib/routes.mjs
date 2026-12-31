@@ -172,7 +172,12 @@ export function site(project) {
   });
   /** Each finished thing in this round: its print, whether it was looked at, and where the message about it is. */
   async function looksOf(id, home, set, answers) {
-    const all = await Promise.all(looksNow(set).map(async q => { const print = await printOf(home, q); return [q.id, { print, looked: lookedAt(q, answers, print), before: lookedBefore(q, set, answers, print), telling: await teller.telling(id, set.round ?? 1, q, answers) }]; }));
+    const all = await Promise.all(looksNow(set).map(async q => {
+      const print = await printOf(home, q), mark = answers.looked?.[q.id];
+      // Liked and replaced since: whatever was on its way is old news, and there is nothing to check.
+      const old = mark?.how === 'good' && !samePrint(mark.print, print);
+      return [q.id, { print, looked: lookedAt(q, answers, print), before: lookedBefore(q, set, answers, print), telling: old ? null : await teller.telling(id, set.round ?? 1, q, answers) }];
+    }));
     return Object.fromEntries(all);
   }
   /** Looks good, or taking it back. The same tap twice counts once. It is refused like an answer when what the page showed has changed. */
