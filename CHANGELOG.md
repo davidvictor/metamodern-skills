@@ -5,6 +5,7 @@
 - `metamodern-run-picks` 0.15.4: an app can tell when a picture moves.
   - Pictures in the lists, in `/round` and in `/data` (`pictureInfo`) have `bytes`, and `moves: true` when they move. That now includes GIFs.
   - **`?w=320&still=1`** gives the first moment of a picture, never the original. Without `still` a moving picture still comes whole. Test: PT-15.
+  - **An update no longer restarts a page at a random moment.** `picks connect` and `picks link` leave a page on another version as it is, and say so. `picks start` moves it. Test: PS-18.
   - `picks check` names pictures that move, and says what to do. Test: PT-16.
 
 ## 1.46.3 — 2026-12-31

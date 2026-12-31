@@ -75,7 +75,7 @@ Only the named files are served, on this computer and on the phone page. Each mu
 
 ## The server
 
-`picks connect`, `picks link` and `picks start` start it in the background. `picks status` shows it and `picks stop` stops it. It listens only on this computer, answers only its own pages and runs one per project. After the skill updates, the next command restarts it.
+`picks connect`, `picks link` and `picks start` start it in the background. `picks status` shows it and `picks stop` stops it. It listens only on this computer, answers only its own pages and runs one per project. After the skill updates, `picks start` moves the page to the new version. Run it when the person isn't answering, because an open page reloads. `connect` and `link` leave a running page as it is, and say when it is on another version.
 
 On a Mac, macOS runs it, so it stays when the conversation that started it closes, and comes back after a crash. The job is a file in the project's private folder, not in LaunchAgents, and holds only the settings Picks needs, such as `PATH`. It never copies API keys. Where macOS won't take it, such as over SSH, and on other systems, it runs as a background process of its own. `PICKS_LAUNCHCTL=off` always does that.
 
