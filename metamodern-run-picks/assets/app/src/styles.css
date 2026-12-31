@@ -581,7 +581,7 @@ button.shot { position: relative; }
 .feedback-receipt strong { color: var(--foreground); }
 .feedback-receipt p { margin-top: 4px; }
 /* What the conversation said back is the first thing to read, not small print. */
-.feedback-receipt p:is([data-reply], [data-did]) { margin-top: 8px; font-size: 16px; color: var(--foreground); max-width: 68ch; text-wrap: pretty; }
+.feedback-receipt p:is([data-reply], [data-did]) { margin-top: 8px; font-size: 16px; color: var(--foreground); max-width: 68ch; text-wrap: pretty; overflow-wrap: anywhere; }
 .feedback-receipt:has([data-reply], [data-did]) { margin-bottom: 16px; }
 @media (max-width: 760px), (pointer: coarse) {
   .send-group > button { min-height: 44px; }

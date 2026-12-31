@@ -171,6 +171,11 @@ const waitingFor = {
   held: (app: string) => `${app} is holding the message for your OK. Open the conversation and let it through, or type anything there.`,
 };
 
+/** What the conversation said about the answer shown. */
+function Said() {
+  return <>{S.received?.reply && <p data-reply>{S.received.reply.text}</p>}{S.received?.did && <p data-did>Done: {S.received.did.text}</p>}</>;
+}
+
 function FeedbackReceipt() {
   const c = S.cur, state = S.recipient?.delivery;
   const count = (n: number, label: string) => n + " " + label + (n === 1 ? "" : "s");
@@ -186,8 +191,7 @@ function FeedbackReceipt() {
     {state === "sent" && <p>Sent to the original conversation. It hasn’t recorded this revision yet.</p>}
     {state === "unconfirmed" && <p>Your picks are saved, but Picks can’t see them in the conversation yet. If they aren’t there, tap Resend. Each version is recorded once, even if it arrives twice.</p>}
     {state === "queued" && <p>{S.recipient!.t3 ? "In line in T3 Code. The conversation gets it after its current turn." : "Waiting for Codex to confirm the message."}</p>}
-    {state === "recorded" && S.received?.reply && <p data-reply>{S.received.reply.text}</p>}
-    {state === "recorded" && S.received?.did && <p data-did>Done: {S.received.did.text}</p>}
+    {state === "recorded" && <Said />}
   </div>;
 }
 
@@ -324,6 +328,8 @@ function SetPage() {
               : <span>{yoursRest(yours(Q, open, v.cur), n, waiting)}</span>}
           </p>
           {S.recipient && hasFeedback() && <FeedbackReceipt />}
+          {/* A finished or parked topic sends nothing any more, and what was said still counts. */}
+          {!S.recipient && (S.received?.reply || S.received?.did) && <div className="feedback-receipt"><Said /></div>}
           <h1 dangerouslySetInnerHTML={{ __html: fmt(Q.heading || Q.title) }} />
           {S.recipient && (Q.lede || Q.meanwhile) && <details className="progress-info">
             <summary>About this round</summary>

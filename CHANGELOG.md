@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.45.1 — 2026-12-31
+
+- `metamodern-run-picks` 0.14.1: small fixes.
+  - **A tap with two fingers in a prototype counts when both land in the same moment.** Nothing comes for the first finger alone then, so the time of an earlier touch was used and the tap seemed late. Each finger's own landing is noted now, and each is followed by its identifier. A prototype that is packed already has to be packed again. Test: PY-10.
+  - What the agent said stays on Picks' own page when the topic is finished or parked, and a long word breaks onto the next line. Test: PG-13.
+  - `picks check` also names a drawing without any words beside plain steps. Test: PR-11.
+  - `record --reply` waits its turn with `reply --did`, so neither loses the other's words.
+
 ## 1.45.0 — 2026-12-31
 
 - `metamodern-run-picks` 0.14.0: the person hears at once that their answer arrived, and what happens next.

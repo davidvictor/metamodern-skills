@@ -9,7 +9,7 @@ import { launch } from "../metamodern-run-picks/scripts/lib/browser.mjs"
 import { pack, place, tryOut } from "../metamodern-run-picks/scripts/lib/pack.mjs"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
-import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
+import { ME, makeHome, post, request, run, SKILL } from "./picks-fixture.mjs"
 
 // Looked for here, because the tests have a home folder of their own.
 const browser = await launch(process.cwd()); await browser?.close()
@@ -179,4 +179,30 @@ test("PY-09 names that JavaScript uses itself are only names", async () => {
   assert.equal((await fetch(`http://localhost:${port}/picks/moves/answers`, { method: "POST", headers: { "content-type": "application/json", origin: `http://localhost:${port}` }, body })).status, 200)
   assert.deepEqual(Object.keys((await kept()).sheet.choices), ["__proto__", "constructor"]); await post(port, "/picks/moves/send", { round: 1, seq: 10, stamp: (await get("moves/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
   assert.match((await get("_decisions")).decisions[0].lines[0].answer, /The __proto__ Day: Building day; The constructor Day: Building day$/)
+})
+
+test("PY-10 a tap with two fingers reaches the player however they land and lift, and a slide or a held finger never does", { skip: !browser && process.env.CANVAS_BROWSER_TESTS !== "required" && "no Chromium here" }, async () => {
+  process.env.HOME = real
+  const here = await launch(process.cwd()), touch = await fs.readFile(path.join(SKILL, "assets/prototype/touch.js"), "utf8")
+  try {
+    const page = await (await here.newContext({ hasTouch: true })).newPage()
+    await page.setContent("<p id=t>x</p>"); await page.evaluate(() => { window.got = 0; addEventListener("message", e => { if (e.data?.type === "controls") window.got++ }) }); await page.addScriptTag({ content: touch })
+    // Whichever lifts first, the one that stays moves to the first place in the list.
+    const tap = (lifts, slide) => page.evaluate(async ([lifts, slide]) => {
+      const el = document.getElementById("t"), finger = (identifier, x) => new Touch({ identifier, target: el, clientX: x, clientY: 100 }), a = finger(1, 100), b = finger(2, 200), stays = lifts === 1 ? b : a, moved = finger(stays.identifier, stays.clientX + slide)
+      const fire = (type, touches, changedTouches) => el.dispatchEvent(new TouchEvent(type, { touches, changedTouches, bubbles: true, cancelable: true })), before = window.got
+      fire("touchstart", [a], [a]); fire("touchstart", [a, b], [b]); fire("touchend", [stays], [lifts === 1 ? a : b]); fire("touchmove", [moved], [moved]); fire("touchend", [], [moved])
+      await new Promise(done => setTimeout(done, 30)); return window.got - before
+    }, [lifts, slide])
+    assert.deepEqual([await tap(1, 0), await tap(2, 0), await tap(1, 3), await tap(1, 40), await tap(2, 40)], [1, 1, 1, 0, 0])
+    // Both land in one moment, so nothing comes for the first one alone, some time after another touch. Then one that was held before the second came.
+    const other = kind => page.evaluate(async kind => {
+      const el = document.getElementById("t"), finger = (identifier, x) => new Touch({ identifier, target: el, clientX: x, clientY: 100 }), a = finger(7, 100), b = finger(8, 200), before = window.got, rest = ms => new Promise(done => setTimeout(done, ms))
+      const fire = (type, touches, changedTouches) => el.dispatchEvent(new TouchEvent(type, { touches, changedTouches, bubbles: true, cancelable: true }))
+      fire("touchstart", [a], [a]); if (kind === "together") fire("touchend", [], [a]); await rest(400)
+      if (kind === "together") fire("touchstart", [a, b], [a, b]); fire("touchstart", [a, b], [b]); fire("touchend", [b], [a]); fire("touchend", [], [b])
+      await rest(30); return window.got - before
+    }, kind)
+    assert.deepEqual([await other("together"), await other("held"), await other("together")], [1, 0, 1])
+  } finally { await here.close(); process.env.HOME = sandbox.home }
 })

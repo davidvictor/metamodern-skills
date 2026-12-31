@@ -129,6 +129,7 @@ function changed(debounce = false) {
   clearTimeout(noteTimer);
   S.sendError = "";
   if (S.recipient) S.recipient.delivery = null;
+  S.received = null; // What was said was about the answer as it was.
   if (sendAfterSave) { sendAfterSave = null; S.sending = false; }
   lastSeq = Math.max(lastSeq + 1, Date.now() * 1000);
   saveLocal();

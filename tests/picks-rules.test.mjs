@@ -98,7 +98,7 @@ test("PR-11 a choice in a plan can be only words, and a drawing no other app can
   try {
     assert.deepEqual(look("plan"), [0, 0])
     assert.deepEqual(look("plan", `<div class="flow">${step("Shop")}<span class="arrow">→</span>${step("Events")}</div>`), [0, 0])
-    for (const free of ["<div class='mini'></div>", `${step("Shop")} and more`, `<div class="node">Shop<small>May</small></div>`, step("Shop") + "<svg></svg>", 7]) assert.deepEqual(look("plan", free), [0, 1], String(free))
+    for (const free of ["<div class='mini'></div>", `${step("Shop")} and more`, `<div class="node">Shop<small>May</small></div>`, step("Shop") + "<svg></svg>", step("Shop") + "<div style=\"height:100px\"></div>", 7]) assert.deepEqual(look("plan", free), [0, 1], String(free))
     assert.deepEqual(look("design"), [2, 0], "a design still shows every option")
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

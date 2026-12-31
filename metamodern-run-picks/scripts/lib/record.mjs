@@ -172,7 +172,7 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   let said = null;
   if (request) {
     const told = await delivery.markRecorded(id, R, rd.seq).then(() => true, () => console.warn('The record was written. The page could not be told.'));
-    if (told) try { said = (words ? await delivery.say(id, { reply: words }, rd.seq) : await delivery.receivedOf(id, R, rd.seq))?.reply ?? null; }
+    if (told) try { said = (words ? await exclusive(dir, () => delivery.say(id, { reply: words }, rd.seq)) : await delivery.receivedOf(id, R, rd.seq))?.reply ?? null; }
     catch (error) { console.warn(`The answer is recorded, so don't record it again. Only your words weren't saved: ${error.message}`); }
   }
   // The last line, because every agent reads that one.
