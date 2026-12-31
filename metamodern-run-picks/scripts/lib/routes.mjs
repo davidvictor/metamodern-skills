@@ -486,8 +486,9 @@ export function site(project, onPhone = phonePictures()) {
           // What they chose, only while its picture is the one they saw then and a phone may show it.
           let chosen;
           for (const { img, alt, caption } of kept && !row.canceled ? chosenPictures(kept) : []) {
-            const its = img === row.picture ? image : await shot(at.found, at.all, img, at.allow);
-            if (its?.phone && await since(kept.pictures?.[img], pictureFile(at.found.home, img)) === 'same') { chosen = { ...its, since: 'same', alt, ...(caption && { caption }) }; break; }
+            // Without its fingerprint from then nobody can tell, so it isn't opened.
+            const saw = kept.pictures?.[img], its = saw && (img === row.picture ? image : await shot(at.found, at.all, img, at.allow));
+            if (its?.phone && await since(saw, pictureFile(at.found.home, img)) === 'same') { chosen = { ...its, since: 'same', alt, ...(caption && { caption }) }; break; }
           }
           // Where exactly this answer went, and what was said about it, from what is written down. Nothing is looked for or sent again.
           // One receipt that can't be read leaves its own row without them, and never costs the list.
