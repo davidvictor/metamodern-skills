@@ -444,6 +444,12 @@ test("PH-24 a second topic with the same name is named, not left out in silence"
   const twice = (await get("/picks/_home")).data
   await fs.writeFile(config, own)
   assert.deepEqual([twice.rows.length, twice.complete, twice.missed], [2, true, []])
+  // And a second topic that is reached twice is named once.
+  await fs.cp(path.join(root, "picks/cart"), path.join(root, "picks/spring/cart"), { recursive: true })
+  await fs.writeFile(config, JSON.stringify({ ...JSON.parse(own), topics: ["picks", "picks/spring"] }))
+  const named = (await get("/picks/_home")).data.missed
+  await fs.writeFile(config, own); await fs.rm(path.join(root, "picks/spring/cart"), { recursive: true })
+  assert.deepEqual(named, [{ title: "picks/spring/cart (another topic has this name)" }])
   const after = (await get("/picks/_home")).data
   assert.deepEqual([after.rows.length, after.complete], [2, true])
 })

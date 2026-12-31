@@ -691,6 +691,11 @@ test('CM-10 click an element at quarter zoom, comment, send to a listening agent
     const c = (await res.json()).comments.find((x) => x.id === id);
     return c && c.canvas.rect.y > y + 10 && !c.canvas.moved;
   }, { id: c.id, y: before.y }, { timeout: 10000 });
+  // The two comments are saved one after the other, in either order.
+  await page.waitForFunction(async (id) => {
+    const res = await fetch('/_comments');
+    return (await res.json()).comments.find((x) => x.id === id)?.canvas.moved;
+  }, typedId, { timeout: 10000 });
   const after = (await findComment(broot, c.id)).comment;
   const moved = (await findComment(broot, typedId)).comment;
   assert.equal(moved.canvas.moved, true, 'the removed element\'s comment is marked moved in its file');

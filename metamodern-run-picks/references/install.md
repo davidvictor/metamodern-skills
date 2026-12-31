@@ -33,6 +33,7 @@ After `init`, restart open Claude Code and Codex conversations. Codex asks the p
 | `name`, `person` | Shown on the page, in the record and in messages. |
 | `topics` | Folders to look in, up to four levels deep. A topic is `<folder>/<topic>/questions.json` or `<folder>/**/<topic>/picks/questions.json`. Topic names are unique in a project. |
 | `log` | The decision log's path, or `false` for none. Name a `.mjs` file to keep the project's own log. Its default export gets `{id, round, seq, title, answers: [{title, answer}], record}` and returns the line to print. |
+| `start` | A program inside the project that starts its page, for a page that is part of something bigger, such as a service that serves more. `start`, `link` and `connect` run it when the page isn't up, with no arguments. It ends with 0 once the page is starting, and leaves one that is up alone. If it fails, they say why and open nothing in its place. |
 | `checks` | A `.mjs` file with rules only this project has. Its default export gets the questions and `{id, home, dir, answers}`, and returns `{problems, notes}`. `check` adds them to its own. |
 | `skill` | The project's own skill for Picks, when it has one. A submitted round names it in place of this one. |
 | `exploreFirst` | `true` when design questions explore until the person narrows them. |
@@ -78,7 +79,7 @@ Only the named files are served, on this computer and on the phone page. Each mu
 
 On a Mac, macOS runs it, so it stays when the conversation that started it closes, and comes back after a crash. The job is a file in the project's private folder, not in LaunchAgents, and holds only the settings Picks needs, such as `PATH`. It never copies API keys. Where macOS won't take it, such as over SSH, and on other systems, it runs as a background process of its own. `PICKS_LAUNCHCTL=off` always does that.
 
-It does not start after a reboot or a new login. Any of the commands above starts it again. Setting up a login service is the person's choice and is not part of this skill.
+It does not start after a reboot or a new login. Any of the commands above starts it again. A project with its own `start` is started by that, and `picks stop` stops the page but not a service that brings it back. Setting up a login service is the person's choice and is not part of this skill.
 
 For an app's preview pane, run `picks start` and open the address it prints.
 
