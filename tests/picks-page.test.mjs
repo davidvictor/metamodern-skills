@@ -457,6 +457,9 @@ test("PG-14 a waiting question offers the app it can be answered in, and stays w
       assert.match(page.url(), /in-the-app$/, "and nothing opens by itself")
       await page.close()
     }
+    const sent = await here.newPage(); let asked = 0; sent.on("request", r => { if (r.url().endsWith("/app")) asked++ })
+    await sent.goto(`http://localhost:${server.port}/picks/in-the-app?from=app`, { waitUntil: "networkidle" }); await sent.locator('[data-q="opening"]').waitFor()
+    assert.deepEqual([asked, await sent.locator("[data-app]").count()], [0, 0], "someone the app sent here isn't sent back")
     status = 502
     const other = await here.newPage(), heard = other.waitForResponse(r => r.url().endsWith("/app"))
     await other.goto(`http://localhost:${server.port}/picks/in-the-app`); await (await heard).finished(); await other.locator('[data-q="opening"]').waitFor()

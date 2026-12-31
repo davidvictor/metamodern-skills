@@ -383,10 +383,11 @@ test("PS-17 links open the app the person answers in, and say why when they open
     assert.deepEqual(await lines("link", "homepage-hero"), [at + "/homepage-hero"])
 
     // One the app leaves out is named privately, and the line doesn't name the app.
-    assert.deepEqual(await lines("app", "--name", "Counter", "--at=" + at, "--without=homepage-hero"), ["Links open Counter: " + at, "Not for: homepage-hero"])
+    assert.deepEqual(await lines("app", "--name", "Counter", "--at=" + at, "--without=homepage-hero"), ["Links open Counter: " + at, "1 topic keeps its Picks link."])
+    await lines("app", "--name", "Counter", "--at=" + at)
     assert.deepEqual((await get("/picks/homepage-hero/app")).data, { why: "This topic is only on the Picks page." })
     assert.match((await run(mine, root, "app", "--name", "Counter", "--at=" + at, "--without=no-such")).stderr, /No topic named no-such/)
-    await lines("app", "--name", "Counter", "--at=" + at)
+    await lines("app", "--name", "Counter", "--at=" + at, "--without=")
 
     status = 502
     const down = await lines("link", "homepage-hero")

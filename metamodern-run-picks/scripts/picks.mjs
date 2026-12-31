@@ -301,12 +301,13 @@ const commands = {
     else if ([flags.name, flags.at, flags.without].some(f => f !== undefined)) {
       const at = appAddress(flags.at);
       if (!flags.name?.trim() || !at) throw Error('Give both: app --name "Name" --at=https://…, the address of this project in that app.');
-      const without = (flags.without ?? '').split(',').map(t => t.trim()).filter(Boolean);
-      for (const name of without) topicIn(project, name);
+      // Left out before stays left out, unless this says otherwise. An empty --without= clears it.
+      const without = flags.without === undefined ? app(project)?.without ?? [] : flags.without.split(',').map(t => t.trim()).filter(Boolean);
+      if (flags.without) for (const name of without) topicIn(project, name);
       saveApp(project, { name: flags.name.trim(), at, ...(without.length && { without }) });
     }
     const to = app(project);
-    console.log(to ? `Links open ${to.name}: ${to.at}${to.without.length ? `\nNot for: ${to.without.join(', ')}` : ''}` : 'Links open the Picks page.');
+    console.log(to ? `Links open ${to.name}: ${to.at}${to.without.length ? `\n${to.without.length} topic${to.without.length === 1 ? ' keeps its' : 's keep their'} Picks link.` : ''}` : 'Links open the Picks page.');
   },
   async 'install-browser'() {
     const { installBrowser } = await import('./lib/browser.mjs');

@@ -405,12 +405,12 @@ export function site(project, onPhone = phonePictures()) {
   const inBatches = async (all, work) => { const out = []; for (let i = 0; i < all.length; i += 24) out.push(...await Promise.all(all.slice(i, i + 24).map(work))); return out; };
   /** What the rest of the work waits for: a branch someone said waits for this topic's branch, or a moving one it is part of. Only something put off until then needs it. */
   const heldBranches = async () => new Set((await board.board()).cards.flatMap(c => c.inside ? [...c.waits, c.branch] : c.waits));
-  /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
   /** Rows with what the person put off, and until when. Something that holds up other work now is never put off. */
   async function withLater(list, off) {
     const held = board && list.some(row => off[row.id]?.until === 'needed') ? await heldBranches() : new Set();
     return list.map(row => ({ ...row, later: putOff(off[row.id], { ...row, blocking: held.has(row.branch) }) ? off[row.id].until : null }));
   }
+  /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
   const homeData = oneAtATime(async () => {
     // One search of the folders and one look at each file for both lists. A project can have hundreds of topics, and this is asked all the time.
     const found = [...find().values()], once = stats();

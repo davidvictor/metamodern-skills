@@ -104,14 +104,14 @@ picks app --name "Name" --at=https://the-app.example/this-project
 
 The app has to use these addresses: `<at>/waiting` for the project's list, and `<at>/<topic>` for a topic. A topic named `waiting` or `decided` is at `<at>/decision/<topic>`. The address is kept with the phone settings in the project's private folder, never in `picks.config.json`. `picks app` shows it, and `picks app --off` turns it off.
 
-`picks connect` and `picks link` then print the app's address, and a waiting question on the Picks page has a link to it at the top. Nothing opens by itself. The Picks page keeps its own link, with a line that says why, when:
+`picks connect` and `picks link` then print the app's address, and a waiting question on the Picks page has a link to it at the top. Nothing opens by itself. When the app sends someone to the Picks page because it can't show all of a topic, it adds `?from=app`, and the page leaves that link out. The Picks page keeps its own link, with a line that says why, when:
 
 - the app doesn't answer
 - nothing in the topic waits for the person, or it is parked
 - no conversation is connected to the round
 - the person has answers on the Picks page that aren't sent yet
 - the person put the topic off
-- the topic's folder really lies outside the project, or the app leaves the topic out. Name those with `--without=<topic>,<topic>`
+- the topic's folder really lies outside the project, or the app leaves the topic out. Name those with `--without=<topic>,<topic>`. They stay left out when the address changes, and `--without=` clears them
 
 `picks start` still prints this computer's own address, for an app's preview pane.
 

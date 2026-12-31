@@ -419,7 +419,10 @@ function editing() {
 }
 /** Asked after the page shows, because the app can take a while to answer. */
 let appTurn = 0;
+/** The app sent them here, because it can't show all of this. Sending them back would go in a circle. */
+const fromApp = new URLSearchParams(location.search).get("from") === "app";
 function findApp() {
+  if (fromApp) return;
   const turn = ++appTurn;
   fetch(base + "/app", { cache: "no-store", signal: AbortSignal.timeout(15_000) }).then(r => (r.ok ? r.json() : {})).catch(() => ({})).then((d: Partial<Elsewhere>) => {
     if (turn !== appTurn) return;
