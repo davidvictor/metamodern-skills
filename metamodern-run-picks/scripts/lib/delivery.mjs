@@ -24,6 +24,12 @@ async function read(file) {
   try { return JSON.parse(await readFile(file, 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
+/** Writes it beside its place and then renames it, so nobody ever reads half a file. */
+async function whole(file, value) {
+  const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(temp, JSON.stringify(value), { mode: 0o600 });
+  await rename(temp, file);
+}
 /** A single atomic rename decides whether the hook or a repeat tap gets a waiting submission. */
 async function claim(from, to) {
   try { await rename(from, to); return true; }
@@ -347,14 +353,14 @@ export function deliveryFor(project) {
   async function markRecorded(id, round, seq) {
     const { stem, signal } = places((await ownerOf(id, round)).thread, id, round, seq);
     // Recording it again keeps the first time.
-    if (!(await read(stem + '.recorded.json').catch(() => null))?.at) await writeFile(stem + '.recorded.json', JSON.stringify({ at: new Date() }), { mode: 0o600 });
+    if (!(await read(stem + '.recorded.json').catch(() => null))?.at) await whole(stem + '.recorded.json', { at: new Date() });
     await claim(signal, stem + '.steered.json');
   }
 
   /** That the conversation has this exact answer, since when, and what it said about it. Undefined until it is recorded.
-   * It stands apart from the answer: no stamp or check that an answer depends on may ever read it. */
+   * It stands apart from the answer: no stamp or check that an answer depends on may ever read it. A file that can't be read says nothing. */
   async function receivedOf(id, round, seq) {
-    if (!Number.isSafeInteger(seq) || seq < 1 || !await ownerOf(id, round)) return undefined;
+    if (!Number.isSafeInteger(seq) || seq < 1 || !await ownerOf(id, round).catch(() => null)) return undefined;
     const stem = path.join(folder(id, round), String(seq)), [recorded, said] = await Promise.all(['recorded', 'reply'].map(kind => read(`${stem}.${kind}.json`).catch(() => null)));
     return recorded?.at ? { seq, at: recorded.at, ...(said?.reply && { reply: said.reply }), ...(said?.did && { did: said.did }) } : undefined;
   }
@@ -377,9 +383,7 @@ export function deliveryFor(project) {
     if (!await mine(id, one.round)) throw Error(`Only the conversation that asked (${(await ownerOf(id, one.round))?.name}) can answer about this submission.`);
     const file = path.join(folder(id, one.round), one.seq + '.reply.json'), now = new Date().toISOString(), next = { ...await read(file).catch(() => null) };
     for (const [key, text] of Object.entries(words)) next[key] = { text, at: now };
-    const temp = `${file}.${process.pid}.tmp`;
-    await writeFile(temp, JSON.stringify(next), { mode: 0o600 });
-    await rename(temp, file);
+    await whole(file, next);
     return receivedOf(id, one.round, one.seq);
   }
 

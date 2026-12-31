@@ -626,3 +626,24 @@ test("PD-31 an agent's words arrive as written, with the exact commands it is gi
   const at = path.join(loadProject(root).state, "requests/homepage-hero/1/11.reply.json"); await fs.mkdir(at)
   assert.match((await words("record homepage-hero --seq=11 --reply", "Got it")).stderr, /The answer is recorded, so don't record it again/); assert.equal((await said()).seq, 11)
 })
+
+test("PD-32 a receipt that can't be read costs its own row what it said, and no list its other rows", async () => {
+  const two = path.join(root, "picks/second"); await fs.cp(topic, two, { recursive: true })
+  await run(mine, root, "connect", "second", "Second"); await connect(); await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  for (const [id, seq] of [["homepage-hero", 10], ["second", 20]]) {
+    assert.equal((await post(port, `/picks/${id}/answers`, { round: 1, expectedSeq: 0, seq, picks: { opening: "a" } })).status, 200)
+    await post(port, `/picks/${id}/send`, { round: 1, seq, mode: "steer", stamp: (await get(`/picks/${id}/stamp`)).data.stamp })
+    const done = await words(`record ${id} --seq=${seq} --reply`, "Got it."); assert.equal(done.code, 0, done.stderr)
+  }
+  const lists = async () => { const [d, h, l] = await Promise.all(["_decisions", "_home", "_list"].map(r => get("/picks/" + r))); assert.deepEqual([d.status, h.status, l.status], [200, 200, 200]); return [d.data.decisions, h.data.rows, l.data].map(rows => Object.fromEntries(rows.map(r => [r.id, r]))) }
+  const good = await lists(), dir = path.join(loadProject(root).state, "requests/homepage-hero/1"); for (const list of good) assert.deepEqual([list["homepage-hero"].received.reply.text, list.second.received.reply.text], ["Got it.", "Got it."])
+  assert.deepEqual((await fs.readdir(dir)).filter(name => name.endsWith(".tmp")), [])
+  for (const [name, decided] of [["10.reply.json", ["recorded", 10]], ["10.recorded.json", [undefined, undefined]], ["recipient.json", [undefined, undefined]]]) {
+    const file = path.join(dir, name), was = await fs.readFile(file, "utf8"); await fs.writeFile(file, was.slice(0, 7))
+    const now = await lists(); now.forEach((list, i) => assert.deepEqual(list.second, good[i].second, name))
+    const row = now[0]["homepage-hero"]; assert.deepEqual([row.delivery, row.received?.seq, row.received?.reply], [...decided, undefined], name)
+    const { delivery, received, ...rest } = good[0]["homepage-hero"], { delivery: _, received: __, ...left } = row; assert.deepEqual(left, rest)
+    await fs.writeFile(file, was)
+  }
+  assert.deepEqual(await lists(), good)
+})

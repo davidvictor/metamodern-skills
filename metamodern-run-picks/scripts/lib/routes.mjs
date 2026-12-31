@@ -462,7 +462,8 @@ export function site(project, onPhone = phonePictures()) {
           if (!at) return { ...row, outside: true };
           const image = row.picture && await shot(at.found, at.all, row.picture, at.allow), then = image && row.seq && (await copyOf(project, row.id, row.round, row.seq))?.pictures?.[row.picture];
           // Where exactly this answer went, and what was said about it, from what is written down. Nothing is looked for or sent again.
-          const sent = !row.canceled && Number.isSafeInteger(row.seq), [went, received] = sent ? await Promise.all([delivery.peek(row.id, row.round, row.seq), delivery.receivedOf(row.id, row.round, row.seq)]) : [];
+          // One receipt that can't be read leaves its own row without them, and never costs the list.
+          const sent = !row.canceled && Number.isSafeInteger(row.seq), [went, received] = sent ? await Promise.all([delivery.peek(row.id, row.round, row.seq).catch(() => null), delivery.receivedOf(row.id, row.round, row.seq)]) : [];
           return { ...row, delivery: went?.delivery ?? undefined, detail: went?.detail, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }) };
         });
         return json(res, 200, { decisions, rules: await rules.read() });
