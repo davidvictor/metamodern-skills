@@ -31,7 +31,7 @@ export async function savedRound(project, { id, dir }, ask, delivery) {
     if (!whole && !asked.some(q => (q.round ?? 1) <= round)) return null;
     // Only what they let go of then. A later draft in the same round is not that.
     const draft = whole ? await read(path.join(project.state, 'requests', id, String(round), 'draft.json')) : null, gone = draft && Date.parse(draft.savedAt) <= Date.parse(ask.canceled) ? draft : null;
-    return { ...base, ...today, seq: null, at: ask.canceled, canceled: ask.canceled, questions: whole ? about(gone) : asked, answers: gone, delivery: null, kept: null };
+    return { ...base, ...today, seq: null, at: ask.canceled, canceled: ask.canceled, questions: whole ? [...new Set([...about(gone), ...asked])] : asked, answers: gone, delivery: null, kept: null };
   }
   // Answers from before Picks numbered them have no seq. They open only as the last one of their round.
   const last = answers.rounds?.[round], seq = ask.seq ?? last?.seq ?? null;

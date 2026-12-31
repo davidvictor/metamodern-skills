@@ -71,6 +71,12 @@ test("PT-03 a canceled one opens by when it was canceled, and never shows anothe
   const file = path.join(loadProject(root).state, "requests/sheet/1/draft.json"), draft = JSON.parse(await fs.readFile(file, "utf8"))
   await fs.writeFile(file, JSON.stringify({ ...draft, savedAt: new Date(Date.now() + 5000).toISOString(), notes: { color: "Later" } }))
   assert.equal((await get("sheet/round/1?canceled=" + at)).answers, null)
+  // A question from an earlier round that was still open goes with it, and is in it.
+  const set = await read(); await write({ ...set, round: 2, questions: [{ id: "old", round: 1, kind: "one", title: "Still open", options: [{ v: "a", name: "A", img: "img/a.svg" }, { v: "b", name: "B" }] }, { id: "new", round: 2, kind: "one", title: "New", options: [{ v: "a", name: "A" }, { v: "b", name: "B" }] }], waiting: ["old", "new"] })
+  await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "connect", "sheet", "Sheet"); await run(sandbox.env, root, "stop")
+  assert.equal((await post(port, "/picks/sheet/answers", { round: 2, expectedSeq: 0, seq: 20, picks: { new: "a" } })).status, 200)
+  const later = (await post(port, "/picks/sheet/cancel", { round: 2, to: "canceled" })).data, both = await get("sheet/round/2?canceled=" + encodeURIComponent(later.at))
+  assert.deepEqual([both.questions.map(q => q.id).sort(), Object.keys(both.pictures)], [["new", "old"], ["img/a.svg"]])
 })
 
 test("PT-04 lists say what still opens, with its picture's place in the topic, stamp and size", async () => {
