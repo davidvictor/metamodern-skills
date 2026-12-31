@@ -35,6 +35,8 @@ const run = promisify(execFile), sips = () => process.env.PICKS_SIPS || '/usr/bi
 const most = () => Number(process.env.PICKS_SMALL_MAX) || 200 * 1024 * 1024;
 /** Whoever asked gets the original after this long. The small one is finished for the next time. */
 const PATIENCE = () => Number(process.env.PICKS_SMALL_WAIT) || 2500;
+/** Two failures in a row say that a still can't be made, but a busy computer fails too. So they count only this long. */
+const GIVEN_UP = () => Number(process.env.PICKS_STILL_AGAIN) || 10 * 60_000;
 /** Three at once, so a long list never fills the computer. */
 let busy = 0; const line = [];
 async function inLine(work) {
@@ -100,12 +102,13 @@ export function smaller(project) {
   small.still = async (file, stamp, size, width, turn = 1) => {
     if (!WIDTHS.includes(width) || !size?.[0] || !/\.(webp|png|jpe?g|avif|gif)$/i.test(file)) return null;
     const wide = Math.min(width, size[0]), key = [file, stamp, wide].join(':');
-    if (failed.get(key) >= 2) return null;
+    const over = () => { const f = failed.get(key); if (f && Date.now() - f.at >= GIVEN_UP()) failed.delete(key); return failed.get(key)?.times >= 2; };
+    if (over()) return null;
     const own = path.join(folder, createHash('sha256').update(file).digest('hex').slice(0, 24)), out = path.join(own, `${stamp.replace(/\W/g, '_')}-${wide}-${WAY}.avif`);
     const kept = await readFile(out).catch(() => null);
     if (kept) return kept;
-    if (!making.has(out)) making.set(out, inLine(() => make(file, own, out, size, wide, turn)).then(data => { if (data) failed.delete(key); else failed.set(key, (failed.get(key) ?? 0) + 1); return data; }).finally(() => making.delete(out)));
-    return await within(PATIENCE(), making.get(out), undefined) ?? (failed.get(key) >= 2 ? null : undefined);
+    if (!making.has(out)) making.set(out, inLine(() => make(file, own, out, size, wide, turn)).then(data => { if (data) failed.delete(key); else failed.set(key, { times: (failed.get(key)?.times ?? 0) + 1, at: Date.now() }); return data; }).finally(() => making.delete(out)));
+    return await within(PATIENCE(), making.get(out), undefined) ?? (over() ? null : undefined);
   };
   /** Everything started has finished. */
   small.settled = async () => { while (making.size || tidying) await Promise.all([...making.values(), tidying]); };

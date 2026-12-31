@@ -313,7 +313,10 @@ test("PT-15 a picture that moves says so, and gives its first moment to who asks
   const whole = await ask("moving.gif"); assert.deepEqual([whole[0], whole[2], whole[4].equals(gif)], [200, null, true])
   // One that can't be made is an answer without a picture, first to ask again and then for good.
   process.env.PICKS_SIPS = "/usr/bin/false"
-  const no = [await ask("moving.gif", "&still=1"), await ask("moving.gif", "&still=1"), await ask("a.svg", "&still=1"), await ask("broken.gif", "&still=1")]; delete process.env.PICKS_SIPS
+  const no = [await ask("moving.gif", "&still=1"), await ask("moving.gif", "&still=1"), await ask("a.svg", "&still=1"), await ask("broken.gif", "&still=1")]
+  // What failed on a busy computer is tried again after a while.
+  process.env.PICKS_STILL_AGAIN = "1"; await new Promise(go => setTimeout(go, 20)); const later = await ask("moving.gif", "&still=1"); delete process.env.PICKS_STILL_AGAIN; delete process.env.PICKS_SIPS
+  assert.equal(later[0], 503)
   assert.deepEqual(no.slice(0, 3).map(r => [r[0], r[2], r[5]]), [[503, null, "2"], [422, null, null], [422, null, null]]); assert.ok(no.every(r => !/^image/.test(r[1]) && r[4].length < 40))
   if (process.platform !== "darwin") return
   await fs.writeFile(path.join(topic, "img/moving.gif"), Buffer.concat([gif, Buffer.from([0])])); await fs.writeFile(path.join(topic, "img/little.png"), png(200, 100))
