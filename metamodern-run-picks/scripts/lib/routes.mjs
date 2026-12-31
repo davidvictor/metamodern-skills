@@ -20,7 +20,7 @@
  *         GET  _home, _decisions, _board    the three tabs of the home page
  *         POST _later, _rules         puts something off, and turns a rule on or off */
 import { existsSync, lstatSync, statSync } from 'node:fs';
-import { open, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from './brand.mjs';
 import { deliveryFor, inboxOpens } from './delivery.mjs';
@@ -29,6 +29,7 @@ import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { copyOf, fingerprints, picturesIn, savedRound, since, stillOpens } from './past.mjs';
+import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
 import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, within } from './looks.mjs';
@@ -66,29 +67,6 @@ export function pictureFile(home, img) {
   const file = path.resolve(home, String(img));
   return file.startsWith(home + path.sep) && PICTURE.test(file) ? file : null;
 }
-/** Hold the space before a phone downloads a lazy picture. PNG and WebP carry their size in the first 30 bytes, SVG in its first tag. */
-async function pictureSize(file) {
-  if (!/\.(webp|png|svg)$/i.test(file)) return null;
-  const handle = await open(file, 'r');
-  try {
-    if (/svg$/i.test(file)) {
-      const b = Buffer.alloc(4096), { bytesRead } = await handle.read(b, 0, b.length, 0), tag = /<svg\b[^>]*>/i.exec(b.toString('utf8', 0, bytesRead))?.[0] ?? '';
-      const side = name => Math.round(Number(new RegExp(`\\s${name}=["']([\\d.]+)(?:px)?["']`).exec(tag)?.[1]));
-      return [side('width'), side('height')];
-    }
-    const b = Buffer.alloc(30), { bytesRead } = await handle.read(b, 0, b.length, 0);
-    if (bytesRead < 30) return null;
-    if (b.toString('ascii', 1, 4) === 'PNG') return [b.readUInt32BE(16), b.readUInt32BE(20)];
-    if (b.toString('ascii', 8, 12) !== 'WEBP') return null;
-    switch (b.toString('ascii', 12, 16)) {
-      case 'VP8 ': return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
-      case 'VP8X': return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
-      case 'VP8L': return [1 + (b.readUInt16LE(21) & 0x3fff), 1 + ((b.readUInt32LE(21) >>> 14) & 0x3fff)];
-      default: return null;
-    }
-  } finally { await handle.close(); }
-}
-
 async function readBody(req) {
   let size = 0; const parts = [];
   for await (const chunk of req) {
@@ -332,10 +310,10 @@ export function site(project) {
   const measured = new Map();
   async function measure(file) {
     const now = pictureStamp(file);
-    if (!now) return { stamp: '', width: null, height: null };
+    if (!now) return { stamp: '', width: null, height: null, turn: 1 };
     if (measured.get(file)?.stamp !== now) {
-      const size = await pictureSize(file).catch(() => null), good = size?.every(n => n > 0 && n <= 20000);
-      measured.set(file, { stamp: now, width: good ? size[0] : null, height: good ? size[1] : null });
+      const shape = await pictureShape(file).catch(() => null), good = shape?.size.every(n => n > 0 && n <= 20000);
+      measured.set(file, { stamp: now, width: good ? shape.size[0] : null, height: good ? shape.size[1] : null, turn: shape?.turn ?? 1 });
     }
     return measured.get(file);
   }
@@ -477,7 +455,7 @@ export function site(project) {
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
         const wide = Number(new URL(req.url, 'http://x').searchParams.get('w'));
         if (wide && !/svg$/i.test(picture)) {
-          const { stamp: from, width, height } = await measure(picture), less = width && await small(picture, from, [width, height], wide);
+          const { stamp: from, width, height, turn } = await measure(picture), less = width && await small(picture, from, [width, height], wide, turn);
           if (width) res.setHeader('X-Picture-Width', less ? wide : width);
           if (less) return send(res, 200, less, 'image/avif');
         }
@@ -496,7 +474,7 @@ export function site(project) {
         if (!one) return send(res, 404, 'No such answer');
         const { kept, ...said } = one, pictures = {};
         await inBatches(picturesIn(said), async img => {
-          const file = pictureFile(home, img), size = file ? await measure(file) : { stamp: '', width: null, height: null };
+          const file = pictureFile(home, img), { stamp: from, width, height } = file ? await measure(file) : { stamp: '', width: null, height: null }, size = { stamp: from, width, height };
           pictures[img] = { ...size, since: await since(kept?.[img], file), file: !!size.stamp && !!(serves ? await serves(img).catch(() => false) : await servable(found, img)) };
         });
         return json(res, 200, { ...said, pictures });
@@ -510,8 +488,8 @@ export function site(project) {
         }
         const drawn = Object.keys(pictures).filter(img => pictures[img]);
         for (let i = 0; i < drawn.length; i += 12) await Promise.all(drawn.slice(i, i + 12).map(async img => {
-          const size = await pictureSize(path.join(home, img)).catch(() => null);
-          if (size?.every(n => n > 0 && n <= 20000)) sizes[img] = size;
+          const { width, height } = await measure(path.join(home, img));
+          if (width) sizes[img] = [width, height]; // Holds the space before a phone downloads a lazy picture.
         }));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
         return json(res, 200, { id, stamp: now, ...data, looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), pictures, sizes, recipient, canPark: canPark(), parked: set.parked ?? null });

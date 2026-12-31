@@ -6,6 +6,7 @@
   - **One saved answer:** `GET /<topic>/round/<round>?seq=` returns it as it was: the questions from Picks' own copy when it kept one, what the person sent, where it was delivered, and the pictures, with whether each has changed since. The private draft is never in it. A canceled one opens with `?canceled=`. It only reads. Tests: PT-01 to PT-03.
   - **Lists know more.** `/_decisions` rows have `seq`, `questions` and `image`. `/_looked` rows have `print`, `opens`, `picture`, `questions` and, for a comment, `saved`. Test: PT-04.
   - **Small pictures:** `?w=320` and `?w=1280` on a picture's address, with `X-Picture-Width`. Made once by macOS as AVIF and kept with Picks' private files. The original goes when there is no smaller one, or when making it takes over 2.5 seconds. Each project keeps up to 200 MB, drops the longest unused first, and the folder can be deleted at any time. The home page uses them. Tests: PT-05, PT-07.
+  - **Every kind of picture has a size** in `/data`: JPEG, AVIF and GIF too. A photo stored turned counts as it is shown, and its small version stands upright. Test: PT-09.
   - **A picture's address no longer follows every link.** It gives out what is in the topic's folder, and a picture a question names through a link. Test: PT-06.
   - Picks notes what every picture looked like when an answer is sent, so a later reader can tell whether one has changed. A picture that fails or hangs never stops or delays the answer. Test: PT-08.
   - The settled list on a topic's page is called "Settled".

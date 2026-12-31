@@ -134,3 +134,27 @@ test("PT-06 a picture's address never leads out of the topic, except to a pictur
   const status = async f => (await ask("sheet/files/" + f)).status
   assert.deepEqual([await status("img/shown.svg"), await status("img/inside.svg"), await status("img/unnamed.svg"), await status("img/note.svg"), await status("..%2F..%2F..%2Felsewhere%2Fshown.svg"), await status("img/gone.svg")], [200, 200, 404, 404, 400, 404])
 })
+
+test("PT-09 a photo's size and its small version are as it is shown, however it is stored, and every kind has a size", async t => {
+  if (process.platform !== "darwin") return t.skip("only macOS makes them")
+  const { execFileSync } = await import("node:child_process"), sips = (...a) => execFileSync("/usr/bin/sips", a, { stdio: "pipe" }), at = n => path.join(topic, "img", n)
+  // Dark in the top left quarter, as it should be shown when nothing is turned.
+  const rows = Buffer.alloc(601 * 400, 255); for (let y = 0; y < 400; y++) { rows[y * 601] = 0; if (y < 200) rows.fill(0, y * 601 + 1, y * 601 + 301) }
+  const plain = png(600, 400), start = plain.indexOf("IDAT") - 4, idat = deflateSync(rows), len = Buffer.alloc(4), sum = Buffer.alloc(4); len.writeUInt32BE(idat.length); sum.writeUInt32BE(crc32(Buffer.concat([Buffer.from("IDAT"), idat])))
+  await fs.writeFile(at("base.png"), Buffer.concat([plain.subarray(0, start), len, Buffer.from("IDAT"), idat, sum, plain.subarray(plain.indexOf("IEND") - 4)])); sips("-s", "format", "jpeg", at("base.png"), "--out", at("base.jpg")); sips("-s", "format", "avif", at("base.png"), "--out", at("p.avif")); sips("-s", "format", "gif", at("base.png"), "--out", at("p.gif"))
+  const jpg = await fs.readFile(at("base.jpg")), corner = { 1: "TL", 2: "TR", 3: "BR", 4: "BL", 5: "TL", 6: "TR", 7: "BR", 8: "BL" }, names = ["img/p.avif", "img/p.gif"]
+  for (const little of [false, true]) for (const turn of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const body = Buffer.from(little ? "49492a0008000000" + "0100" + "1201030001000000" + `0${turn}000000` + "00000000" : "4d4d002a00000008" + "0001" + "0112000300000001" + `000${turn}0000` + "00000000", "hex"), exif = Buffer.concat([Buffer.from("Exif\0\0"), body]), long = Buffer.alloc(2); long.writeUInt16BE(exif.length + 2)
+    const name = `img/t${turn}${little ? "l" : "b"}.jpg`; names.push(name); await fs.writeFile(path.join(topic, name), Buffer.concat([jpg.subarray(0, 2), Buffer.from("ffe1", "hex"), long, exif, jpg.subarray(2)]))
+  }
+  const set = await read(); set.questions[1].pictures = names.map(img => ({ img })); await write(set); const { sizes } = await get("sheet/data")
+  for (const name of names) {
+    const side = /t[5-8]/.test(name), turn = /t(\d)/.exec(name)?.[1]; assert.deepEqual(sizes[name], side ? [400, 600] : [600, 400], name)
+    const r = await fetch(`http://localhost:${port}/picks/sheet/files/${name}?w=320`); if (/gif/.test(name)) { assert.equal(r.headers.get("x-picture-width"), "600"); continue }
+    assert.equal(r.headers.get("x-picture-width"), "320", name); if (!turn) continue
+    const small = Buffer.from(await r.arrayBuffer()), out = path.join(sandbox.home, "x.avif"); await fs.writeFile(out, small); sips("-s", "format", "bmp", out, "--out", out + ".bmp")
+    const b = await fs.readFile(out + ".bmp"), W = b.readInt32LE(18), H = Math.abs(b.readInt32LE(22)), up = b.readInt32LE(22) > 0, deep = b.readUInt16LE(28) / 8, row = Math.ceil(W * deep / 4) * 4, dark = (x, y) => b[b.readUInt32LE(10) + (up ? H - 1 - y : y) * row + x * deep] < 100
+    assert.deepEqual([W, H], [320, side ? 480 : 213], name); assert.deepEqual({ TL: dark(9, 9), TR: dark(W - 9, 9), BL: dark(9, H - 9), BR: dark(W - 9, H - 9) }, { TL: false, TR: false, BL: false, BR: false, [corner[turn]]: true }, name)
+    for (const tag of ["011200030000000100", "12010300010000000"]) { const i = small.indexOf(Buffer.from(tag.slice(0, 16), "hex")); if (i > 0) assert.ok([small.readUInt16BE(i + 8), small.readUInt16LE(i + 8)].includes(1), name + " would be turned twice") }
+  }
+})

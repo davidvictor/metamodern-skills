@@ -10,6 +10,13 @@ import { promisify } from 'node:util';
 import { within } from './looks.mjs';
 
 export const WIDTHS = [320, 1280];
+/** macOS leaves a photo as it is stored, so what its own note says is done here, before it is made smaller. */
+const TURN = { 2: ['-f', 'horizontal'], 3: ['-r', '180'], 4: ['-f', 'vertical'], 5: ['-r', '270', '-f', 'horizontal'], 6: ['-r', '90'], 7: ['-r', '90', '-f', 'horizontal'], 8: ['-r', '270'] };
+/** It copies that note along. Set to 1, so nobody turns the picture a second time. */
+function upright(data) {
+  for (const [tag, low] of [['011200030000000100', 0], ['120103000100000000', 1]]) { const at = data.indexOf(Buffer.from(tag.slice(0, 16), 'hex')); if (at > 0 && at + 10 <= data.length) data.writeUInt16BE(low ? 0x0100 : 1, at + 8); }
+  return data;
+}
 const run = promisify(execFile), sips = () => process.env.PICKS_SIPS || '/usr/bin/sips', HOUR = 3_600_000;
 const most = () => Number(process.env.PICKS_SMALL_MAX) || 200 * 1024 * 1024;
 /** Whoever asked gets the original after this long. The small one is finished for the next time. */
@@ -44,14 +51,16 @@ export function smaller(project) {
     tidied = Date.now(); since = 0;
     tidying = tidy().catch(error => console.warn('Could not tidy the small pictures:', error.message)).finally(() => { tidying = null; });
   }
-  async function make(file, own, out, size, width) {
-    const part = path.join(own, `.${process.pid}-${path.basename(out)}`);
+  async function make(file, own, out, size, width, turn) {
+    // The tool makes it smaller first and turns it after, so one stored on its side gets its sides the other way around.
+    const part = path.join(own, `.${process.pid}-${path.basename(out)}`), height = Math.max(1, Math.round(size[1] * width / size[0]));
     try {
       await mkdir(own, { recursive: true, mode: 0o700 });
       await writeFile(path.join(own, 'from'), file, { mode: 0o600 });
-      await run(sips(), ['-s', 'format', 'avif', '-s', 'formatOptions', '60', '-z', String(Math.max(1, Math.round(size[1] * width / size[0]))), String(width), file, '--out', part], { timeout: 20_000 });
+      await run(sips(), ['-s', 'format', 'avif', '-s', 'formatOptions', '60', ...(TURN[turn] ?? []), '-z', ...(turn > 4 ? [width, height] : [height, width]).map(String), file, '--out', part], { timeout: 20_000 });
       const data = await readFile(part);
       if (!data.length) return null;
+      if (turn > 1) await writeFile(part, upright(data));
       await rename(part, out);
       // The ones made from what this picture was before are no use any more.
       const stamp = path.basename(out).replace(/-\d+\.avif$/, '-');
@@ -61,12 +70,12 @@ export function smaller(project) {
     } catch { await rm(part, { force: true }).catch(() => {}); return null; }
   }
   /** The file's bytes `width` wide, or null when the original should go. */
-  const small = async (file, stamp, size, width) => {
+  const small = async (file, stamp, size, width, turn = 1) => {
     if (!WIDTHS.includes(width) || !(size?.[0] > width) || !/\.(webp|png|jpe?g|avif)$/i.test(file)) return null;
     const own = path.join(folder, createHash('sha256').update(file).digest('hex').slice(0, 24)), out = path.join(own, `${stamp.replace(/\W/g, '_')}-${width}.avif`);
     const kept = await readFile(out).catch(() => null);
     if (kept) { const now = new Date(); void stat(out).then(s => Date.now() - s.mtimeMs > HOUR && utimes(out, now, now)).catch(() => {}); return kept; }
-    if (!making.has(out)) making.set(out, inLine(() => make(file, own, out, size, width)).finally(() => making.delete(out)));
+    if (!making.has(out)) making.set(out, inLine(() => make(file, own, out, size, width, turn)).finally(() => making.delete(out)));
     return within(PATIENCE(), making.get(out), null);
   };
   /** Everything started has finished. */
