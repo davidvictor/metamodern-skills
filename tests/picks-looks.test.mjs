@@ -208,11 +208,15 @@ test("PL-09 the one clearing takes only what they dealt with, tells nobody, is n
   const left = async () => Object.fromEntries((await get("_home")).rows.map(r => [r.id, r.look])), all = { sheet: 3, said: 1, before: 1, unsure: 1, untouched: 1 }
   assert.deepEqual(await left(), all)
   const files = async () => JSON.stringify(await Promise.all(Object.keys(all).map(n => fs.readFile(path.join(root, "picks", n, "answers.json"), "utf8").catch(() => null)))), was = await files(), messages = (await told()).length
-  const shown = await run(sandbox.env, root, "clear-looks")
+  // An answer alone doesn't show they saw it: another app may not have shown it.
+  const careful = await run(sandbox.env, root, "clear-looks")
+  assert.match(careful.stdout, /Would clear 1 finished thing in 1 topic\./); assert.match(careful.stdout, /one: commented on/); assert.match(careful.stdout, /--answered-here only when you know/)
+  for (const line of [/The cart: unsure: there when they answered/, /two: unsure: there when they answered/]) assert.match(careful.stdout, line)
+  const shown = await run(sandbox.env, root, "clear-looks", "--answered-here")
   assert.match(shown.stdout, /Would clear 3 finished things in 3 topics\./); assert.match(shown.stdout, /4 left to look at in 3 topics\./); assert.match(shown.stdout, /1 of those stay because Picks can't tell/)
   for (const line of [/added: added after the answer/, /Paying: its picture was saved after the answer/, /four: nothing answered/, /three: unsure/]) assert.match(shown.stdout, line)
   assert.equal(await files(), was, "showing it changes nothing")
-  const wrote = await run(sandbox.env, root, "clear-looks", "--write"), list = /--undo="([^"]+)"/.exec(wrote.stdout)[1]
+  const wrote = await run(sandbox.env, root, "clear-looks", "--answered-here", "--write"), list = /--undo="([^"]+)"/.exec(wrote.stdout)[1]
   assert.deepEqual(await left(), { sheet: 2, said: 0, before: 0, unsure: 1, untouched: 1 })
   const { rows } = await get("_looked"), one = rows.find(r => r.question === "one"), cart = await looks()
   assert.deepEqual([rows.map(r => r.how), one.words, cart.cart.looked.how, cart.cart.telling], [["cleared", "cleared", "cleared"], ["Larger"], "cleared", null])
@@ -349,7 +353,7 @@ test("PL-13 a comment on an older picture clears nothing, and undoing the cleari
   await tap("pay"); const mark = (await read("answers")).looked.pay
   await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green")); await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await fs.utimes(path.join(topic, "img/pay.svg"), old, old)
   await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
-  const { stdout } = await run(sandbox.env, root, "clear-looks", "--write"), list = /--undo="([^"]+)"/.exec(stdout)[1]
+  const { stdout } = await run(sandbox.env, root, "clear-looks", "--answered-here", "--write"), list = /--undo="([^"]+)"/.exec(stdout)[1]
   assert.match(stdout, /The cart: changed since their comment/)
   assert.deepEqual([(await looks()).cart.looked, (await looks()).pay.looked.how], [null, "cleared"])
   await run(sandbox.env, root, "clear-looks", "--undo=" + list)

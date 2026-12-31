@@ -10,6 +10,7 @@
   - **A picture's address no longer follows every link.** It gives out what is in the topic's folder, and a picture a question names through a link. Test: PT-06.
   - Picks notes what every picture looked like when an answer is sent, so a later reader can tell whether one has changed. A picture that fails or hangs never stops or delays the answer. Test: PT-08.
   - The settled list on a topic's page is called "Settled".
+  - **`clear-looks` no longer takes an answer for a look.** Finished work that was only there when the person answered stays, unless `--answered-here` says they answered on the Picks page. Another app may not have shown it. A comment on the thing still counts. Test: PL-09.
 
 ## 1.42.0 — 2026-12-30
 
