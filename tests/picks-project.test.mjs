@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFile, execFileSync, spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -158,7 +158,7 @@ test("PP-11 only one writer gets in after another was cut off, however many come
   const nameless = [], look = setInterval(() => { try { if (readFileSync(path.join(dir, ".picks-write"), "utf8") === "") nameless.push(1) } catch { /* nobody has it now */ } }, 0)
   try {
     for (let round = 0; round < 6; round++) {
-      await fs.writeFile(path.join(dir, ".picks-write"), String(gone))
+      writeFileSync(path.join(dir, ".picks-write"), String(gone)) // In one go, or the look above could catch this one half made.
       const at = String(Date.now() + 500), all = await Promise.all(Array.from({ length: 8 }, () => new Promise(done => execFile(process.execPath, ["--input-type=module", "-e", code, dir, at], (error, stdout) => done(stdout || String(error?.code ?? ""))))))
       assert.deepEqual(all, Array(8).fill(""), "round " + round)
       assert.deepEqual(await fs.readdir(dir), [])
