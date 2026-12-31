@@ -18,7 +18,8 @@ const KIND = { one: "Pick one", several: "Pick any", go: "Go, or not yet", look:
 export function Html({ as, text, className }: { as: string; text: string; className?: string }) {
   return createElement(as, { className, dangerouslySetInnerHTML: { __html: fmt(text) } });
 }
-export const fileSrc = (img: string) => "/picks/" + encodeURIComponent(SET!) + "/files/" + img.split("/").map(encodeURIComponent).join("/");
+/** A picture's address carries its stamp, so one that was replaced is drawn again. What the page says it showed is then what the person saw. */
+export const fileSrc = (img: string) => "/picks/" + encodeURIComponent(SET!) + "/files/" + img.split("/").map(encodeURIComponent).join("/") + (S.PICS[img] ? "?v=" + encodeURIComponent(S.PICS[img]) : "");
 
 const APPS: [string, string][] = [["figma.com", "Figma"], ["kite.new", "Kite"], ["github.com", "GitHub"], ["framer.com", "Framer"]];
 /** "Open in Figma" for an app the page knows, else "Open the source". */

@@ -224,6 +224,11 @@ test("PL-09 the one clearing takes only what they dealt with, tells nobody, is n
   assert.match(undone.stdout, /Put back 2\. Nobody was told/)
   assert.deepEqual(await left(), { ...all, sheet: 2 }); assert.equal((await looks()).cart.looked.how, "good")
   assert.match((await run(mine, root, "record", "sheet", "--seq=10", "--no-log")).stdout, /Looks good, which is a look and never a go: The cart/)
+  assert.match(await fs.readFile(path.join(topic, "picks.md"), "utf8"), /The cart:\*\* looks good/)
+  // Replaced since, so it isn't what they liked any more.
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green"))
+  const later = await run(mine, root, "record", "sheet", "--seq=10", "--no-log")
+  assert.equal(later.code, 0, later.stderr); assert.doesNotMatch(later.stdout + await fs.readFile(path.join(topic, "picks.md"), "utf8"), /looks good/i)
 })
 
 test("PL-10 answering a question marks nothing beside it", async () => {

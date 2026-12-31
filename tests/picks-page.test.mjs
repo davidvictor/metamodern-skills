@@ -322,6 +322,16 @@ test("PG-11 finished work looks good in one tap, stays in place with Undo, and c
     await page.goto(at + "/shown", { waitUntil: "networkidle" })
     assert.match(await cart.locator("[data-changed]").innerText(), /New version\s*Now in navy/)
     if (process.env.PICKS_SHOTS) await page.screenshot({ path: process.env.PICKS_SHOTS + "/look-phone.png", fullPage: true })
+    // Another thing changes, and a tap here brings back news of both. The one still on the screen in its old form is not marked by a tap.
+    const drawn = () => pay.locator("img").first().evaluate(async i => { const c = document.createElement("canvas"); await i.decode(); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).join() })
+    const two = path.join(root, "picks/two"); await fs.cp(topic, two, { recursive: true }); await fs.rm(path.join(two, "answers.json"))
+    await page.goto(at + "/two", { waitUntil: "networkidle" }); await page.route("**/stamp", r => r.abort()); const was = await drawn()
+    await fs.writeFile(path.join(two, "img/pay.svg"), pic("maroon"))
+    await cart.locator("[data-look-good]").click(); await cart.locator("[data-look-undo]").waitFor()
+    assert.equal(await drawn(), was); await pay.locator("[data-look-good]").click(); await pay.locator("[role=alert]", { hasText: "This changed since" }).waitFor()
+    assert.notEqual(await drawn(), was, "the new picture is on the page now, so the next tap is about it")
+    await pay.locator("[data-look-good]").click(); await pay.locator("[data-look-undo]").waitFor()
+    await page.unroute("**/stamp"); await page.goto(at + "/shown", { waitUntil: "networkidle" })
     // The same while a comment is being written: it is kept, and the new picture still waits.
     const real = page.locator("#q-pay"), words = async () => JSON.parse(await fs.readFile(path.join(topic, "answers.json"), "utf8")).rounds[1].notes.pay, waits = async () => (await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "shown").look
     assert.equal(await waits(), 1); await fs.writeFile(path.join(topic, "img/pay.svg"), pic("gray"))

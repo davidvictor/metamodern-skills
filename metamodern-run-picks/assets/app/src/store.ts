@@ -283,7 +283,8 @@ export async function tapLook(id: string, to: "good" | "back" | "again") {
     lookTurn++;
     if (now?.saved) {
       if (to !== "again") S.tapped.add(id);
-      if (now.looks) S.looks = now.looks; else S.looks = { ...S.looks, [id]: { print: now.print, looked: now.looked, before: now.before, telling: now.telling } };
+      // Another thing's picture may have been replaced meanwhile. This reply brings no pictures, so what the page still shows keeps its own print.
+      if (now.looks) S.looks = Object.fromEntries(Object.entries(now.looks as Looks).map(([other, l]) => [other, other !== id && S.looks[other] && S.looks[other].print !== l.print ? S.looks[other] : l])); else S.looks = { ...S.looks, [id]: { print: now.print, looked: now.looked, before: now.before, telling: now.telling } };
     } else {
       // Show what is there now, unless that would take away something being written.
       if (!editing()) await load(false).catch(() => {});
