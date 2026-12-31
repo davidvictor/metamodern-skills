@@ -54,9 +54,9 @@ export function askCancel(what: Canceling | null) { S.canceling = what; emit(); 
 export async function canceled(at: string, text: string) { S.canceling = null; S.justCanceled = { at, text }; emit(); await load(false).catch(() => {}); }
 /** This page's own cancel, or taking one back. A save already on its way lands first, and new ones wait here until the page has heard,
  * so its next save isn't taken for one that never saw the cancel. */
-async function holding<T extends { stands?: string }>(work: () => Promise<T>): Promise<T> {
+async function holding<T extends { at?: string; stands?: string }>(work: () => Promise<T>): Promise<T> {
   held++;
-  try { await flight; const done = await work(); canceledNow = done.stands; return done; }
+  try { await flight; const done = await work(); canceledNow = seen(done.stands, done.at); return done; }
   finally { held--; if (!held && dirty && !writing) { dirty = false; save(); } }
 }
 export const cancelHere = (what: Canceling) => holding(() => cancelIt(what));
@@ -88,6 +88,8 @@ let lastSeq = 0, savedSeq = 0, writing = false, dirty = false, held = 0;
 let flight: Promise<unknown> = Promise.resolve();
 /** What was canceled when this page last heard, so a save never takes back a cancel it hasn't seen. */
 let canceledNow: string | undefined;
+/** The part of a stamp this page knows about: what it had heard of, and what it canceled itself at `at`. */
+const seen = (stamp?: string, at?: string) => (stamp === undefined || canceledNow === undefined ? stamp : stamp.split(",").filter(one => canceledNow!.split(",").includes(one) || (!!at && one.endsWith("=" + at))).join());
 let sendAfterSave: { seq: number; mode: SendMode } | null = null;
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
 /** Every save this page has sent. A phone can lose the reply to one that did land. */
@@ -139,6 +141,8 @@ function save() {
         const now = await r.json();
         // The saved answers are this page's own, from a save whose reply got lost. Go on from there.
         if (now.round === S.R && now.seq > savedSeq && sent.has(now.seq)) {
+          // That save can only have ended a cancel. A new one came from elsewhere, and this page hasn't shown it.
+          if (seen(now.canceled) !== now.canceled) return showStale(now.round);
           savedSeq = now.seq; canceledNow = now.canceled;
           if (lastSeq !== savedSeq) { saveLocal(); dirty = true; }
           else { clearDraft(savedSeq); setStatus("Saved", "ok"); }

@@ -249,3 +249,34 @@ test("PG-09 calls given as a list read as sentences, and a page never takes back
     assert.deepEqual([[...new Set(replies)], Object.keys(await canceled()), await status.textContent()], [[200], [other.id], "Saved"])
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })
+
+test("PG-10 a cancel the page hasn't seen stands, even after a lost reply or a cancel of its own", async t => {
+  if (!need(t)) return
+  const { PICKS_HOME } = process.env, choice = id => ({ id, round: 1, kind: "one", title: "Pick " + id, options: ["a", "b"].map(v => ({ v, name: v.toUpperCase(), mock: "x" })) })
+  process.env.PICKS_HOME = env.PICKS_HOME
+  for (const id of ["lost", "own"]) { await fs.mkdir(path.join(root, "picks", id), { recursive: true }); await fs.writeFile(path.join(root, "picks", id, "questions.json"), JSON.stringify({ title: id, round: 1, questions: ["one", "two", "three"].map(choice) })) }
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root), origin = `http://localhost:${server.port}`
+  try {
+    for (const how of ["lost", "own"]) {
+      const page = await (await here.newContext({ viewport: { width: 1280, height: 900 } })).newPage(), at = `${origin}/picks/${how}`
+      const canceled = async () => Object.keys(JSON.parse(await fs.readFile(path.join(root, "picks", how, "answers.json"), "utf8")).canceled ?? {}).sort(), pick = id => page.locator(`#q-${id} [data-opt="a"] [data-stance="pick"]`).click()
+      const elsewhere = () => fetch(at + "/cancel", { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ round: 1, to: "canceled", questions: ["two"] }) })
+      await page.route("**/stamp", r => r.abort())
+      await page.goto(at, { waitUntil: "networkidle" })
+      await page.route("**/data", r => r.abort())
+      if (how === "lost") {
+        await page.route("**/answers", async r => { await r.fetch(); await r.abort() }, { times: 1 })
+        await pick("one"); await page.locator("[data-status]", { hasText: "Couldn’t save" }).waitFor()
+        assert.equal((await elsewhere()).status, 200)
+      } else {
+        assert.equal((await elsewhere()).status, 200)
+        await page.locator("#q-three [data-dots]").click(); await page.locator("#q-three [role=menuitem]", { hasText: /Cancel/ }).click()
+        await page.locator("[data-confirm-yes]").click(); await page.locator("[data-confirm]").waitFor({ state: "detached" })
+      }
+      await pick("two")
+      await page.locator("[data-status]", { hasText: /^(Not saved|Saved)/ }).waitFor(); await page.waitForTimeout(400)
+      assert.deepEqual([how, await page.locator("[data-status]").textContent(), await canceled()], [how, "Not saved", how === "lost" ? ["two"] : ["three", "two"]])
+      await page.context().close()
+    }
+  } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
+})
