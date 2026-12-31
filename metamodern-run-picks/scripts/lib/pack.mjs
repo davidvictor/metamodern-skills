@@ -17,7 +17,7 @@ import { PLAY } from './rules.mjs';
 
 const KIT = path.join(SKILL, 'assets/prototype'), kit = name => readFileSync(path.join(KIT, name), 'utf8');
 /** What the sealed frame allows. It goes into the file too, for an app that opens it without an address. */
-const RULES = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+const RULES = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 // Safe inside a script tag, whatever the text holds.
 const inside = v => JSON.stringify(v).replace(/<(?=\/script|!--|script)/gi, '\\u003c');
 const kb = n => Math.round(n / 1024) + ' KB';
@@ -42,8 +42,8 @@ export async function pack(folder) {
   if (Buffer.byteLength(html) > MOST) throw Error(`The prototype is ${kb(Buffer.byteLength(html))}. 3 MB is the most.`);
   const page = kit('stand.html').replace('/*PLAY*/null', () => inside(play)).replace('/*HTML*/null', () => inside(html));
   // A picture that came in another way than through `picture` has no source anybody knows.
-  // Anything written another way than `picture` writes it counts as such a one, also inside an SVG.
-  const all = html.match(/data(:|%3a)(?!font\/|text\/|image\/svg\+xml)[a-z;,]/gi) ?? [], ours = [...html.matchAll(/data:image\/webp;base64,([\w+/=]+)/g)].filter(m => pictures.has(m[1])), known = all.length === ours.length;
+  // Anything written another way than `picture` writes it counts as such a one, also inside an SVG. An SVG in base64 hides what is in it, so it does too.
+  const all = made.html.match(/data(:|%3a)(?!font\/|text\/|image\/svg\+xml(?:;charset=[\w-]+)?,)[a-z;,]/gi) ?? [], ours = [...html.matchAll(/data:image\/webp;base64,([\w+/=]+)/g)].filter(m => pictures.has(m[1])), known = all.length === ours.length;
   const sources = known ? [...pictures].filter(([data]) => html.includes(data)) : null;
   mkdirSync(out, { recursive: true });
   const question = { options: choices.map(({ v, name, try: t }) => ({ v, name, ...(t && { try: t }) })), play: { format: PLAY, file: `play/${name}.html`, hash: hashText(html), devices: play.devices, looks: play.looks, knobs: play.knobs } };

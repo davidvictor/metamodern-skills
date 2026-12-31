@@ -18,7 +18,7 @@ Never for layout, color or words. Those are pictures. Never more than one moment
 
 1. **Settle the moment.** Write the question, the versions, one line on what to try in each, and at most four settings. A setting is only for something nobody is sure of yet, named by what it does: "Bounce", not "Damping".
 2. **Copy the example.** `assets/prototype/example/` in this skill has every part. Name the folder for its round, such as `r2-sheet`. Keep it with your work, not in the topic.
-   - `recipe.mjs` gives back `{ play, html }`. It gets `screen(file, name)`, which turns an Elyx screen into HTML in Light and Dark, `font(…)`, which trims a font to the letters used, `picture(file)`, which makes one small, and `kit`. Without Elyx, write the HTML by hand.
+   - `recipe.mjs` gives back `{ play, html }`. It gets `screen(file, name)`, which turns an Elyx screen into HTML in Light and Dark, `font(…)`, which trims a font to the letters used, `picture(file)`, which makes one small, and `kit`. Every picture goes in through `picture(file)`, so its source stays known. With one that came in another way, a phone doesn't get the prototype. Without Elyx, write the HTML by hand.
    - `play` in the recipe also holds what the page from a link shows: `title`, `question`, `note`, `version` and `answer`, which says where to answer. Always give `answer`, because that page can't take one itself. `kind` is `one` or `several`. None of these go into the question.
    - `piece.css` has what a drawing can't say: how it fills other sizes, and what lies over what.
    - `piece.js` has the one moment. This is the real work. The kit brings springs, drags, throws and the messages. Layers keep their Elyx names as `data-name`. The first `set` arrives at the start: show that state without moving to it.
@@ -35,7 +35,7 @@ It needs `elyx` for Elyx screens, `cwebp` for pictures and `pyftsubset` (fonttoo
 **From a private link,** which always works. A small server on this computer hands out `<folder>/out/<name>.html`, with a private network such as Tailscale in front:
 
 - Only pages on a fixed list, only for reading, and never public. The person says yes to the address first, and nothing starts by itself at sign-in.
-- Always with this header, which seals the page, also when it is opened directly: `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:`
+- Always with this header, which seals the page, also when it is opened directly: `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:`
 - Started so that it doesn't end with the session that started it. A page that went down with its agent looks broken to the person. Open the link again yourself right before you send it.
 - Never from Picks' own address, where its code could read and save answers.
 
