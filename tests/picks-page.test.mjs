@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import fs from "node:fs/promises"
 import http from "node:http"
 import path from "node:path"
@@ -6,7 +7,7 @@ import test, { after, before } from "node:test"
 import { launch } from "../metamodern-run-picks/scripts/lib/browser.mjs"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
-import { fontData, ME, makeHome, run } from "./picks-fixture.mjs"
+import { CLI, fontData, ME, makeHome, run } from "./picks-fixture.mjs"
 
 // The real home folder holds the browser, so these tests keep it. Private state still goes to the throwaway one.
 let sandbox, root, env, browser
@@ -416,7 +417,7 @@ test("PG-13 the page shows what the conversation said about an answer, by itself
     const requests = path.join(loadProject(root).state, "requests/said/1"); await fs.writeFile(path.join(requests, "5.json"), JSON.stringify({ round: 1, answers: { seq: 5 }, questions: [] }))
     await delivery.markRecorded("said", 1, 5)
     await page.goto(at, { waitUntil: "networkidle" }); await page.locator(".feedback-receipt", { hasText: "Recorded" }).waitFor(); assert.equal(await words.count(), 0)
-    assert.equal((await run(mine, root, "reply", "said", "Got it: the first. <b>It starts now.</b>", "--did", "It is up.")).code, 0)
+    for (const [how, text] of [["", "Got it: the first. <b>It starts now.</b>"], [" --did", "It is up."]]) execFileSync("/bin/bash", ["-c", `node ${CLI} reply said${how} <<'EOF'\n${text}\nEOF`], { cwd: root, env: mine })
     await words.waitFor(); assert.equal(await words.textContent(), "Got it: the first. <b>It starts now.</b>"); assert.equal(await page.locator("[data-did]").textContent(), "Done: It is up.")
     assert.equal((await save(6, 5, "b")).status, 200); await words.waitFor({ state: "detached" })
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }

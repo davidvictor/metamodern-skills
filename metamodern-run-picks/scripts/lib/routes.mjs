@@ -461,7 +461,7 @@ export function site(project, onPhone = phonePictures()) {
           const at = await one(row.id);
           if (!at) return { ...row, outside: true };
           const image = row.picture && await shot(at.found, at.all, row.picture, at.allow), then = image && row.seq && (await copyOf(project, row.id, row.round, row.seq))?.pictures?.[row.picture];
-          return { ...row, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }) };
+          return { ...row, received: row.canceled ? undefined : await delivery.receivedOf(row.id, row.round, row.seq), outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }) };
         });
         return json(res, 200, { decisions, rules: await rules.read() });
       }

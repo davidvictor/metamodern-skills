@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { MARK } from './brand.mjs';
-import { deliveryFor, shortWords } from './delivery.mjs';
+import { deliveryFor, sayCommand, shortWords } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { logDecision } from './log.mjs';
 import { printOf, samePrint } from './looks.mjs';
@@ -42,7 +42,7 @@ function atomicWrite(file, contents) {
 export async function record(project, topic, { seq, log = true, reply } = {}) {
   const { id, home, dir } = topic, delivery = deliveryFor(project);
   const Q = readQuestions(dir), A = readAnswers(dir), R = Q.round ?? 1, rd = A.rounds?.[R];
-  const request = await delivery.requestInfo(id, Q, rd?.seq), words = reply === undefined ? null : shortWords(reply, '--reply');
+  const request = await delivery.requestInfo(id, Q, rd?.seq), words = reply === undefined ? null : shortWords(reply, 'The reply');
   if (request) {
     if (!rd || !request.delivery) throw Error('This round has not been submitted to this conversation. Draft picks are still private.');
     if (!await delivery.mine(id, R)) throw Error(`Only the conversation that asked (${request.name}) can record this submission.`);
@@ -170,11 +170,12 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     }
   }
   let said = null;
-  if (request) try {
-    await delivery.markRecorded(id, R, rd.seq);
-    said = (words ? await delivery.say(id, { reply: words }, rd.seq) : await delivery.receivedOf(id, R, rd.seq))?.reply ?? null;
-  } catch { console.warn('The record was written. The page could not be told.'); }
+  if (request) {
+    const told = await delivery.markRecorded(id, R, rd.seq).then(() => true, () => console.warn('The record was written. The page could not be told.'));
+    if (told) try { said = (words ? await delivery.say(id, { reply: words }, rd.seq) : await delivery.receivedOf(id, R, rd.seq))?.reply ?? null; }
+    catch (error) { console.warn(`The answer is recorded, so don't record it again. Only your words weren't saved: ${error.message}`); }
+  }
   // The last line, because every agent reads that one.
   console.log(said ? `\nSaved for ${project.person}: "${said.text}"\nNow say the same in this conversation, before you start.`
-    : `\nNow tell ${project.person} in one or two sentences what you understood and what happens next, before you start.${request ? ` Save the same words with: picks reply ${id} "…"` : ''}`);
+    : `${request ? `\nTo save your words with this answer, put them in place of the dots:\n${sayCommand(id)}\n` : ''}\nNow tell ${project.person} in one or two sentences what you understood and what happens next, before you start.${request ? ' Save the same words with the command above.' : ''}`);
 }

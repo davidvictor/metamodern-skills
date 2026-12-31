@@ -53,10 +53,14 @@ async function moved(file, owner, t3) {
 const MOST = 240;
 export function shortWords(text, what) {
   const plain = String(text ?? '').replace(/[\p{Cc}\s]+/gu, ' ').trim(), long = [...plain].length;
-  if (!plain) throw Error(`${what} is one or two sentences in quotes.`);
+  if (!/[\p{L}\p{N}]/u.test(plain)) throw Error(`${what} has no words yet. Write one or two sentences.`);
   if (long > MOST) throw Error(`${what} has ${long} characters. ${MOST} is the most, so say it shorter.`);
   return plain;
 }
+
+/** The command that saves them. The words come in on standard input behind a quoted EOF, because a shell changes amounts and runs backticks in anything else.
+ * The example has no words, so nobody can send it as it is. */
+export const sayCommand = (id, what = '') => `node ${CLI} reply ${id}${what} <<'EOF'\n…\nEOF`;
 
 export function deliveryFor(project) {
   const key = path.basename(project.state);
@@ -155,9 +159,10 @@ export function deliveryFor(project) {
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the ${project.skill} skill. `
       + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
-      + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} --reply="…" . In --reply say in one or two sentences what you understood and what happens next, and do it before you start. `
+      + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} . `
+      + 'It ends with a command that saves one or two sentences for them: what you understood and what happens next. Run that before you start the work. '
       + 'Do not apply a newer draft. Leave unanswered questions open. '
-      + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here, only --reply.`;
+      + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here.`;
   }
 
   async function deliver(id, set, saved, mode, pictures) {

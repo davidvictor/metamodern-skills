@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import fs from "node:fs/promises"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
-import { ME, OTHER, makeHome, post, request, run, SKILL } from "./picks-fixture.mjs"
+import { CLI, ME, OTHER, makeHome, post, request, run, SKILL } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic, mine, saved
 beforeEach(async () => {
@@ -47,6 +47,9 @@ const history = async () => {
   await fs.writeFile(file, JSON.stringify({ type: "summary" }) + "\n" + JSON.stringify({ cwd: root }) + "\n")
   return file
 }
+/** A command an agent types, through a real shell. */
+const shell = (command, env = mine) => new Promise(done => execFile("/bin/bash", ["-c", command], { cwd: root, env }, (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr })))
+const words = (args, text, env) => shell(`node ${CLI} ${args} <<'EOF'\n${text}\nEOF`, env)
 const mark = { picture: "img/hero-a.svg", kind: "area", x: 0.1, y: 0.6, w: 0.2, h: 0.1, of: [1200, 750], text: "Make this button larger" }
 
 test("PD-01 a busy conversation gets the submission at its next step, once, and only that conversation records it", async () => {
@@ -555,17 +558,17 @@ test("PD-29 the conversation says at once what it understood, with that exact an
   const cli = (...args) => run(mine, root, ...args), last = r => r.stdout.trim().split("\n").at(-1), data = async () => (await get("/picks/homepage-hero/data")).data, stamps = async () => (await get("/picks/homepage-hero/stamp")).data
   const rows = async () => { const [home, list] = await Promise.all(["_home", "_list"].map(async r => (await get("/picks/" + r)).data)); return [home.rows, list].map(all => all.find(r => r.id === "homepage-hero").received) }
   await save(10, 0, { picks: { opening: "a" } }); await send(10); hook(ME)
-  assert.match((await cli("reply", "homepage-hero", "Got it")).stderr, /Nothing here is recorded yet/)
-  assert.match((await cli("record", "homepage-hero", "--seq=10", "--reply", "x".repeat(241))).stderr, /has 241 characters\. 240 is the most/)
+  assert.match((await words("reply homepage-hero", "Got it")).stderr, /Nothing here is recorded yet/)
+  assert.match((await words("record homepage-hero --seq=10 --reply", "x".repeat(241))).stderr, /has 241 characters\. 240 is the most/)
   assert.deepEqual([(await data()).received, (await stamps()).received, await rows()], [undefined, "", [undefined, undefined]], "a reply that is too long records nothing")
-  assert.match(last(await cli("record", "homepage-hero", "--seq=10")), /^Now tell Sam in one or two sentences what you understood and what happens next, before you start\. Save the same words with: picks reply homepage-hero "…"$/)
+  assert.match(last(await cli("record", "homepage-hero", "--seq=10")), /^Now tell Sam in one or two sentences what you understood and what happens next, before you start\. Save the same words with the command above\.$/)
   const before = await data(), was = await stamps(), answers = await fs.readFile(path.join(topic, "answers.json"), "utf8")
   assert.deepEqual([before.received.seq, Object.keys(before.received), Number.isFinite(Date.parse(before.received.at))], [10, ["seq", "at"], true])
 
-  assert.equal((await cli("reply", "homepage-hero", "Got it: the promise.\n  I build it now.")).code, 0)
-  assert.equal((await cli("reply", "homepage-hero", "--did", "It is built.")).code, 0)
-  assert.match((await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: OTHER }, root, "reply", "homepage-hero", "Mine")).stderr, /Only the conversation that asked/)
-  assert.match((await cli("reply", "homepage-hero")).stderr, /Say what you understood/); assert.match((await cli("reply", "homepage-hero", "--did", " ")).stderr, /one or two sentences/)
+  assert.equal((await words("reply homepage-hero", "Got it: the promise.\n  I build it now.")).code, 0)
+  assert.equal((await words("reply homepage-hero --did", "It is built.")).code, 0)
+  assert.match((await words("reply homepage-hero", "Mine", { ...sandbox.env, CLAUDE_CODE_SESSION_ID: OTHER })).stderr, /Only the conversation that asked/)
+  for (const empty of ["…", "...", " "]) assert.match((await words("reply homepage-hero --did", empty)).stderr, /no words yet|on standard input/)
   const now = await data(), said = now.received, after = await stamps()
   assert.deepEqual([said.reply.text, said.did.text, said.at], ["Got it: the promise. I build it now.", "It is built.", before.received.at])
   assert.deepEqual(await rows(), [said, said]); assert.deepEqual((await get("/picks/homepage-hero/round/1?seq=10")).data.received, said)
@@ -579,22 +582,46 @@ test("PD-29 the conversation says at once what it understood, with that exact an
   assert.deepEqual([(await data()).received, (await rows())[0]], [undefined, said])
   await send(11); hook(ME)
   assert.deepEqual([(await data()).received, (await rows())[0]], [undefined, undefined])
-  assert.match((await cli("reply", "homepage-hero", "Got it")).stderr, /Sam sent a newer answer, revision 11/); assert.match((await cli("reply", "homepage-hero", "Got it", "--seq=11")).stderr, /Revision 11 isn't recorded yet/)
-  assert.equal((await cli("reply", "homepage-hero", "--did", "It is on the test page.")).code, 0)
+  assert.match((await words("reply homepage-hero", "Got it")).stderr, /Sam sent a newer answer, revision 11/); assert.match((await words("reply homepage-hero --seq=11", "Got it")).stderr, /Revision 11 isn't recorded yet/)
+  assert.equal((await words("reply homepage-hero --did", "It is on the test page.")).code, 0)
   assert.equal((await get("/picks/homepage-hero/round/1?seq=10")).data.received.did.text, "It is on the test page.")
-  assert.match(last(await cli("record", "homepage-hero", "--seq=11", "--reply", "Got it: B.")), /^Now say the same in this conversation, before you start\.$/)
+  assert.match(last(await words("record homepage-hero --seq=11 --reply", "Got it: B.")), /^Now say the same in this conversation, before you start\.$/)
   assert.equal((await data()).received.reply.text, "Got it: B.")
+  const decided = async () => (await get("/picks/_decisions")).data.decisions.filter(d => d.id === "homepage-hero"), one = (await decided())[0]; assert.deepEqual([one.seq, one.received], [11, (await data()).received])
+  const file = path.join(topic, "answers.json"), kept = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...kept, canceled: { "round:1": "2026-12-30T10:00:00.000Z" } }))
+  assert.deepEqual([(await decided()).filter(d => d.canceled).map(d => d.received), (await data()).received, (await rows())[0]], [[undefined], undefined, undefined], "something let go of has none")
 })
 
 test("PD-30 recording again keeps the first time and the words, and a topic nobody connected is only reminded", async () => {
   const cli = (...args) => run(mine, root, ...args), received = async () => (await get("/picks/homepage-hero/data")).data.received
   await save(5, 0, { picks: { opening: "a" } })
-  const alone = await cli("record", "homepage-hero", "--reply", "Got it."); assert.equal(alone.code, 0, alone.stderr)
+  const alone = await words("record homepage-hero --reply", "Got it."); assert.equal(alone.code, 0, alone.stderr)
   assert.match(alone.stdout.trim().split("\n").at(-1), /^Now tell Sam .* before you start\.$/); assert.equal(await received(), undefined)
   const set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")); await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify({ ...set, round: 2, questions: [...set.questions, { ...set.questions[0], id: "again", round: 2 }] }))
   await connect(); await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
   assert.equal((await post(port, "/picks/homepage-hero/answers", { round: 2, expectedSeq: 0, seq: 20, picks: { again: "a" } })).status, 200)
   await post(port, "/picks/homepage-hero/send", { round: 2, seq: 20, mode: "steer", stamp: (await get("/picks/homepage-hero/stamp")).data.stamp }); hook(ME)
-  await cli("record", "homepage-hero", "--seq=20", "--reply", "Got it."); const first = await received(); assert.equal(first?.reply.text, "Got it.")
+  await words("record homepage-hero --seq=20 --reply", "Got it."); const first = await received(); assert.equal(first?.reply.text, "Got it.")
   assert.match((await cli("record", "homepage-hero", "--seq=20")).stdout, /Saved for Sam: "Got it\."/); assert.deepEqual(await received(), first)
+})
+
+test("PD-31 an agent's words arrive as written, with the exact commands it is given, and never from the command line", async () => {
+  await installSkill(); await connect(); await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  const said = async () => (await get("/picks/homepage-hero/data")).data.received, ran = path.join(root, "ran"), text = `Got it: $12,500 isn't "paid" yet. I start on \`touch ${ran}\` and $(touch ${ran}).`
+  await save(10, 0, { picks: { opening: "a" } }); await send(10)
+  const message = hook(ME).hookSpecificOutput.additionalContext, record = /with: (node .+? record homepage-hero --seq=10) \./.exec(message)[1]
+  assert.match(message, /It ends with a command that saves one or two sentences/)
+  const done = await shell(record), give = /place of the dots:\n([^]+?\nEOF)\n/.exec(done.stdout)[1]
+  // As it is printed it says nothing, so nothing is saved.
+  assert.match((await shell(give)).stderr, /no words yet/); assert.equal((await said()).reply, undefined)
+  const sent = await shell(give.replace("…", () => text)); assert.equal(sent.code, 0, sent.stderr)
+  assert.equal((await said()).reply.text, text); assert.equal(await exists(ran), false, "nothing in it ran")
+  // On the command line a shell has already changed them, so they are refused, and nothing is recorded or saved.
+  for (const command of ["reply homepage-hero \"Got it: $12,500\"", "record homepage-hero --seq=10 --reply \"Got it: $12,500\"", "reply homepage-hero --did 'Paid'"]) assert.match((await shell(`node ${CLI} ${command} < /dev/null`)).stderr, /on standard input[^]*<<'EOF'/, command)
+  assert.notEqual((await shell(`node ${CLI} reply homepage-hero --did="Paid" < /dev/null`)).code, 0)
+  assert.deepEqual([(await said()).reply.text, (await said()).did], [text, undefined])
+  // When only the words can't be saved, it says that the answer is recorded.
+  await save(11, 10, { picks: { opening: "b" } }); await send(11); hook(ME)
+  const at = path.join(loadProject(root).state, "requests/homepage-hero/1/11.reply.json"); await fs.mkdir(at)
+  assert.match((await words("record homepage-hero --seq=11 --reply", "Got it")).stderr, /The answer is recorded, so don't record it again/); assert.equal((await said()).seq, 11)
 })

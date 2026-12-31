@@ -75,10 +75,18 @@ Never put the link in a file. It can hold a private device name.
 Picks reach you as a message from the hook, a resumed conversation or pasted text that ends with `Picks · <topic> r<round>`. See [Rounds and recording](references/rounds.md) for each case.
 
 1. Read the whole snapshot the message names: picks, notes, picture comments, Keep going and No.
-2. Run `picks record <topic> --seq=<revision> --reply "…"` with the exact revision from the message. It prints every answer, draws a cut-out of each picture comment, and writes `picks.md` and the decision log. `--reply` says in one or two sentences what they picked and what happens next: "Got it: a message each morning. The first one comes January 1." They see it beside their answer.
-3. **Say the same in your conversation right away, before you start the work,** and count the notes and picture comments. Someone who sent an answer and hears nothing doesn't know it arrived.
-4. Open every cut-out before acting on its comment. When one changes what you understood, correct your words with `picks reply <topic> "…"`. Unanswered questions stay open.
-5. When that work is done, add it to the same answer: `picks reply <topic> --did "…"`.
+2. Run `picks record <topic> --seq=<revision>` with the exact revision from the message. It prints every answer, draws a cut-out of each picture comment, and writes `picks.md` and the decision log.
+3. **Say right away what you understood, before you start the work.** One or two sentences: what they picked, and what happens next. Someone who sent an answer and hears nothing doesn't know it arrived. Save the words with their answer, and say the same in your conversation, with the number of notes and picture comments:
+
+   ```bash
+   picks reply <topic> <<'EOF'
+   Got it: a message each morning. The first one comes January 1.
+   EOF
+   ```
+
+   Always this way, with the quotes around `EOF`. Anywhere else the shell changes your words: "$12,500" becomes "2,500", and what is in backticks runs.
+4. Open every cut-out before acting on its comment. When one changes what you understood, correct your words the same way. Unanswered questions stay open.
+5. When that work is done, add it to the same answer, with `picks reply <topic> --did <<'EOF'`.
 
 What each answer means:
 

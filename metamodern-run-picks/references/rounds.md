@@ -51,13 +51,21 @@ Then:
 
 ### What you say back
 
-`record --reply "…"` saves what you understood and do next, and `picks reply <topic> --did "…"` what you did about it later. Each is plain text of up to 240 characters. `picks reply <topic> "…"` writes or corrects the first one.
+`picks reply <topic>` saves what you understood and do next, and `picks reply <topic> --did` what you did about it later. Each is plain text of up to 240 characters. Saying it again corrects it. The words come in on standard input:
+
+```bash
+picks reply <topic> --did <<'EOF'
+The first message is set up.
+EOF
+```
+
+Keep the quotes around `EOF`. Then amounts, backticks and apostrophes arrive as you wrote them. Words on the command line are refused, because a shell may already have changed them. `picks record <topic> --seq=<revision> --reply <<'EOF'` records and saves them in one go.
 
 - The words belong to the answer you recorded last, or to the one `--seq` names. An answer the person changes afterward starts without them, and the old words stay with the old answer.
 - An answer that isn't recorded gets none. When a newer one has been sent, read and record that first.
 - They are kept with the receipts, never in `answers.json`. They are no answer and no decision, and an answer in progress never changes because of them.
 
-Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `reply` and `did`, each with `text` and `at`. It is in `/data` for the answer shown, in the rows of `/_home` and `/_list` for the last one sent, and in `/round`. `/stamp` has a short `received` that changes with it. No other stamp does.
+Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `reply` and `did`, each with `text` and `at`. It is in `/data` for the answer shown, in the rows of `/_home` and `/_list` for the last one sent, in the rows of `/_decisions` for the answer each is about, and in `/round`. Something the person let go of has none there. `/stamp` has a short `received` that changes with it. No other stamp does.
 
 ### Looks good
 

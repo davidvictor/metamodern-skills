@@ -3,8 +3,8 @@
 ## 1.45.0 — 2026-12-31
 
 - `metamodern-run-picks` 0.14.0: the person hears at once that their answer arrived, and what happens next.
-  - **`picks record --reply "…"`** saves one or two sentences with the exact answer: what the agent understood and does next. Without it, the last line of `record` asks for them. `picks reply` writes or corrects them later, and `--did` adds what was done. Up to 240 characters each. Tests: PD-29, PD-30.
-  - **`received`** has them, with the time the answer was recorded, also for old answers. It is in `/data`, `/_home`, `/_list` and `/round`, and short in `/stamp`. No stamp or check that an answer depends on changes with it. Picks' own page shows the words under Recorded. Tests: PD-29, PG-13.
+  - **`picks reply`** saves one or two sentences with the exact answer: what the agent understood and does next. `record` ends by asking for them, with the command. `--did` adds later what was done. Up to 240 characters each. They come in on standard input only, so a shell can't change an amount or run what is in backticks. Tests: PD-29 to PD-31.
+  - **`received`** has them, with the time the answer was recorded, also for old answers. It is in `/data`, `/_home`, `/_list`, `/_decisions` and `/round`, and short in `/stamp`. No stamp or check that an answer depends on changes with it. Picks' own page shows the words under Recorded. Tests: PD-29, PG-13.
   - **A choice in a plan can be only words.** It no longer needs a picture or a drawing. `picks check` says when a drawing shows only on Picks' own page, and the guide says what to use instead. The example uses words and plain steps. Test: PR-11.
 
 ## 1.44.0 — 2026-12-31
