@@ -1,3 +1,4 @@
+import './own-temp.mjs';
 import { studioSource } from './studio-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

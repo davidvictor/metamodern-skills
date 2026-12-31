@@ -1,6 +1,7 @@
 // Review set tests (no browser): review.json validation, the status-to-row mapping, set commands, lock briefs,
 // waits_on build groups, archive moves and exploration canvases. Renders are stood in for by a render report
 // with real file hashes and small pictures; the render check's own tests cover rendering.
+import './own-temp.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';

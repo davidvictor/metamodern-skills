@@ -3,6 +3,7 @@
 // canvas asks for a reload; `canvas build` builds, checks and applies heights in one command; and a watch re-checks
 // what changes. The keys and kit references are tested without a browser; the rest needs the tooling, as in
 // canvas-render-check.test.mjs (CANVAS_BROWSER_TESTS=required makes a missing tooling fail).
+import './own-temp.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';

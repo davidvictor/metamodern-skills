@@ -1,5 +1,6 @@
 // Board builder tests (no browser): board shells, layout, determinism, heights, what a build may touch, and the
 // render check's theme variants.
+import './own-temp.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';

@@ -3,6 +3,7 @@
 // viewer's comment routes. CM-10 runs the viewer in headless Chromium: pick an element in comment mode, the comment
 // file, Send all to agent with a listening command, the agent's reply, resolve and reopen, and re-attachment after
 // the board is regenerated (moved in the layout, and removed). It needs the tooling (see canvas-runtime.test.mjs).
+import './own-temp.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';

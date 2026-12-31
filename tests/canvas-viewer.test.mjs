@@ -2,6 +2,7 @@
 // report, server routing and resolution (path traversal, live kits, blobs, host names) and the server-sent
 // events. VW-10 onwards run the viewer in headless Chromium on a copy of the fixture project with the
 // fixture kit built twice, pinned and "live"; they need the tooling (see canvas-runtime.test.mjs).
+import './own-temp.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';

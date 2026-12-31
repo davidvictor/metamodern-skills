@@ -2,6 +2,7 @@
 // a legacy kit (React 18.3.1 from the runtime) and the board side of the viewer messages.
 // Needs the tooling: node metamodern-work-on-canvases/scripts/tooling.mjs install --browser
 // Without it these tests are skipped, unless CANVAS_BROWSER_TESTS=required (CI), when they fail.
+import './own-temp.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
