@@ -199,10 +199,11 @@ test("PY-10 a tap with two fingers reaches the player however they land and lift
     const other = kind => page.evaluate(async kind => {
       const el = document.getElementById("t"), finger = (identifier, x) => new Touch({ identifier, target: el, clientX: x, clientY: 100 }), a = finger(7, 100), b = finger(8, 200), before = window.got, rest = ms => new Promise(done => setTimeout(done, ms))
       const fire = (type, touches, changedTouches) => el.dispatchEvent(new TouchEvent(type, { touches, changedTouches, bubbles: true, cancelable: true }))
-      fire("touchstart", [a], [a]); if (kind === "together") fire("touchend", [], [a]); await rest(400)
-      if (kind === "together") fire("touchstart", [a, b], [a, b]); fire("touchstart", [a, b], [b]); fire("touchend", [b], [a]); fire("touchend", [], [b])
+      fire("touchstart", [a], [a]); if (kind !== "held") fire("touchend", [], [a]); await rest(400)
+      if (kind !== "held") fire("touchstart", [a, b], [a, b]); if (kind !== "once") fire("touchstart", [a, b], [b]); fire("touchend", [b], [a]); fire("touchend", [], [b])
       await rest(30); return window.got - before
     }, kind)
-    assert.deepEqual([await other("together"), await other("held"), await other("together")], [1, 0, 1])
+    // The browser may say it once for both, or again for the second.
+    assert.deepEqual([await other("once"), await other("together"), await other("held"), await other("once")], [1, 1, 0, 1])
   } finally { await here.close(); process.env.HOME = sandbox.home }
 })

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { execFile, execFileSync, spawnSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -153,6 +154,8 @@ test("PP-11 only one writer gets in after another was cut off, however many come
     const [dir, at] = process.argv.slice(1), inside = dir + "/inside", rest = ms => new Promise(done => setTimeout(done, ms))
     while (Date.now() < Number(at)); // all at the same moment
     for (let i = 0; i < 400; i++) try { await exclusive(dir, async () => { fs.closeSync(fs.openSync(inside, "wx")); await rest(4); fs.unlinkSync(inside) }); break } catch (error) { if (!/Another writer/.test(error.message)) { console.log(error.message); process.exit(1) } await rest(5) }`
+  // Nobody ever sees a claim without its owner's number, so none can be taken for one that was cut off.
+  const nameless = [], look = setInterval(() => { try { if (readFileSync(path.join(dir, ".picks-write"), "utf8") === "") nameless.push(1) } catch { /* nobody has it now */ } }, 0)
   try {
     for (let round = 0; round < 6; round++) {
       await fs.writeFile(path.join(dir, ".picks-write"), String(gone))
@@ -160,7 +163,8 @@ test("PP-11 only one writer gets in after another was cut off, however many come
       assert.deepEqual(all, Array(8).fill(""), "round " + round)
       assert.deepEqual(await fs.readdir(dir), [])
     }
-  } finally { await fs.rm(dir, { recursive: true, force: true }) }
+    assert.equal(nameless.length, 0)
+  } finally { clearInterval(look); await fs.rm(dir, { recursive: true, force: true }) }
 })
 
 test("PP-12 one folder that clashes under two names is listed under both", async () => {

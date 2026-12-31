@@ -443,6 +443,7 @@ export function load(first: boolean): Promise<void> {
       if (JSON.stringify(pending) === JSON.stringify(S.cur)) clearDraft(local.seq);
       else {
         if (S.recipient) S.recipient.delivery = null;
+        S.received = null; // It was about the answer that was sent, not this one.
         S.cur = pending; S.wrote = { ...local.prints };
         lastSeq = local.seq;
         // Older local copies had no base version. Keep them available to copy, never replay them blindly.
