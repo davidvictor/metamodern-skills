@@ -9,7 +9,7 @@
  *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, was, message }] } */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, readdir, readlink, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pictureFile } from './routes.mjs';
 import { answered, marksOf, picturesOf } from './rules.mjs';
@@ -55,6 +55,29 @@ export function samePrint(a, b) {
 export async function lostOf(home, q) {
   const each = await Promise.all([...picturesOf(q).keys()].map(async img => { const file = pictureFile(home, img); return file && await access(file, constants.R_OK).then(() => true, () => false) ? null : img; }));
   return each.filter(Boolean);
+}
+/** Where drives show up. A test can name a folder of its own. */
+const DRIVES = () => (process.env.PICKS_DRIVES ? [process.env.PICKS_DRIVES] : ['/Volumes', '/media', '/mnt', '/run/media']);
+/** Whether a file can't be opened only because its drive isn't connected. Then nothing is lost, and nobody has to do anything.
+ * It follows the links by hand, because the end of one can't be asked for while the drive is away. */
+export async function driveAway(file) {
+  let at = path.resolve(file);
+  for (let links = 0; links < 40; links++) {
+    const parts = at.split(path.sep).slice(1);
+    let here = path.sep, next = null;
+    for (const [i, part] of parts.entries()) {
+      here = path.join(here, part);
+      const found = await lstat(here).catch(error => error);
+      const drives = DRIVES().includes(path.dirname(here)) || path.dirname(path.dirname(here)) === '/run/media';
+      if (found instanceof Error) return found.code === 'ENOENT' && drives;
+      // macOS can leave an empty folder where a drive was. It is then on the same drive as the folder around it.
+      if (path.dirname(here) === '/Volumes' && found.isDirectory() && found.dev === (await stat('/Volumes')).dev) return true;
+      if (found.isSymbolicLink()) { next = path.resolve(path.dirname(here), await readlink(here), ...parts.slice(i + 1)); break; }
+    }
+    if (!next) return false;
+    at = next;
+  }
+  return false;
 }
 /** The finished work in the round on the page now. */
 export const looksNow = set => (set.questions ?? []).filter(q => q.kind === 'look' && !q.replacedBy && (q.round ?? 1) === (set.round ?? 1));
@@ -130,7 +153,7 @@ export function lookRows(id, set, answers) {
 /** Tells the conversation that asked, once for everything tapped within the hold. It compares what the conversation was told with what is
  * marked now, so an undo in time sends nothing, and a later one says the thing is open again.
  * `inTopic(id, work)` runs work in the topic's own save queue and gives it { home, set, answers }, or null when the topic has gone.
- * `held()` gives [{ id, round }] for every topic with finished work that is off the list because a picture is missing. */
+ * `held(clock)` gives [{ id, round }] for every topic with finished work that is off the list because a picture is missing. */
 export function tellerFor(project, delivery, inTopic, held = async () => []) {
   const requests = path.join(project.state, 'requests'), due = new Map(), owed = new Map();
   const fileOf = (id, round) => path.join(requests, id, String(round), 'looks.json');
@@ -198,8 +221,9 @@ export function tellerFor(project, delivery, inTopic, held = async () => []) {
       if (last && !(await delivery.where(id, Number(round), last.seq)).delivery && await delivery.owned(id, Number(round))) { owed.set(id + '\n' + round, last.seq); if (!kept.due) due.set(id + '\n' + round, 0); }
     }
   })().catch(error => { found = null; console.error(new Date().toISOString(), 'looks', error.message); });
-  /** The conversation hears once about finished work the person can't see, after it has been so for a while. A drive that is away for a moment sets nothing
-   * off, and neither does a computer that slept: only time this server watched counts. What it said is written down first, so it is never said twice. */
+  /** The conversation hears once about finished work the person can't see because a picture is gone, after it has been so for a while. A drive that isn't
+   * connected sets nothing off however long, and neither does a computer that slept: only time this server watched counts. What it said is written down
+   * first, so it is never said twice. */
   const AFTER = () => Number(process.env.PICKS_LOST_AFTER) || 600_000, since = new Map();
   let watched = 0;
   async function missed(clock) {
@@ -208,12 +232,12 @@ export function tellerFor(project, delivery, inTopic, held = async () => []) {
     if (clock - watched > every * 4) since.clear();
     watched = clock;
     const seen = new Set();
-    for (const { id, round } of await held()) if (await delivery.owned(id, round)) {
+    for (const { id, round } of await held(clock)) if (await delivery.owned(id, round)) {
       const send = await inTopic(id, async it => {
         if (!it || (it.set.round ?? 1) !== round || it.set.done || it.set.parked) return null;
         const kept = await read(id, round) ?? { told: {}, sends: [] }, ready = [];
         for (const q of looksNow(it.set)) {
-          const files = await lostOf(it.home, q), key = [id, round, q.id].join('\n');
+          const lost = await lostOf(it.home, q), away = await Promise.all(lost.map(img => { const file = pictureFile(it.home, img); return file && driveAway(file); })), files = lost.filter((_, i) => !away[i]), key = [id, round, q.id].join('\n');
           if (!files.length || lookedAt(q, it.answers, await printOf(it.home, q))) continue;
           seen.add(key); if (!since.has(key)) since.set(key, clock);
           if (clock - since.get(key) >= AFTER() && !kept.lost?.told.includes(q.id)) ready.push({ q, files });

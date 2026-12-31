@@ -158,10 +158,15 @@ export function site(project, onPhone = phonePictures()) {
     return { canceled };
   });
   /** The topic as it is saved now, for work that has to come after every save before it. */
+  let listed = { at: -Infinity, missing: [] };
   const teller = tellerFor(project, delivery, async (id, work) => {
     const found = topic(id);
     return found ? enqueue(id, found.dir, async () => work({ home: found.home, set: await readJSON(path.join(found.dir, 'questions.json')), answers: await savedAnswers(found.dir) })) : work(null);
-  }, async () => (await listAll()).list.filter(row => row.missing).map(({ id, round }) => ({ id, round })));
+  }, async clock => {
+    // Someone has usually just asked for the list. A topic that lost a picture since is found a minute later.
+    if (!(Math.abs(clock - listed.at) < 60_000)) await listAll();
+    return listed.missing;
+  });
   /** Changes when a picture of finished work in this round does, so an open page draws it again. */
   const shownStamp = (home, set) => looksNow(set).flatMap(q => [...picturesOf(q).keys()]).map(img => { const file = pictureFile(home, img); return `${img}=${(file && pictureStamp(file)) ?? ''}`; }).join();
   /** What every picture of the round looked like when it was sent, so a later reader can tell whether one has changed. */
@@ -323,6 +328,7 @@ export function site(project, onPhone = phonePictures()) {
     for (let i = 0; i < all.length; i += 12) {
       list.push(...await Promise.all(all.slice(i, i + 12).map(t => rowOr(t, missed, once, base))));
     }
+    listed = { at: Date.now(), missing: list.filter(row => row?.missing).map(({ id, round }) => ({ id, round })) };
     return { list: list.filter(Boolean), missed };
   }
   /** Answers already read, by file, so only a changed topic is read again. */

@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from "node:module"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
+import { driveAway } from "../metamodern-run-picks/scripts/lib/looks.mjs"
 import { startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
@@ -29,7 +30,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   server.close(); server = null
-  for (const key of [...Object.keys(sandbox.env), "PICKS_LOOK_HOLD", "PICKS_LOST_AFTER"]) if (saved[key] === undefined) delete process.env[key]
+  for (const key of [...Object.keys(sandbox.env), "PICKS_LOOK_HOLD", "PICKS_LOST_AFTER", "PICKS_DRIVES"]) if (saved[key] === undefined) delete process.env[key]
   Object.assign(process.env, saved)
   await fs.rm(sandbox.home, { recursive: true, force: true })
 })
@@ -506,4 +507,22 @@ test("PL-23 the conversation hears once that a picture is missing, after a while
   await fs.rm(path.join(topic, "img/pay.svg")); for (let m = 242; m < 254; m++) await at(m); const all = await told(); assert.equal(all.length, 2); assert.match(all[1].message, /Paying/); assert.doesNotMatch(all[1].message, /The cart/)
   // A tap on the way isn't lost by it, and the page never says the message is about a look.
   assert.equal((await looks()).cart.telling, null)
+})
+
+test("PL-24 a drive that isn't connected keeps its pictures off the list and tells nobody, and a file gone from one that is there is told", async () => {
+  process.env.PICKS_LOST_AFTER = "600000"; const drives = path.join(sandbox.home, "drives"), drive = path.join(drives, "Work"), t0 = Date.now(); process.env.PICKS_DRIVES = drives
+  await fs.mkdir(path.join(drive, "shots"), { recursive: true }); await fs.writeFile(path.join(drive, "shots/cart.svg"), svg("teal")); await fs.writeFile(path.join(drive, "shots/pay.svg"), svg("navy"))
+  // One is a link to the file, the other goes through a linked folder. Both ways are used.
+  const cart = path.join(topic, "img/cart.svg"); await fs.rm(cart); await fs.symlink(path.join(drive, "shots/cart.svg"), cart)
+  await fs.symlink(path.join(drive, "shots"), path.join(topic, "far")); await write({ ...await read(), questions: (await read()).questions.map(q => (q.id === "pay" ? { ...q, pictures: [{ img: "far/pay.svg" }] } : q)) })
+  const list = async () => { const { look, missing } = await row(); return [look, missing] }, from = async (a, b) => { for (let m = a; m < b; m++) await server.pages.teller.beat(t0 + m * 60_000); await server.pages.delivery.settled(); return (await told()).length }
+  const written = async () => { try { return JSON.parse(await fs.readFile(path.join(loadProject(root).state, "requests/sheet/1/looks.json"), "utf8")).lost } catch { return undefined } }
+  assert.deepEqual([await list(), await driveAway(cart)], [[2, undefined], false])
+  await fs.rename(drive, drive + " unplugged"); assert.deepEqual([await list(), await driveAway(cart), await driveAway(path.join(topic, "far/pay.svg"))], [[0, 2], true, true])
+  assert.equal(await from(1, 90), 0); assert.equal(await written(), undefined, "nothing is used up")
+  // Connected again with one file gone: that one is told, after its own ten minutes, and only that one.
+  await fs.rename(drive + " unplugged", drive); await fs.rm(path.join(drive, "shots/cart.svg")); assert.deepEqual([await list(), await driveAway(cart)], [[1, 1], false])
+  assert.equal(await from(90, 100), 0); assert.equal(await from(100, 102), 1); const [{ message }] = await told(); assert.match(message, /"The cart" \(img\/cart\.svg\)/); assert.doesNotMatch(message, /Paying/)
+  // A plain file, a folder that is gone and a link in a circle are no drive.
+  await fs.symlink(path.join(topic, "round"), path.join(topic, "round")); for (const f of ["img/none.svg", "nowhere/a.svg", "round/a.svg"]) assert.equal(await driveAway(path.join(topic, f)), false, f)
 })

@@ -93,7 +93,7 @@ Nobody can judge finished work they can't see, so Picks keeps it off the list wh
 
 - A row in `/_home` and `/_list` has `missing`, how many are held back like that. They aren't in `look` or `lookAgain`. In `/data` such a thing has `missing: true` in `looks`, and `/stamp` has their names in `missing`. It counts as neither seen nor removed.
 - It is back by itself at the next look once every picture opens.
-- The conversation that asked gets one message after ten minutes, never a second one for the same thing. Put the file back, or show the work again. Pictures that Git leaves out don't come along to another computer.
+- When a file is gone, the conversation that asked gets one message after ten minutes, never a second one for the same thing. A drive that isn't connected brings none, however long. Put the file back, or show the work again. Pictures that Git leaves out don't come along to another computer.
 
 - `{"to": "removed", "round": 2, "prints": {"<question>": "<print>"}}` takes one or several finished things off. `prints` is what the person saw, from `looks` in `/data`. The answer names what went in `done`, and what stayed because it had changed in `changed`. `{"to": "back", …}` with the same shape puts them back. It is marked `removed`, which says nothing about whether they liked it. A new version comes up again.
 - `/cancel` takes `expectedSeq`, `stamp` and `expectedCanceled`, as sending an answer does, and refuses with `409` when something changed since. Finished work beside a canceled answer stays on the list.
