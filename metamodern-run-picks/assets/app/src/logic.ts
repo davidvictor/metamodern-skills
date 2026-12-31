@@ -70,7 +70,7 @@ export function glance(q: Question, c: Cur): { glyph: Glyph; label: string } {
 }
 
 /** Each finished thing in this round: what it shows now, whether it was looked at, and where the message about it is. */
-export type Look = { print: string; looked: { at: string; how: "good" | "comment" | "answered" | "cleared" | "removed" } | null; before?: { at: string; how: "good" | "comment" } | null; telling: "soon" | "sent" | "waiting" | "unconfirmed" | null };
+export type Look = { missing?: boolean; print: string; looked: { at: string; how: "good" | "comment" | "answered" | "cleared" | "removed" } | null; before?: { at: string; how: "good" | "comment" } | null; telling: "soon" | "sent" | "waiting" | "unconfirmed" | null };
 export type Looks = Record<string, Look>;
 /** What became of a finished thing from a round that has passed. */
 export function lookWord(q: Question, A: Answers): string {

@@ -192,7 +192,7 @@ const commands = {
     console.log(linkTo(project, (await ensureRunning(project)).port, id));
   },
   async open() {
-    const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions, picturesOf } = await import('./lib/rules.mjs'), { looksNow, lookedAt, printOf } = await import('./lib/looks.mjs'), { pictureFile } = await import('./lib/routes.mjs');
+    const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions } = await import('./lib/rules.mjs'), { looksNow, lookedAt, lostOf, printOf } = await import('./lib/looks.mjs');
     const { deliveryFor } = await import('./lib/delivery.mjs'), delivery = deliveryFor(project);
     const all = id ? [topicIn(project)] : [...findTopics(project).topics.values()], gone = [], lost = [];
     let sets = 0, total = 0;
@@ -203,9 +203,8 @@ const commands = {
       gone.push(...canceledLately(topic, set, answers, id ? Infinity : 7));
       // What still waits for them and has lost a picture since. A look they already dealt with waits for nothing.
       for (const q of [...open.filter(q => q.kind !== 'look'), ...looksNow(set)]) {
-        if (q.kind === 'look' && lookedAt(q, answers, await printOf(home, q))) continue;
-        const without = [...picturesOf(q).keys()].filter(img => { const at = pictureFile(home, img); return !at || !existsSync(at); });
-        if (without.length) lost.push(`  - ${q.title} (${topic}): ${without.join(', ')}`);
+        const without = await lostOf(home, q);
+        if (without.length && !(q.kind === 'look' && lookedAt(q, answers, await printOf(home, q)))) lost.push(`  - ${q.title} (${topic}): ${without.join(', ')}`);
       }
       if (!open.length) continue;
       sets++; total += open.length;

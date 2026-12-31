@@ -25,7 +25,7 @@ export async function toRemove(id: string, look: boolean): Promise<Canceling | n
   const d = await r.json() as { stamp: string; questions: QuestionSet & { ask?: unknown }; answers: Answers; looks: Looks; recipient?: { name: string; delivery?: string | null } | null };
   const round = d.questions.round ?? 1, saved = d.answers.rounds?.[round], name = plain(d.questions.title || id), titles = new Map(d.questions.questions.map(q => [q.id, plain(q.title)]));
   if (look) {
-    const prints = Object.fromEntries(Object.entries(d.looks).filter(([, l]) => !l.looked).map(([q, l]) => [q, l.print])), ids = Object.keys(prints);
+    const prints = Object.fromEntries(Object.entries(d.looks).filter(([, l]) => !l.looked && !l.missing).map(([q, l]) => [q, l.print])), ids = Object.keys(prints);
     return ids.length ? { id, round, look, count: ids.length, title: ids.length === 1 ? titles.get(ids[0]) ?? name : name, shown: { stamp: d.stamp, prints } } : null;
   }
   const open = openQuestions(d.questions, d.answers), unsent = !!d.recipient && !d.recipient.delivery && hasFeedback(saved) && !canceledAt(d.answers, roundKey(round));

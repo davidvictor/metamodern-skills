@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from "node:module"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
+import { driveAway } from "../metamodern-run-picks/scripts/lib/looks.mjs"
 import { startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
@@ -29,7 +30,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   server.close(); server = null
-  for (const key of [...Object.keys(sandbox.env), "PICKS_LOOK_HOLD"]) if (saved[key] === undefined) delete process.env[key]
+  for (const key of [...Object.keys(sandbox.env), "PICKS_LOOK_HOLD", "PICKS_LOST_AFTER", "PICKS_DRIVES"]) if (saved[key] === undefined) delete process.env[key]
   Object.assign(process.env, saved)
   await fs.rm(sandbox.home, { recursive: true, force: true })
 })
@@ -458,7 +459,7 @@ test("PL-21 finished work whose picture is missing can go, never as liked, and i
   const gone = await away("removed", ["cart"]); assert.deepEqual([gone.status, gone.data.done, gone.data.looks.cart.looked.how, (await row()).look], [200, ["cart"], "removed", 1])
   const [listed] = (await get("_looked")).rows; assert.deepEqual([listed.how, listed.print, listed.opens], ["removed", undefined, undefined]); assert.doesNotMatch(await open(), /The cart/)
   // Undo, and again.
-  assert.deepEqual((await away("back", ["cart"])).data.done, ["cart"]); assert.equal((await row()).look, 2); assert.deepEqual((await away("removed", ["cart"])).data.done, ["cart"])
+  assert.deepEqual((await away("back", ["cart"])).data.done, ["cart"]); assert.deepEqual([(await row()).look, (await row()).missing], [1, 1]); assert.deepEqual((await away("removed", ["cart"])).data.done, ["cart"])
   // The old picture or another one: either way it is shown again, and it was never looked at.
   await fs.rename(kept, cart); assert.deepEqual([(await row()).look, (await row()).lookAgain, (await looks()).cart.looked, (await looks()).cart.before], [2, 0, null, null])
   await fs.rename(cart, kept); assert.equal((await row()).look, 1); await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 2)
@@ -468,4 +469,83 @@ test("PL-21 finished work whose picture is missing can go, never as liked, and i
   const { print: seen } = (await looks()).cart; await fs.rm(cart); assert.deepEqual((await away("removed", [], { prints: { cart: seen } })).data.done, ["cart"])
   await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 1); await fs.writeFile(cart, svg("navy")); assert.equal((await row()).look, 2)
   await beat(); assert.equal((await told()).length, 0, "nobody was told")
+})
+
+test("PL-22 finished work with a missing picture is off the list, counts as nothing, and is back by itself", async () => {
+  const cart = path.join(topic, "img/cart.svg"), pay = path.join(topic, "img/pay.svg"), kept = cart + ".away", list = async () => { const { look, lookAgain, missing } = await row(); return [look, lookAgain, missing] }, stamp = async () => (await get("sheet/stamp")).missing
+  assert.deepEqual([await list(), await stamp(), "missing" in (await looks()).cart], [[2, 0, undefined], "", false])
+  await fs.rename(cart, kept); const one = (await looks()).cart
+  assert.deepEqual([await list(), await stamp(), one.missing, one.looked, one.before, (await looks()).pay.missing], [[1, 0, 1], "cart", true, null, null, undefined])
+  // Another one in its place: the count is the same, and the stamp is not.
+  await fs.rename(pay, pay + ".away"); await fs.rename(kept, cart); assert.deepEqual([await list(), await stamp()], [[1, 0, 1], "pay"])
+  // None left to look at: the zero is said.
+  await fs.rename(cart, kept); assert.deepEqual([await list(), await stamp(), (await row()).needs], [[0, 0, 2], "cart,pay", 1])
+  assert.equal((await get("_list"))[0].missing, 2)
+  // An answer beside it takes nothing along, and a missing picture never keeps a question away.
+  await write({ ...await read(), questions: (await read()).questions.map(q => (q.id === "color" ? { ...q, pictures: [{ img: "img/none.svg" }] } : q)) })
+  assert.deepEqual([(await row()).open, (await row()).missing], [1, 2]); const all = await looks()
+  await answer(10, 0, { picks: { color: "a" }, prints: { cart: all.cart.print, pay: all.pay.print } }); await sendIt(10); assert.equal((await read("answers")).looked, undefined)
+  await fs.rename(kept, cart); await fs.rename(pay + ".away", pay); assert.deepEqual([await list(), await stamp(), (await looks()).cart.looked], [[2, 0, undefined], "", null])
+  // One they liked before it went missing is dealt with. A finished topic asks for nothing.
+  await tap("cart"); await fs.rename(cart, kept); assert.deepEqual([await list(), await stamp(), (await looks()).cart.missing], [[1, 0, undefined], "", undefined])
+  await fs.rm(pay); await write({ ...await read(), done: true }); assert.deepEqual(await list(), [0, 0, undefined])
+})
+
+test("PL-23 the conversation hears once that a picture is missing, after a while, and not for a moment or a sleep", async () => {
+  process.env.PICKS_LOST_AFTER = "600000"; const min = 60_000, cart = path.join(topic, "img/cart.svg"), kept = cart + ".away", t0 = Date.now()
+  const at = async m => { await server.pages.teller.beat(t0 + m * min); await server.pages.delivery.settled(); return (await told()).length }
+  assert.equal(await at(0), 0); await fs.rename(cart, kept)
+  for (const m of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) assert.equal(await at(m), 0, "minute " + m)
+  // Back for a moment: it starts over.
+  await fs.rename(kept, cart); await at(11); await fs.rename(cart, kept); for (let m = 12; m < 20; m++) assert.equal(await at(m), 0)
+  // The computer slept: that is no time anybody watched.
+  assert.equal(await at(200), 0); for (let m = 201; m < 210; m++) assert.equal(await at(m), 0)
+  assert.equal(await at(210), 1); const [{ message }] = await told()
+  assert.match(message, /Sam can't see finished work you showed in "The sheet".*"The cart" \(img\/cart\.svg\).*no answer and no "Looks good".*once/); assert.doesNotMatch(message, /Paying|approve/)
+  // Never again for it, also after a restart and when it comes and goes. Another one is news.
+  for (let m = 211; m < 226; m++) await at(m); await fs.rename(kept, cart); await at(226); await fs.rename(cart, kept); await open(); for (let m = 227; m < 242; m++) await at(m); assert.equal((await told()).length, 1)
+  await fs.rm(path.join(topic, "img/pay.svg")); for (let m = 242; m < 254; m++) await at(m); const all = await told(); assert.equal(all.length, 2); assert.match(all[1].message, /Paying/); assert.doesNotMatch(all[1].message, /The cart/)
+  // A tap on the way isn't lost by it, and the page never says the message is about a look.
+  assert.equal((await looks()).cart.telling, null)
+})
+
+test("PL-24 a drive that isn't connected keeps its pictures off the list and tells nobody, and a file gone from one that is there is told", async () => {
+  process.env.PICKS_LOST_AFTER = "600000"; const drives = path.join(sandbox.home, "drives"), drive = path.join(drives, "Work"), t0 = Date.now(); process.env.PICKS_DRIVES = drives
+  await fs.mkdir(path.join(drive, "shots"), { recursive: true }); await fs.writeFile(path.join(drive, "shots/cart.svg"), svg("teal")); await fs.writeFile(path.join(drive, "shots/pay.svg"), svg("navy"))
+  // One is a link to the file, the other goes through a linked folder. Both ways are used.
+  const cart = path.join(topic, "img/cart.svg"); await fs.rm(cart); await fs.symlink(path.join(drive, "shots/cart.svg"), cart)
+  await fs.symlink(path.join(drive, "shots"), path.join(topic, "far")); await write({ ...await read(), questions: (await read()).questions.map(q => (q.id === "pay" ? { ...q, pictures: [{ img: "far/pay.svg" }] } : q)) })
+  const list = async () => { const { look, missing } = await row(); return [look, missing] }, from = async (a, b) => { for (let m = a; m < b; m++) await server.pages.teller.beat(t0 + m * 60_000); await server.pages.delivery.settled(); return (await told()).length }
+  const written = async () => { try { return JSON.parse(await fs.readFile(path.join(loadProject(root).state, "requests/sheet/1/looks.json"), "utf8")).lost } catch { return undefined } }
+  assert.deepEqual([await list(), await driveAway(cart)], [[2, undefined], false])
+  await fs.rename(drive, drive + " unplugged"); assert.deepEqual([await list(), await driveAway(cart), await driveAway(path.join(topic, "far/pay.svg"))], [[0, 2], true, true])
+  assert.equal(await from(1, 90), 0); assert.equal(await written(), undefined, "nothing is used up")
+  // Connected again with one file gone: that one is told, after its own ten minutes, and only that one.
+  await fs.rename(drive + " unplugged", drive); await fs.rm(path.join(drive, "shots/cart.svg")); assert.deepEqual([await list(), await driveAway(cart)], [[1, 1], false])
+  assert.equal(await from(90, 100), 0); assert.equal(await from(100, 102), 1); const [{ message }] = await told(); assert.match(message, /"The cart" \(img\/cart\.svg\)/); assert.doesNotMatch(message, /Paying/)
+  // A plain file, a folder that is gone and a link in a circle are no drive.
+  await fs.symlink(path.join(topic, "round"), path.join(topic, "round")); for (const f of ["img/none.svg", "nowhere/a.svg", "round/a.svg"]) assert.equal(await driveAway(path.join(topic, f)), false, f)
+})
+
+test("PL-25 a missing picture is told once whatever is tapped after it, and one that could not be handed over goes later", async () => {
+  process.env.PICKS_LOST_AFTER = "600000"; const t0 = Date.now(), lost = async () => (await told()).filter(c => /can't see finished work/.test(c.message)).length
+  const from = async (a, b) => { for (let m = a; m < b; m++) await server.pages.teller.beat(t0 + m * 60_000); await server.pages.delivery.settled(); return lost() }
+  await fs.rm(path.join(topic, "img/cart.svg")); const { delivery } = server.pages, { tell } = delivery; let tries = 0
+  delivery.tell = async () => { tries++; throw Error("no room") }; assert.equal(await from(1, 14), 0); assert.ok(tries >= 2, "it tries again by itself"); delivery.tell = tell
+  assert.equal(await from(14, 16), 1)
+  // A tap on something else rewrites the same file.
+  await tap("pay"); await wait(300); assert.equal(await from(16, 30), 1); assert.equal((await told()).length, 2); await tap("pay", "back"); await wait(300); assert.equal(await from(30, 45), 1)
+  // Written down and cut off before it went: the next server sends it, once.
+  await fs.rm(path.join(topic, "img/pay.svg")); server.pages.delivery.tell = async () => { throw Error("cut off") }; await from(45, 58); await open(); assert.equal(await from(58, 60), 2); await open(); assert.equal(await from(60, 75), 2)
+})
+
+test("PL-26 whether a drive is away is read right on other systems and when a drive won't answer", async () => {
+  for (const f of ["/Volumes/No Such Drive/a.png", "/media/someone/No Such Drive/a.png", "/run/media/someone/No Such Drive/a.png", "/mnt/no-such-drive/a.png"]) assert.equal(await driveAway(f), true, f)
+  assert.equal(await driveAway(path.join(topic, "img/none.svg")), false)
+  if (process.getuid?.() === 0) return
+  const drives = path.join(sandbox.home, "drives"), shut = path.join(drives, "Work/shut"); process.env.PICKS_DRIVES = drives; await fs.mkdir(shut, { recursive: true }); await fs.writeFile(path.join(shut, "a.svg"), svg("red")); await fs.writeFile(path.join(drives, "Work/b.svg"), svg("red"))
+  // It is there and won't give the file out: nothing is lost. One that opens is not away.
+  await fs.chmod(path.join(drives, "Work/b.svg"), 0); await fs.chmod(shut, 0)
+  try { assert.deepEqual([await driveAway(path.join(shut, "a.svg")), await driveAway(path.join(drives, "Work/b.svg")), await driveAway(path.join(drives, "Work/gone.svg"))], [true, true, false]) } finally { await fs.chmod(shut, 0o700) }
+  assert.equal(await driveAway(path.join(shut, "a.svg")), false)
 })

@@ -1,6 +1,6 @@
 {
   "name": "metamodern-skills",
-  "version": "1.45.3",
+  "version": "1.46.0",
   "private": true,
   "type": "module",
   "scripts": {

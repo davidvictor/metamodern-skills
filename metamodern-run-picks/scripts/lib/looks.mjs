@@ -8,7 +8,8 @@
  *   answers.json   looked: { <question>: { print, at, how } }     rounds.<n>.prints: { <question>: print }
  *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, was, message }] } */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, lstat, mkdir, readFile, readdir, readlink, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pictureFile } from './routes.mjs';
 import { answered, marksOf, picturesOf } from './rules.mjs';
@@ -50,6 +51,37 @@ export function samePrint(a, b) {
   return one === two && (was === now || was === '?' || now === '?');
 }
 
+/** The pictures of one shown thing that can't be opened here now, such as one that was never copied to this computer or is on a drive that isn't here. */
+export async function lostOf(home, q) {
+  const each = await Promise.all([...picturesOf(q).keys()].map(async img => { const file = pictureFile(home, img); return file && await access(file, constants.R_OK).then(() => true, () => false) ? null : img; }));
+  return each.filter(Boolean);
+}
+/** Where drives show up. A test can name a folder of its own. */
+const DRIVES = () => (process.env.PICKS_DRIVES ? [process.env.PICKS_DRIVES] : ['/Volumes', '/media', '/mnt', '/run/media']);
+/** Whether a file can't be opened only because of its drive: it isn't connected, or doesn't answer or give it out. Then nothing is lost, and nobody has to do
+ * anything. It follows the links by hand, because the end of one can't be asked for while the drive is away. */
+export async function driveAway(file) {
+  let at = path.resolve(file);
+  for (let links = 0; links < 40; links++) {
+    const drives = DRIVES().find(d => at.startsWith(d + path.sep)), parts = at.split(path.sep).slice(1);
+    let here = path.sep, next = null, dev = null;
+    for (const [i, part] of parts.entries()) {
+      here = path.join(here, part);
+      const found = await lstat(here).catch(error => error);
+      if (found instanceof Error) {
+        if (!drives) return false;
+        if (!['ENOENT', 'ENOTDIR'].includes(found.code)) return true;
+        // A folder can stay behind where a drive was, and some systems have one per person. Whatever is there without a drive is on the same one as the folder around it.
+        return process.env.PICKS_DRIVES ? path.dirname(here) === drives : dev === null || dev === await lstat(drives).then(s => s.dev, () => dev);
+      }
+      dev = found.dev;
+      if (found.isSymbolicLink()) { next = path.resolve(path.dirname(here), await readlink(here), ...parts.slice(i + 1)); break; }
+    }
+    if (!next) return !!drives && access(at, constants.R_OK).then(() => false, () => true);
+    at = next;
+  }
+  return false;
+}
 /** The finished work in the round on the page now. */
 export const looksNow = set => (set.questions ?? []).filter(q => q.kind === 'look' && !q.replacedBy && (q.round ?? 1) === (set.round ?? 1));
 /** Everything that says someone looked at it, newest first, with the print it had then. */
@@ -80,11 +112,12 @@ export function lookedBefore(q, set, answers, print) {
   return last ? { at: last.at, how: last.how } : null;
 }
 /** How many still wait for a look, and how many of those were looked at in an earlier version. `looks` is [{ q, marks, before }], so a list row can
- * keep it without the topic. Pictures are read only where there is a mark. */
+ * keep it without the topic. Pictures are read only where there is a mark.
+ * Nobody can judge a thing whose picture is missing. It counts under `missing` instead, and comes back by itself once every picture opens. */
 export async function toLook(home, looks) {
-  const each = await Promise.all(looks.map(async ({ q, marks, before }) => { const print = marks.length ? await printOf(home, q) : undefined; return marks.some(m => samePrint(m.print, print)) ? null : { again: !!before(print) }; }));
-  const open = each.filter(Boolean);
-  return { look: open.length, lookAgain: open.filter(o => o.again).length };
+  const each = await Promise.all(looks.map(async ({ q, marks, before }) => { const print = marks.length ? await printOf(home, q) : undefined; return marks.some(m => samePrint(m.print, print)) ? null : (await lostOf(home, q)).length ? { missing: true } : { again: !!before(print) }; }));
+  const open = each.filter(e => e && !e.missing);
+  return { look: open.length, lookAgain: open.filter(o => o.again).length, missing: each.filter(e => e?.missing).length || undefined };
 }
 /** What toLook needs from one topic. */
 export const looksIn = (set, answers) => looksNow(set).map(q => ({ q, marks: marksFor(q, answers), before: print => lookedBefore(q, set, answers, print) }));
@@ -122,8 +155,9 @@ export function lookRows(id, set, answers) {
 
 /** Tells the conversation that asked, once for everything tapped within the hold. It compares what the conversation was told with what is
  * marked now, so an undo in time sends nothing, and a later one says the thing is open again.
- * `inTopic(id, work)` runs work in the topic's own save queue and gives it { home, set, answers }, or null when the topic has gone. */
-export function tellerFor(project, delivery, inTopic) {
+ * `inTopic(id, work)` runs work in the topic's own save queue and gives it { home, set, answers }, or null when the topic has gone.
+ * `held(clock)` gives [{ id, round }] for every topic with finished work that is off the list because a picture is missing. */
+export function tellerFor(project, delivery, inTopic, held = async () => []) {
   const requests = path.join(project.state, 'requests'), due = new Map(), owed = new Map();
   const fileOf = (id, round) => path.join(requests, id, String(round), 'looks.json');
   const read = async (id, round) => { try { return JSON.parse(await readFile(fileOf(id, round), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
@@ -174,11 +208,12 @@ export function tellerFor(project, delivery, inTopic) {
       for (const q of back) delete told[q.id];
       const next = { seq: Math.max(Date.now() * 1000, (rest.sends.at(-1)?.seq ?? 0) + 1), good: good.map(q => q.id), back: back.map(q => q.id), was: Object.fromEntries(shown.map(q => [q.id, rest.told[q.id] ?? null])), message: wording(it.set, good, back) };
       // Written down first. One that was cut off right here is found and sent by the next server.
-      await save(id, round, { told, sends: [...rest.sends, next] });
+      await save(id, round, { ...rest, told, sends: [...rest.sends, next] });
       return next;
     });
     if (send) await bring(send);
   }
+  const unsaid = new Map();
   /** What an earlier server left: taps still held, and a message written down and not sent. */
   let found = null;
   const resume = () => found ??= (async () => {
@@ -186,9 +221,51 @@ export function tellerFor(project, delivery, inTopic) {
       const [, id, round] = /^([^/\\]+)[/\\](\d+)[/\\]looks\.json$/.exec(file) ?? [];
       const kept = id && await read(id, Number(round)).catch(() => null), last = kept?.sends.at(-1);
       if (kept?.due) due.set(id + '\n' + round, kept.due);
+      for (const send of kept?.lost?.sends ?? []) if (!(await delivery.where(id, Number(round), send.seq)).delivery) unsaid.set(id + '\n' + round + '\n' + send.seq, { id, round: Number(round), send });
       if (last && !(await delivery.where(id, Number(round), last.seq)).delivery && await delivery.owned(id, Number(round))) { owed.set(id + '\n' + round, last.seq); if (!kept.due) due.set(id + '\n' + round, 0); }
     }
   })().catch(error => { found = null; console.error(new Date().toISOString(), 'looks', error.message); });
+  /** The conversation hears once about finished work the person can't see because a picture is gone, after it has been so for a while. A drive that isn't
+   * connected sets nothing off however long, and neither does a computer that slept: only time this server watched counts. What it said is written down
+   * first, so it is never said twice. */
+  const AFTER = () => Number(process.env.PICKS_LOST_AFTER) || 600_000, since = new Map();
+  let watched = 0;
+  /** One that could not be handed over goes at the next try, with the same number, so it never arrives twice. */
+  async function say() {
+    for (const [key, { id, round, send }] of [...unsaid]) try { await delivery.tell(id, round, send.seq, send.message); unsaid.delete(key); }
+    catch (error) { console.error(new Date().toISOString(), 'looks', id, error.message); }
+  }
+  async function missed(clock) {
+    const every = Math.min(60_000, AFTER() / 4);
+    if (clock - watched < every) return;
+    if (clock - watched > every * 4) since.clear();
+    watched = clock;
+    const seen = new Set();
+    for (const { id, round } of await held(clock)) try {
+      if (!await delivery.owned(id, round)) continue;
+      const send = await inTopic(id, async it => {
+        if (!it || (it.set.round ?? 1) !== round || it.set.done || it.set.parked) return null;
+        const kept = await read(id, round) ?? { told: {}, sends: [] }, ready = [];
+        for (const q of looksNow(it.set)) {
+          const lost = await lostOf(it.home, q), away = await Promise.all(lost.map(img => { const file = pictureFile(it.home, img); return file && driveAway(file); })), files = lost.filter((_, i) => !away[i]), key = [id, round, q.id].join('\n');
+          if (!files.length || lookedAt(q, it.answers, await printOf(it.home, q))) continue;
+          seen.add(key); if (!since.has(key)) since.set(key, clock);
+          if (clock - since.get(key) >= AFTER() && !kept.lost?.told.includes(q.id)) ready.push({ q, files });
+        }
+        if (!ready.length) return null;
+        const next = { seq: Math.max(Date.now() * 1000, (kept.sends.at(-1)?.seq ?? 0) + 1, (kept.lost?.sends.at(-1)?.seq ?? 0) + 1), message: lostWords(it.set, ready) };
+        await save(id, round, { ...kept, lost: { told: [...kept.lost?.told ?? [], ...ready.map(r => r.q.id)], sends: [...kept.lost?.sends ?? [], next] } });
+        return next;
+      });
+      if (send) unsaid.set(id + '\n' + round + '\n' + send.seq, { id, round, send });
+    } catch (error) { console.error(new Date().toISOString(), 'looks', id, error.message); }
+    for (const key of since.keys()) if (!seen.has(key)) since.delete(key);
+    await say();
+  }
+  const lostWords = (set, all) => `${project.person} can't see finished work you showed in "${set.title ?? ''}", in ${project.root}, because a picture of it can't be opened on this computer: `
+    + all.map(({ q, files }) => `"${String(q.title ?? q.id).replace(/\s+/g, ' ').slice(0, 120)}" (${files.slice(0, 4).join(', ')}${files.length > 4 ? ` and ${files.length - 4} more` : ''})`).join('; ')
+    + `. Picks keeps it off ${project.person}'s list until every picture of it opens, and then it is back by itself. Put the file where it was, or show the work again in a new round. `
+    + 'This is no answer and no "Looks good", and there is nothing to record. You hear this once. The Picks page sent this and cannot read a reply.';
   let busy = false;
   async function beat(clock = Date.now()) {
     if (busy) return;
@@ -200,6 +277,7 @@ export function tellerFor(project, delivery, inTopic) {
         due.delete(key);
         await tellNow(id, Number(round)).catch(error => { due.set(key, clock + 5000); console.error(new Date().toISOString(), 'looks', id, error.message); });
       }
+      await missed(clock);
     } finally { busy = false; }
   }
   /** Where the message about one thing is: soon, sent, waiting, unconfirmed, or null when there is nothing to tell or nobody to tell it to. */
