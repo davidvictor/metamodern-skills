@@ -1,6 +1,6 @@
 /** The active files hold every outstanding question and its answers. Older settled rounds live in
  * history/<round>/. Read the whole set to edit a previous pick, deliver, check or record, never for a list. */
-import { closeSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, linkSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -51,25 +51,29 @@ export function readAnswers(dir, head = activeAnswers(dir)) {
 }
 
 /** The server, record and rotate must never replace the same file at once. Claim it for the short write only.
+ * Whoever comes second waits: a person's answer must never fail because a command writes at that moment. Only after `wait` milliseconds does it give up.
  * A claim left by a process that has since stopped is cleared. */
-export async function exclusive(dir, change) {
-  const file = path.join(dir, '.picks-write');
-  const claim = () => openSync(file, 'wx', 0o600);
-  let fd;
-  try { fd = claim(); }
+export async function exclusive(dir, change, { wait = 5000 } = {}) {
+  const file = path.join(dir, '.picks-write'), until = Date.now() + wait;
+  while (!claim(file)) {
+    if (abandoned(file)) { clear(file); if (!existsSync(file)) continue; }
+    if (Date.now() >= until) throw Error('Another writer owns ' + file + '. Try again in a moment.');
+    await new Promise(done => setTimeout(done, 15 + Math.random() * 20));
+  }
+  try { return await change(); } finally { unlinkSync(file); }
+}
+
+/** Takes the turn, or says that someone has it. The claim appears with its owner's number already in it, so nobody can take one without for a claim that was cut off. */
+function claim(file) {
+  if (existsSync(file)) return false;
+  const own = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}`, taken = error => { if (error.code === 'EEXIST') return false; throw error; };
+  writeFileSync(own, String(process.pid), { flag: 'wx', mode: 0o600 });
+  try { linkSync(own, file); return true; }
   catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    if (!abandoned(file)) throw Error('Another writer owns ' + file + '. Try again in a moment.');
-    clear(file);
-    try { fd = claim(); } catch (late) { throw late.code === 'EEXIST' ? Error('Another writer owns ' + file + '. Try again in a moment.') : late; }
-  }
-  try {
-    writeFileSync(fd, String(process.pid));
-    return await change();
-  } finally {
-    closeSync(fd);
-    unlinkSync(file);
-  }
+    if (error.code === 'EEXIST') return false;
+    // Some drives have no links. There the number follows right after.
+    try { writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 }); return true; } catch (late) { return taken(late); }
+  } finally { unlinkSync(own); }
 }
 
 /** Takes away what a stopped process left. Only one does it at a time, and looks again first, or it could take the claim of whoever was quicker. */
@@ -88,7 +92,11 @@ function clear(file) {
 
 function abandoned(file) {
   let pid;
-  try { pid = Number(readFileSync(file, 'utf8')); } catch { return false; }
+  try {
+    pid = Number(readFileSync(file, 'utf8'));
+    // Only an earlier version, or a drive without links, could leave one without a number. An old one was cut off right there.
+    if (!pid) return Date.now() - statSync(file).mtimeMs > 10_000;
+  } catch { return false; }
   if (!Number.isInteger(pid) || pid < 1) return false;
   try { process.kill(pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }
 }

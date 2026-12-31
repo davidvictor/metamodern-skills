@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { execFile, execFileSync } from "node:child_process"
+import { execFile, execFileSync, spawn } from "node:child_process"
 import fs from "node:fs/promises"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
@@ -646,4 +646,29 @@ test("PD-32 a receipt that can't be read costs its own row what it said, and no 
     await fs.writeFile(file, was)
   }
   assert.deepEqual(await lists(), good)
+})
+
+test("PD-33 an answer is saved while a command writes in the topic, and two commands keep each other's words", async () => {
+  await connect(); await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  /** Another process that has the topic's turn for a moment, or holds on to it. */
+  const hold = async (dir, ms) => {
+    const code = `const { exclusive } = await import(${JSON.stringify(path.join(SKILL, "scripts/lib/history.mjs"))}); await exclusive(${JSON.stringify(dir)}, async () => { console.log("mine"); await new Promise(done => setTimeout(done, ${ms})) })`
+    const p = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] }); await new Promise(done => p.stdout.once("data", done)); return p
+  }
+  const file = path.join(topic, "answers.json"), late = Date.now(); let holder = await hold(topic, 700)
+  assert.equal((await save(10, 0, { picks: { opening: "a" } })).status, 200); assert.ok(Date.now() - late >= 600, "it waited"); await send(10)
+  assert.equal(JSON.parse(await fs.readFile(file, "utf8")).rounds[1].seq, 10)
+  assert.equal((await words("record homepage-hero --seq=10 --reply", "Got it.")).code, 0)
+  // The words have a turn of their own. While a topic's turn is taken they are saved at once, and theirs never holds up an answer.
+  holder = await hold(topic, 60_000); assert.equal((await words("reply homepage-hero", "Got it: the promise.")).code, 0); holder.kill("SIGKILL")
+  const requests = path.join(loadProject(root).state, "requests/homepage-hero/1"); holder = await hold(requests, 60_000)
+  const quick = Date.now(); assert.equal((await save(11, 10, { picks: { opening: "b" } })).status, 200); assert.ok(Date.now() - quick < 2000); holder.kill("SIGKILL")
+  await send(11); assert.equal((await words("record homepage-hero --seq=11", "")).code, 0)
+  for (let i = 0; i < 6; i++) {
+    const both = await Promise.all([words("record homepage-hero --seq=11 --reply", "Understood " + i), words("reply homepage-hero --did", "Done " + i)]); assert.deepEqual(both.map(r => r.code), [0, 0], both.map(r => r.stderr).join())
+    const { reply, did } = (await get("/picks/homepage-hero/data")).data.received; assert.deepEqual([reply.text, did.text], ["Understood " + i, "Done " + i])
+  }
+  // A claim that was cut off before it had a name goes too.
+  const cut = path.join(topic, ".picks-write"), old = new Date(Date.now() - 60_000); await fs.writeFile(cut, ""); await fs.utimes(cut, old, old)
+  assert.equal((await save(12, 11, { picks: { opening: "a" } })).status, 200); assert.equal(await exists(cut), false)
 })

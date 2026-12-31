@@ -224,8 +224,7 @@ const commands = {
     const project = loadProject(), topic = topicIn(project), { deliveryFor, shortWords } = await import('./lib/delivery.mjs');
     if (flags.seq !== undefined && !/^\d+$/.test(flags.seq)) throw Error('--seq is the number of the delivered revision.');
     const words = { [flags.did ? 'did' : 'reply']: shortWords(wordsIn(), 'The reply') };
-    const { exclusive } = await import('./lib/history.mjs');
-    await exclusive(topic.dir, () => deliveryFor(project).say(topic.id, words, flags.seq === undefined ? undefined : Number(flags.seq)));
+    await deliveryFor(project).say(topic.id, words, flags.seq === undefined ? undefined : Number(flags.seq));
     console.log(`Saved for ${project.person}.${words.reply ? ' Say the same in this conversation.' : ''}`);
   },
   async 'clear-looks'() {

@@ -129,6 +129,7 @@ function changed(debounce = false) {
   clearTimeout(noteTimer);
   S.sendError = "";
   if (S.recipient) S.recipient.delivery = null;
+  S.received = null; // What was said was about the answer as it was.
   if (sendAfterSave) { sendAfterSave = null; S.sending = false; }
   lastSeq = Math.max(lastSeq + 1, Date.now() * 1000);
   saveLocal();
@@ -442,6 +443,7 @@ export function load(first: boolean): Promise<void> {
       if (JSON.stringify(pending) === JSON.stringify(S.cur)) clearDraft(local.seq);
       else {
         if (S.recipient) S.recipient.delivery = null;
+        S.received = null; // It was about the answer that was sent, not this one.
         S.cur = pending; S.wrote = { ...local.prints };
         lastSeq = local.seq;
         // Older local copies had no base version. Keep them available to copy, never replay them blindly.

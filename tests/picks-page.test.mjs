@@ -422,6 +422,16 @@ test("PG-13 the page shows what the conversation said about an answer, by itself
     // They are what to read first: in the color of the title, and clear of it.
     const [said, done, title] = await Promise.all([words, page.locator("[data-did]"), page.locator("h1")].map(l => l.evaluate(el => { const b = el.getBoundingClientRect(); return { color: getComputedStyle(el).color, top: b.top, bottom: b.bottom } })))
     assert.deepEqual([said.color, done.color], [title.color, title.color]); assert.ok(title.top - done.bottom >= 16, String(title.top - done.bottom))
+    // Finished or parked, there is nothing to send any more. What was said stays.
+    const file = path.join(dir, "questions.json"), set = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...set, done: true })); await page.locator(".feedback-receipt", { hasText: "Recorded" }).waitFor({ state: "detached" })
+    assert.deepEqual([await words.textContent(), await page.locator("[data-did]").textContent()], ["Got it: the first. <b>It starts now.</b>", "Done: It is up."])
+    execFileSync("/bin/bash", ["-c", `node ${CLI} reply said <<'EOF'\n${"x".repeat(200)}\nEOF`], { cwd: root, env: mine }); await page.locator("[data-reply]", { hasText: "xxxx" }).waitFor()
+    assert.ok(await words.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth), "a long word stays on the page")
+    await fs.writeFile(file, JSON.stringify(set)); await page.locator(".feedback-receipt", { hasText: "Recorded" }).waitFor()
+    // Nor beside another choice that never got saved, when the page brings it back.
+    await page.route("**/answers", r => r.abort()); await page.locator("#q-one").getByRole("button", { name: "Pick B" }).click(); await words.waitFor({ state: "detached" })
+    await fs.writeFile(file, JSON.stringify({ ...set, done: true })); await page.reload({ waitUntil: "networkidle" }); await page.locator("h1").waitFor(); assert.equal(await words.count(), 0)
+    await fs.writeFile(file, JSON.stringify(set)); await page.unroute("**/answers"); await page.evaluate(() => localStorage.clear()); await page.goto("about:blank"); await page.goto(at, { waitUntil: "networkidle" }); await page.locator(".feedback-receipt", { hasText: "Recorded" }).waitFor()
     assert.equal((await save(6, 5, "b")).status, 200); await words.waitFor({ state: "detached" })
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })

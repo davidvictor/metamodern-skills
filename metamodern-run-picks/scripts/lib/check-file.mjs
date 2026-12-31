@@ -17,7 +17,9 @@ const filled = text => typeof text === 'string' && text.trim() !== '';
 /** Steps in a row, with nothing else said or drawn. The one kind of drawing another app can show, because it only has to read the words. */
 const plainSteps = mock => {
   const words = html => html.replace(/<[^>]*>/g, ' ').replace(/[→›]/g, ' ').replace(/\s+/g, ' ').trim(), steps = typeof mock === 'string' ? [...mock.matchAll(/<span class="node">([^<>]+)<\/span>/g)].map(m => m[1].trim()) : [];
-  return steps.length > 0 && !/<(?:img|svg|canvas|script|style|iframe|video|a)\b/i.test(mock) && words(mock) === steps.join(' ').replace(/\s+/g, ' ');
+  // Only the row, its steps and its arrows. Any other element can draw something, also without a word.
+  const only = typeof mock === 'string' && !mock.replace(/<div class=(["'])flow\1>|<\/div>|<span class="node">|<span class=(["'])arrow\2>|<\/span>/g, '').includes('<');
+  return only && steps.length > 0 && words(mock) === steps.join(' ').replace(/\s+/g, ' ');
 };
 
 export function checkFile({ home, dir }, { exploreFirst = false, play: plays = false } = {}) {
