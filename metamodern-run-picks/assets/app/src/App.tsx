@@ -186,6 +186,8 @@ function FeedbackReceipt() {
     {state === "sent" && <p>Sent to the original conversation. It hasn’t recorded this revision yet.</p>}
     {state === "unconfirmed" && <p>Your picks are saved, but Picks can’t see them in the conversation yet. If they aren’t there, tap Resend. Each version is recorded once, even if it arrives twice.</p>}
     {state === "queued" && <p>{S.recipient!.t3 ? "In line in T3 Code. The conversation gets it after its current turn." : "Waiting for Codex to confirm the message."}</p>}
+    {state === "recorded" && S.received?.reply && <p data-reply>{S.received.reply.text}</p>}
+    {state === "recorded" && S.received?.did && <p data-did>Done: {S.received.did.text}</p>}
   </div>;
 }
 

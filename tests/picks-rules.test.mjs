@@ -90,3 +90,15 @@ test("PR-10 keeping both of two options is a decision to carry the two", () => {
   assert.equal(canKeepBoth(set, one), false, "a plan topic has Explore both")
   assert.equal(describe(one, { more: { a: ["a", "b"] } }), "keep both, A + B")
 })
+
+test("PR-11 a choice in a plan can be only words, and a drawing no other app can show is named", async () => {
+  const { checkFile } = await import("../metamodern-run-picks/scripts/lib/check-file.mjs"), { mkdtempSync, rmSync, writeFileSync } = await import("node:fs"), { tmpdir } = await import("node:os"), { join } = await import("node:path")
+  const dir = mkdtempSync(join(tmpdir(), "picks-words-")), step = text => `<span class="node">${text}</span>`
+  const look = (kind, mock) => { writeFileSync(join(dir, "questions.json"), JSON.stringify({ title: "Order", kind, round: 1, waiting: [], meanwhile: "x", questions: [{ id: "order", round: 1, kind: "one", title: "Which first?", options: [{ v: "a", name: "The shop", words: "Sooner.", mock }, { v: "b", name: "Both" }] }] })); const { problems, notes } = checkFile({ home: dir, dir }); return [problems.length, notes.filter(n => /can't show this drawing/.test(n)).length] }
+  try {
+    assert.deepEqual(look("plan"), [0, 0])
+    assert.deepEqual(look("plan", `<div class="flow">${step("Shop")}<span class="arrow">→</span>${step("Events")}</div>`), [0, 0])
+    for (const free of ["<div class='mini'></div>", `${step("Shop")} and more`, `<div class="node">Shop<small>May</small></div>`, step("Shop") + "<svg></svg>", 7]) assert.deepEqual(look("plan", free), [0, 1], String(free))
+    assert.deepEqual(look("design"), [2, 0], "a design still shows every option")
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

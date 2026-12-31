@@ -62,7 +62,7 @@ A titled branch goes under Finished by itself once main has it, so write its tit
 
 1. **Find the topic.** One topic is one subject, with one page and one link through every round. `picks open` lists what is waiting. Reuse a topic when the subject is the same. Use `picks new <topic>` when it is not. One conversation owns a round.
 2. **Read the last submission first.** Record it (below) before you raise `round`. Keep every earlier question, option meaning and picture as it was.
-3. **Make real choices.** Use real renders at the same size, with the same content, so only the decision differs. Every option should be one you would build. Recommend one and say why in its words, except while exploring.
+3. **Make real choices.** When there is something to see, use real renders at the same size, with the same content, so only the decision differs. Every option should be one you would build. Recommend one and say why in its words, except while exploring.
 4. **Write `questions.json`.** Follow [Questions](references/questions.md). One decision per question. Raise `round` by one and append. A question whose meaning changed gets a new id, and the old one gets `replacedBy`. A finished thing shown again says what's new in `changed`.
 5. **Check it.** Run `picks check <topic>`. It checks the file, then uses a copy of the page in a real browser at five sizes, in Light and Dark. Then open the pictures in the topic's `working/check/` and look at each one yourself. A passing check does not say the pictures are right.
 6. **Connect it.** Run `picks connect <topic> "<short conversation name>"` from the conversation that is asking. It starts the page and prints the link.
@@ -76,8 +76,17 @@ Picks reach you as a message from the hook, a resumed conversation or pasted tex
 
 1. Read the whole snapshot the message names: picks, notes, picture comments, Keep going and No.
 2. Run `picks record <topic> --seq=<revision>` with the exact revision from the message. It prints every answer, draws a cut-out of each picture comment, and writes `picks.md` and the decision log.
-3. Open every cut-out before acting on its comment.
-4. Reply with what you received, counting notes and picture comments, then act on it. Unanswered questions stay open.
+3. **Say right away what you understood, before you start the work.** One or two sentences: what they picked, and what happens next. Someone who sent an answer and hears nothing doesn't know it arrived. Save the words with their answer, and say the same in your conversation, with the number of notes and picture comments:
+
+   ```bash
+   picks reply <topic> <<'EOF'
+   Got it: a message each morning. The first one comes January 1.
+   EOF
+   ```
+
+   Always this way, with the quotes around `EOF`. Anywhere else the shell changes your words: "$12,500" becomes "2,500", and what is in backticks runs.
+4. Open every cut-out before acting on its comment. When one changes what you understood, correct your words the same way. Unanswered questions stay open.
+5. When that work is done, add it to the same answer, with `picks reply <topic> --did <<'EOF'`.
 
 What each answer means:
 

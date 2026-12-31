@@ -28,6 +28,9 @@ A round
                                            what happened to it since, under Done for you
   open [topic]                             what is still open
   record <topic> [--seq=N] [--no-log]      write down what was answered
+  reply <topic> [--did] [--seq=N] <<'EOF'  say what you understood and do next, or with --did what you did about that answer
+  Up to 240 characters. The quotes around EOF keep the shell out of your words.
+  EOF                                      record takes the same words in one go, with --reply
 
 The board
   board                                    where every branch is, read from Git
@@ -52,7 +55,7 @@ Keep it tidy
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
   person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
-  'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, 'answered-here': { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
+  'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, reply: { type: 'boolean' }, did: { type: 'boolean' }, 'answered-here': { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
 const [command, id, ...rest] = positionals;
 
@@ -63,6 +66,14 @@ function topicIn(project, name = id) {
   if (twin) throw Error(`Two topics are named ${name}: ${path.relative(project.root, topic.home)} and ${twin}. Rename one.`);
   if (!topic) throw Error(`No topic named ${name}. ${topics.size ? 'Topics: ' + [...topics.keys()].join(', ') : 'Make one with: picks.mjs new ' + id}`);
   return topic;
+}
+/** An agent's own words, from standard input only. On the command line a shell would change "$12,500" and run what is in backticks, and nobody would notice. */
+function wordsIn() {
+  const how = `Give the words on standard input, so the shell can't change them:\n  picks ${command} ${id}${flags.seq ? ' --seq=' + flags.seq : ''}${command === 'record' ? ' --reply' : flags.did ? ' --did' : ''} <<'EOF'\n  …\n  EOF`;
+  if (rest.length || process.stdin.isTTY) throw Error(how);
+  const text = readFileSync(0, 'utf8');
+  if (!text.trim()) throw Error(how);
+  return text;
 }
 const show = ({ notes, problems }) => {
   for (const n of notes) console.log('  note: ' + n);
@@ -207,7 +218,15 @@ const commands = {
   async record() {
     const project = loadProject(), { record } = await import('./lib/record.mjs');
     if (flags.seq !== undefined && !/^\d+$/.test(flags.seq)) throw Error('--seq is the number of the delivered revision.');
-    await record(project, topicIn(project), { seq: flags.seq, log: !flags['no-log'] });
+    await record(project, topicIn(project), { seq: flags.seq, log: !flags['no-log'], reply: flags.reply ? wordsIn() : undefined });
+  },
+  async reply() {
+    const project = loadProject(), topic = topicIn(project), { deliveryFor, shortWords } = await import('./lib/delivery.mjs');
+    if (flags.seq !== undefined && !/^\d+$/.test(flags.seq)) throw Error('--seq is the number of the delivered revision.');
+    const words = { [flags.did ? 'did' : 'reply']: shortWords(wordsIn(), 'The reply') };
+    const { exclusive } = await import('./lib/history.mjs');
+    await exclusive(topic.dir, () => deliveryFor(project).say(topic.id, words, flags.seq === undefined ? undefined : Number(flags.seq)));
+    console.log(`Saved for ${project.person}.${words.reply ? ' Say the same in this conversation.' : ''}`);
   },
   async 'clear-looks'() {
     const project = loadProject(), { clearLooks, undoClear } = await import('./lib/clear.mjs');

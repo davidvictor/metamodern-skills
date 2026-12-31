@@ -40,7 +40,7 @@ export async function savedRound(project, { id, dir }, ask, delivery) {
   if (!kept && (last?.seq ?? null) !== seq) return null;
   const saved = kept?.answers ?? last;
   return { ...base, ...(kept ? { asked: 'sent', noteFields: kept.noteFields, heard: kept.heard, ask: kept.ask } : { ...today, ask: all.ask }), seq, at: saved.savedAt ?? null, canceled: canceledAt(answers, roundKey(round)),
-    questions: kept?.questions ?? about(saved), answers: saved, ...(seq === null ? { delivery: null } : await delivery.peek(id, round, seq)), kept: kept?.pictures ?? null };
+    questions: kept?.questions ?? about(saved), answers: saved, ...(seq === null ? { delivery: null } : { ...await delivery.peek(id, round, seq), received: await delivery.receivedOf(id, round, seq) }), kept: kept?.pictures ?? null };
 }
 /** Every picture a saved answer is about: what the questions showed, what a comment is on, and the cut-outs of what was heard. */
 export const picturesIn = ({ questions, answers, heard }) => [...new Set([...questions.flatMap(q => [...picturesOf(q).keys(), ...marksOf(answers, q.id).map(m => m.picture)]), ...(heard ?? []).map(h => h.cut)].filter(Boolean))];
