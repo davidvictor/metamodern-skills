@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.40.0 — unreleased
+
+- `metamodern-run-picks` 0.9.0 lets a project start its page its own way.
+  - **`start` in `picks.config.json`** names a program inside the project. `picks start`, `link` and `connect` run it when the page isn't up. It suits a page that is part of something bigger, such as a service that also serves other pages, which a plain Picks page would push aside. If it fails, they say why and open nothing in its place. Projects without it work as before. Test: PS-16.
+  - A second topic with a name that's taken is named once in `missed`, however many ways it is reached. Test: PH-24.
+  - The tests end every server they started, also when one fails or is cut off.
+
 ## 1.39.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.8.0 fixes four things found in daily use.

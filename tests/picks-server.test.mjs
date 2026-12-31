@@ -312,3 +312,31 @@ if (verb === "bootstrap") {
   await run(env, root, "stop")
   assert.deepEqual(await said(), [""], "off leaves macOS out of it")
 })
+
+test("PS-16 a project's own start command opens its page, and nothing plain ever takes its place", async () => {
+  // It serves more than Picks, as a project's own service can, and leaves a page that is up alone.
+  const config = path.join(root, "picks.config.json"), was = JSON.parse(await fs.readFile(config, "utf8")), own = path.join(root, "tools/open picks.sh"), calls = path.join(root, "calls"), beside = path.join(root, "beside.mjs")
+  const set = more => fs.writeFile(config, JSON.stringify({ ...was, ...more })), lines = async () => (await fs.readFile(calls, "utf8").catch(() => "")).split("\n").filter(Boolean)
+  await fs.mkdir(path.dirname(own), { recursive: true })
+  await fs.writeFile(beside, `import { spawn } from "node:child_process"; spawn(process.execPath, [${JSON.stringify(CLI)}, "serve"], { detached: true, stdio: "ignore" }).unref()`)
+  const script = body => fs.writeFile(own, `#!/bin/bash\necho "$PWD|$CLAUDE_CODE_SESSION_ID" >> "${calls}"\n${body}\n`, { mode: 0o755 })
+  await script(`"${process.execPath}" "${beside}"`); await set({ start: "tools/open picks.sh" })
+  const env = { ...sandbox.env, CLAUDE_CODE_SESSION_ID: "11111111-2222-4333-8444-555555555555" }
+  assert.match((await run(env, root, "link")).stdout, /^http:\/\/localhost:\d+\/picks/)
+  assert.deepEqual(await lines(), [`${await fs.realpath(root)}|`], "it runs in the project, and belongs to no conversation")
+  assert.match((await run(env, root, "start")).stdout, /^Already running/)
+  assert.equal((await lines()).length, 1)
+  assert.match((await run(env, root, "stop")).stdout, /^Stopped/)
+  // One that fails says why, and no plain page opens in its place.
+  await script('echo "The other page has its port"; exit 3')
+  const failed = await run(env, root, "start")
+  assert.notEqual(failed.code, 0); assert.match(failed.stderr, /tools\/open picks\.sh.*The other page has its port/s)
+  assert.match((await run(env, root, "status")).stdout, /Server: {2}stopped/)
+  await script("exit 0")
+  assert.match((await run({ ...env, PICKS_START_WAIT: "600" }, root, "start")).stderr, /ended, and the page isn't up/)
+  assert.match((await run(env, root, "status")).stdout, /Server: {2}stopped/)
+  await set({ start: "../elsewhere.sh" })
+  assert.match((await run(env, root, "start")).stderr, /start must be a path inside the project/)
+  await set({ start: "tools/none.sh" })
+  assert.match((await run(env, root, "start")).stderr, /tools\/none\.sh isn't there/)
+})

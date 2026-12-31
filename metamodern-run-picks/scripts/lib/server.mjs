@@ -1,7 +1,7 @@
 /** Runs one project's pages on this computer, and the restricted phone page beside it when it is set up.
  * Both use the same save queue, so only one process ever writes. */
-import { spawn } from 'node:child_process';
-import { mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { realpath, readFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import path from 'node:path';
@@ -187,14 +187,15 @@ async function oneAtATime(project, work) {
     try { return await exclusive(dir, () => { mine = true; return work(); }); }
     catch (error) {
       if (mine) throw error;
-      if (tries === 300) throw Error('Another command is still starting or stopping this server. Try again in a moment.');
+      if (tries === 900) throw Error('Another command is still starting or stopping this server. Try again in a moment.');
       await wait(100);
     }
   }
 }
 
 /** Starts the server in the background, or finds the one already running. An older version is replaced.
- * On a Mac it runs as macOS's own job, so it outlives the conversation that asked for it. */
+ * On a Mac it runs as macOS's own job, so it outlives the conversation that asked for it.
+ * A project whose page is part of something bigger names its own start command, and then only that starts it. */
 export const ensureRunning = project => oneAtATime(project, () => startIt(project));
 async function startIt(project) {
   const there = await running(project);
@@ -205,13 +206,19 @@ async function startIt(project) {
   const file = path.join(project.state, 'server.log'), log = openSync(file, 'a', 0o600);
   const env = { ...process.env };
   for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', ...T3_KEYS]) delete env[key];
-  const up = async () => {
-    for (let i = 0; i < 40; i++) {
+  const up = async (ms = 6000) => {
+    for (const until = Date.now() + ms; Date.now() < until;) {
       await wait(150);
       const now = await running(project);
       if (now) return { ...now, started: true };
     }
   };
+  if (project.start) {
+    await ownStart(project, env);
+    const now = await up(Number(process.env.PICKS_START_WAIT) || 20_000);
+    if (now) return now;
+    throw Error(`${path.relative(project.root, project.start)} ended, and the page isn't up. Nothing else was started in its place.`);
+  }
   if (await handOver(project, [process.execPath, CLI, 'serve'], file, env)) {
     const now = await up();
     if (now) return now;
@@ -222,6 +229,17 @@ async function startIt(project) {
   const now = await up();
   if (now) return now;
   throw Error('The server did not start. Read ' + path.join(project.state, 'server.log') + '.');
+}
+
+/** The project's own command. It ends with 0 once its page is starting or up. A plain page never opens in its place, because it would lack whatever else that command serves. */
+function ownStart(project, env) {
+  const name = path.relative(project.root, project.start);
+  if (!existsSync(project.start)) throw Error(`${name} isn't there. picks.config.json names it as start.`);
+  return new Promise((done, fail) => execFile(project.start, [], { cwd: project.root, env, timeout: 60_000 }, (error, stdout, stderr) => {
+    if (!error) return done();
+    const why = error.killed ? 'It took over a minute' : error.code === 'EACCES' ? 'It needs permission to run: chmod +x' : (stderr + '\n' + stdout).trim().split('\n').at(-1).slice(0, 300) || 'It gave no reason';
+    fail(Error(`${name} didn't start the page. ${why}`));
+  }));
 }
 
 /** Stops only this project's own server, after it has said who it is. */

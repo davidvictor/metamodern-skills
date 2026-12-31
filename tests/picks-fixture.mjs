@@ -1,5 +1,6 @@
 // A throwaway project with the picks engine, plus stand-ins for Claude Code and Codex. No real conversation is ever reached.
-import { execFile } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
+import { readdirSync, readFileSync } from "node:fs"
 import fs from "node:fs/promises"
 import http from "node:http"
 import os from "node:os"
@@ -74,8 +75,17 @@ export const fontData = async () => {
   return fs.readFile(path.join(folder, name))
 }
 
+// A test that fails or is cut off before its stop would leave a server running for good. Each one a command started ends with the tests.
+const servers = new Set()
+function noteServers({ PICKS_HOME }) {
+  const all = path.join(PICKS_HOME ?? "", "projects")
+  try { for (const name of readdirSync(all)) try { servers.add(JSON.parse(readFileSync(path.join(all, name, "server.json"), "utf8")).pid) } catch { /* none here */ } } catch { /* nothing started */ }
+}
+process.on("exit", () => { for (const pid of servers) try { if (pid !== process.pid && execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" }).includes(CLI + " serve")) process.kill(pid) } catch { /* it has ended */ } })
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1))
+
 export function run(env, cwd, ...args) {
-  return new Promise(done => execFile(process.execPath, [CLI, ...args], { cwd, env }, (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr })))
+  return new Promise(done => execFile(process.execPath, [CLI, ...args], { cwd, env }, (error, stdout, stderr) => (noteServers(env), done)({ code: error?.code ?? 0, stdout, stderr })))
 }
 
 /** Raw HTTP, so a test can send any Host or Origin. */

@@ -122,6 +122,7 @@ export function readConfig(root) {
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
     fonts: fontFiles(root, theme.fonts), looks: looks(root, theme),
     skill: skillName(raw.skill), exploreFirst: raw.exploreFirst === true, board: boardOf(root, raw.board),
+    start: raw.start === undefined ? null : insideOf(root, raw.start, 'start'),
     checks: raw.checks === undefined ? null : ownModule(root, raw.checks),
     log: raw.log === false ? null : insideOf(root, raw.log ?? path.join(topics[0], 'decisions.md'), 'log'),
     state: path.join(stateHome(), 'projects', stateKey(root)),
@@ -140,12 +141,12 @@ export function loadProject(from = process.cwd()) {
  *  A name used twice would share one link, so the second is left out and listed in `clashes`.
  *  `unread` has every folder that is there and could not be opened, so nobody takes a short list for a whole one. */
 export function findTopics(project) {
-  const topics = new Map(), clashes = [], unread = [];
+  const topics = new Map(), twins = new Map(), unread = [];
   const add = (home, dir) => {
     const id = path.basename(home);
     if (!TOPIC_ID.test(id)) return;
     // The same folder, reached through two of the listed ones, is one topic.
-    if (topics.has(id)) { if (realpathSync(topics.get(id).dir) !== realpathSync(dir)) clashes.push(path.relative(project.root, home)); }
+    if (topics.has(id)) { if (realpathSync(topics.get(id).dir) !== realpathSync(dir)) twins.set(realpathSync(dir), path.relative(project.root, home)); }
     else topics.set(id, { id, home, dir });
   };
   const walk = (folder, depth) => {
@@ -167,7 +168,7 @@ export function findTopics(project) {
     }
   };
   for (const folder of project.topics) walk(folder, 0);
-  return { topics, clashes, unread };
+  return { topics, clashes: [...twins.values()], unread };
 }
 
 export const topicFolders = project => project.topics.map(folder => path.relative(project.root, folder) || '.');
