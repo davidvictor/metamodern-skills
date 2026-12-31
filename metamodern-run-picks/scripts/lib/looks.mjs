@@ -29,6 +29,8 @@ export async function printOf(home, q) {
   const pictures = [...picturesOf(q).keys()], each = await Promise.all(pictures.map(img => { const file = pictureFile(home, img); return file && hashOf(file); }));
   return `${q.round ?? 1}.${each.includes(null) ? '?' : each.length ? sha(each.sort().join()) : '-'}`;
 }
+/** Whether a print names no picture. It is never saved, because it would fit every later version too. */
+export const nameless = print => !/^\d+\.(-|[0-9a-f]{16})$/.test(print ?? '');
 export function samePrint(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const [one, was] = a.split('.'), [two, now] = b.split('.');
@@ -67,8 +69,8 @@ export async function toLook(home, looks) {
 export async function commentPrints(home, set, next, before, seen) {
   const words = (q, rd) => JSON.stringify([rd?.notes?.[q.id] ?? '', rd?.marks?.[q.id] ?? []]), prints = {};
   for (const q of (set.questions ?? []).filter(q => q.kind === 'look' && answered(q, next))) {
-    const print = words(q, next) === words(q, before) ? before.prints?.[q.id] : /^\d+\.(-|[0-9a-f]{16})$/.test(seen?.[q.id]) ? seen[q.id] : await printOf(home, q);
-    if (print) prints[q.id] = print;
+    const print = words(q, next) === words(q, before) ? before.prints?.[q.id] : !nameless(seen?.[q.id]) ? seen[q.id] : await printOf(home, q);
+    if (!nameless(print)) prints[q.id] = print;
   }
   return prints;
 }
@@ -93,7 +95,8 @@ export function tellerFor(project, delivery, inTopic) {
   const save = async (id, round, data) => { const file = fileOf(id, round); await mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); await rename(file + '.tmp', file); };
   const clock = () => new Date().toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const liked = (answers, q) => (answers.looked?.[q.id]?.how === 'good' ? answers.looked[q.id].print : null);
-  const differs = (kept, answers, q) => (kept?.told?.[q.id] ?? null) !== liked(answers, q);
+  // A clearing is no news: they took nothing back.
+  const differs = (kept, answers, q) => answers.looked?.[q.id]?.how !== 'cleared' && (kept?.told?.[q.id] ?? null) !== liked(answers, q);
 
   /** Something was tapped or undone. Call it in the topic's queue. */
   async function touch(id, round) {
@@ -112,16 +115,16 @@ export function tellerFor(project, delivery, inTopic) {
       + `There is nothing to record. Go on with what was already agreed. The Picks page sent this and cannot read a reply.`;
   }
   async function tellNow(id, round) {
-    const key = id + '\n' + round, bring = async send => { owed.set(key, send); await delivery.tell(id, round, send.seq, send.message); owed.delete(key); };
-    // One that was written down and could not be handed over goes first.
-    if (owed.has(key)) await bring(owed.get(key));
+    const key = id + '\n' + round, bring = async send => { owed.set(key, send.seq); await delivery.tell(id, round, send.seq, send.message); owed.delete(key); };
     const send = await inTopic(id, async it => {
       const kept = await read(id, round);
-      if (!kept?.due || kept.due > Date.now()) return null;
+      // One that was written down and never handed over is worked out again too, because something may have changed since.
+      const never = owed.get(key);
+      if (!kept || (kept.due ? kept.due > Date.now() : !never)) return null;
       const { due: _, ...rest } = { ...kept, sends: [...kept.sends], told: { ...kept.told } };
       // News that still waits for the conversation is taken back and told as it is now. One being sent this moment is let through first.
       for (let old; (old = rest.sends.at(-1)); ) {
-        const taken = await delivery.withdraw(id, round, old.seq);
+        const taken = old.seq === never || await delivery.withdraw(id, round, old.seq);
         if (taken === false) { due.set(key, Date.now() + 2000); return null; }
         if (!taken) break;
         rest.sends.pop();
@@ -130,7 +133,7 @@ export function tellerFor(project, delivery, inTopic) {
       const shown = [];
       for (const q of it?.set.questions ?? []) if (q.kind === 'look' && (q.round ?? 1) === round && differs(rest, it.answers, q) && await stands(it, q)) shown.push(q);
       const good = shown.filter(q => liked(it.answers, q)), back = shown.filter(q => !liked(it.answers, q));
-      if (!shown.length) { await save(id, round, rest); return null; }
+      if (!shown.length) { await save(id, round, rest); owed.delete(key); return null; }
       const told = { ...rest.told };
       for (const q of good) told[q.id] = liked(it.answers, q);
       for (const q of back) delete told[q.id];
@@ -148,7 +151,7 @@ export function tellerFor(project, delivery, inTopic) {
       const [, id, round] = /^([^/\\]+)[/\\](\d+)[/\\]looks\.json$/.exec(file) ?? [];
       const kept = id && await read(id, Number(round)).catch(() => null), last = kept?.sends.at(-1);
       if (kept?.due) due.set(id + '\n' + round, kept.due);
-      if (last) await delivery.tell(id, Number(round), last.seq, last.message);
+      if (last && !(await delivery.where(id, Number(round), last.seq)).delivery && await delivery.owned(id, Number(round))) { owed.set(id + '\n' + round, last.seq); if (!kept.due) due.set(id + '\n' + round, 0); }
     }
   })().catch(error => { found = null; console.error(new Date().toISOString(), 'looks', error.message); });
   let busy = false;
@@ -167,7 +170,7 @@ export function tellerFor(project, delivery, inTopic) {
   /** Where the message about one thing is: soon, sent, waiting, unconfirmed, or null when there is nothing to tell or nobody to tell it to. */
   async function telling(id, round, q, answers, kept) {
     kept ??= await read(id, round);
-    if (!kept) return null;
+    if (!kept || answers.looked?.[q.id]?.how === 'cleared') return null;
     if (kept.due && differs(kept, answers, q)) return kept.due + 10_000 > Date.now() ? 'soon' : 'waiting';
     const last = kept.sends.findLast(s => s.good.includes(q.id) || s.back.includes(q.id));
     if (!last) return null;

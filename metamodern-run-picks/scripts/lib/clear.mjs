@@ -6,7 +6,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promi
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { exclusive } from './history.mjs';
-import { looksNow, lookedAt, printOf } from './looks.mjs';
+import { looksNow, lookedAt, printOf, nameless } from './looks.mjs';
 import { findTopics } from './project.mjs';
 import { pictureFile } from './routes.mjs';
 import { answered, canceledAt, hasFeedback, picturesOf, roundKey } from './rules.mjs';
@@ -23,7 +23,8 @@ async function sentIn(project, id, round) {
   return all.filter(s => s.at).sort((a, b) => b.at - a.at);
 }
 /** Why one thing can go, or why it stays. */
-async function verdict(home, q, answers, sent, round) {
+async function verdict(home, q, answers, sent, round, print) {
+  if (nameless(print)) return { keep: 'unsure: a picture could not be read' };
   const said = Object.values(answers.rounds ?? {}).filter(rd => answered(q, rd));
   // Whatever reaches this was not looked at as it is now, so a comment that names its picture was on an earlier one.
   if (said.some(rd => rd.prints?.[q.id])) return { keep: 'changed since their comment' };
@@ -45,7 +46,7 @@ async function plan(project, { id, home, dir }) {
   if (!sent.length && saved?.savedAt && hasFeedback(saved) && (await stat(path.join(dir, 'questions.json'))).mtimeMs <= Date.parse(saved.savedAt)) sent.push({ at: Date.parse(saved.savedAt), questions: set.questions });
   for (const q of looksNow(set)) {
     const print = await printOf(home, q);
-    if (!lookedAt(q, answers, print)) items.push({ question: q.id, title: q.title, print, ...await verdict(home, q, answers, sent, round) });
+    if (!lookedAt(q, answers, print)) items.push({ question: q.id, title: q.title, print, ...await verdict(home, q, answers, sent, round, print) });
   }
   return items.length ? { id, title: set.title ?? id, answers, items } : null;
 }
@@ -66,6 +67,8 @@ export async function clearLooks(project, { write = false, only } = {}) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   // The list comes first, so whatever was marked can be undone, also after a stop halfway.
   await save(list, { at, topics: Object.fromEntries(go.map(t => [t.id, t.items.map(({ question, title, print, clear }) => ({ question, title, print, why: clear, ...(t.answers.looked?.[question] && { was: t.answers.looked[question] }) }))])) }, 0o600);
+  // Said now, so it is there also when something stops this halfway.
+  console.log(`\nTo undo it: picks clear-looks --undo="${list}"`);
   let done = 0;
   for (const { topic } of go) await exclusive(topic.dir, async () => {
     // Looked at again here: the person or an agent may have been quicker.
@@ -75,7 +78,7 @@ export async function clearLooks(project, { write = false, only } = {}) {
     done += mark.length;
     await save(path.join(topic.dir, 'answers.json'), { ...now.answers, looked: { ...now.answers.looked, ...Object.fromEntries(mark.map(i => [i.question, { print: i.print, at, how: 'cleared' }])) } }, 0o600);
   });
-  console.log(`\nCleared ${done}. Nobody was told. To undo it: picks clear-looks --undo="${list}"`);
+  console.log(`\nCleared ${done}. Nobody was told.`);
   return { go, stay, unsure, list };
 }
 

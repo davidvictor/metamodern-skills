@@ -296,7 +296,7 @@ export async function tapLook(id: string, to: "good" | "back" | "again") {
     } else {
       // Show what is there now, unless that would take away something being written.
       if (!editing()) await load(false).catch(() => {});
-      S.lookError = { id, text: "This changed since. Look at it again first." };
+      S.lookError = { id, text: now?.message ?? "This changed since. Look at it again first." };
     }
   } catch { S.lookError = { id, text: "Couldn’t save it. Try again." }; }
   S.looking = null; emit();

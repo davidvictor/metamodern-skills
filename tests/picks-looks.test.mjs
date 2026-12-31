@@ -134,12 +134,14 @@ test("PL-05 a tap survives a restart, and a message is sent once however it was 
   assert.equal((await told()).length, 1)
   await open(); await beat()
   assert.equal((await told()).length, 1)
-  // Cut off after it was written down and before it was sent.
-  const file = path.join(loadProject(root).state, "requests/sheet/1/looks.json"), kept = JSON.parse(await fs.readFile(file, "utf8"))
-  kept.sends.push({ seq: kept.sends[0].seq + 1, good: ["pay"], back: [], message: "Cut off" })
-  await fs.writeFile(file, JSON.stringify(kept))
-  await open(); await beat(); await open(); await beat()
-  assert.deepEqual((await told()).map(c => /Cut off/.test(c.message)), [false, true])
+  // Cut off after it was written down and before it was sent, once as it still is and once replaced since.
+  const file = path.join(loadProject(root).state, "requests/sheet/1/looks.json")
+  const cut = async () => { await tap("pay"); const { due, ...kept } = JSON.parse(await fs.readFile(file, "utf8")), { print } = (await read("answers")).looked.pay; kept.sends.push({ seq: kept.sends.at(-1).seq + 1, good: ["pay"], back: [], was: { pay: kept.told.pay ?? null }, message: "Cut off" }); kept.told.pay = print; server.close(); await fs.writeFile(file, JSON.stringify(kept)) }
+  await cut(); await open(); await beat(); await open(); await beat()
+  assert.equal((await told()).length, 2); assert.match((await told())[1].message, /Looks good: "Paying"/)
+  await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await cut()
+  await fs.writeFile(path.join(topic, "img/pay.svg"), svg("gold")); await open(); await beat()
+  assert.equal((await told()).length, 2, "nobody hears that a replaced picture looks good")
 })
 
 test("PL-06 what nobody can confirm says so, and only a person looks again", async () => {
@@ -311,4 +313,23 @@ test("PL-14 a picture replaced before the message goes is never told as liked", 
   await tap("pay", "back"); await beat(); const before = (await told()).length
   await tap("pay"); await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await beat()
   assert.equal((await told()).length, before)
+})
+
+test("PL-15 a picture that can't be read never stands for every later one, and a clearing never reads as taking something back", async () => {
+  const cart = path.join(topic, "img/cart.svg"), away = cart + ".away", { print } = (await looks()).cart
+  await fs.rename(cart, away)
+  assert.equal((await tap("cart", "good", { print: "1.?" })).status, 409, "nobody saw it")
+  assert.equal((await tap("cart", "good", { print })).status, 200)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" }, notes: { cart: "Wider" } })
+  assert.deepEqual([(await read("answers")).looked.cart.print, (await get("sheet/data")).answers.rounds[1].prints], [print, undefined])
+  assert.match((await run(sandbox.env, root, "clear-looks")).stdout, /Would clear 0/)
+  await fs.rename(away, cart); assert.equal((await row()).look, 1)
+  await beat(); const before = (await told()).length
+  await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 2)
+  // Liked before, replaced, then cleared. Another tap in the topic goes out, and says nothing about the cleared one.
+  const data = await read("answers"); data.looked.cart = { print: (await looks()).cart.print, at: new Date().toISOString(), how: "cleared" }; await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(data))
+  await tap("pay"); await beat()
+  const all = await told()
+  assert.equal(all.length, before + 1); assert.match(all.at(-1).message, /Paying/); assert.doesNotMatch(all.at(-1).message, /The cart|Open again/)
+  assert.equal((await looks()).cart.telling, null)
 })

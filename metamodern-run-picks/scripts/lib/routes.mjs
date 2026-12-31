@@ -28,7 +28,7 @@ import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { commentPrints, lookRows, lookedAt, lookedBefore, looksNow, marksFor, printOf, samePrint, tellerFor, toLook } from './looks.mjs';
+import { commentPrints, lookRows, lookedAt, lookedBefore, looksNow, marksFor, printOf, samePrint, tellerFor, toLook, nameless } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -186,10 +186,12 @@ export function site(project) {
       if (body.stamp !== undefined && body.stamp !== stamp()) return refuse('The questions changed since.');
       if (body.expectedCanceled !== undefined && body.expectedCanceled !== canceledStamp(kept)) return refuse('Something here was canceled or brought back since.');
       const print = await printOf(home, q), was = kept.looked?.[q.id], sent = await teller.told(id, round, q);
-      if (!samePrint(body.print, print)) return refuse('This changed since. Look at it again first.');
-      const good = body.to === 'good', { [q.id]: _, ...others } = kept.looked ?? {};
+      // What is saved always names one picture. While it can't be read, such as on a drive that isn't here, the one the page showed is meant.
+      const good = body.to === 'good', meant = nameless(print) ? body.print : print;
+      if (good ? !samePrint(body.print, print) || body.print !== meant || nameless(meant) : !samePrint(body.print, print)) return refuse(good && nameless(print) && nameless(body.print) ? 'Its picture can’t be opened right now.' : 'This changed since. Look at it again first.');
+      const { [q.id]: _, ...others } = kept.looked ?? {};
       if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was && was.how !== 'comment') {
-        const looked = good ? { ...others, [q.id]: { print, at: new Date().toISOString(), how: 'good' } } : others, { looked: __, ...rest } = kept;
+        const looked = good ? { ...others, [q.id]: { print: meant, at: new Date().toISOString(), how: 'good' } } : others, { looked: __, ...rest } = kept;
         // The wish to tell comes first. After a stop between the two it finds nothing new, and nothing is lost.
         if (good || was.how === 'good') await teller.touch(id, round);
         await saveFile(path.join(dir, 'answers.json'), { ...rest, set: id, rounds: kept.rounds ?? {}, ...(Object.keys(looked).length && { looked }) });

@@ -183,7 +183,7 @@ export function deliveryFor(project) {
     else if (delivery) return delivery;
     else {
       try { await writeFile(files.pending, JSON.stringify({ at: new Date(), message, looks: true, from: await historyLength(owner.app, owner.thread) }), { flag: 'wx', mode: 0o600 }); }
-      catch (error) { if (error.code === 'EEXIST') return 'waiting'; throw error; }
+      catch (error) { if (error.code === 'EEXIST') return 'waiting'; await unlink(files.pending).catch(() => {}); throw error; }
     }
     return hand(owner, ownerFile(id, round), files, 'steer', { first: false, now: again, look: again }).catch(() => 'waiting'); // Already logged and kept.
   }
@@ -195,7 +195,7 @@ export function deliveryFor(project) {
     const { stem, pending, unsure, signal } = places(owner.thread, id, round, seq), back = stem + '.withdrawn.json';
     if (await read(back)) return true;
     await stateOf(owner, id, round, seq); // Settles a claim a stopped server left.
-    const last = async (note, from) => { await writeFile(from, JSON.stringify({ ...note, retried: true }), { mode: 0o600 }); if (from !== unsure) await rename(from, unsure); return null; };
+    const last = async (note, from) => { await writeFile(unsure + '.tmp', JSON.stringify({ ...note, retried: true }), { mode: 0o600 }); await rename(unsure + '.tmp', unsure); if (from !== unsure) await unlink(from); return null; };
     if (await claim(signal, pending)) {
       const note = await read(pending);
       if (note.look || note.held) return last(note, pending);
