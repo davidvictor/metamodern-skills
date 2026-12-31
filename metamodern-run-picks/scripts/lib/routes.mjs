@@ -196,12 +196,11 @@ export function site(project) {
       // What is saved always names one picture. While it can't be read, such as on a drive that isn't here, the one the page showed is meant.
       const good = body.to === 'good', meant = nameless(print) ? body.print : print;
       if (good ? !samePrint(body.print, print) || body.print !== meant || nameless(meant) : !samePrint(body.print, print)) return refuse(good && nameless(print) && nameless(body.print) ? 'Its picture can’t be opened right now.' : 'This changed since. Look at it again first.');
-      const { [q.id]: _, ...others } = kept.looked ?? {};
-      if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was && was.how !== 'comment') {
-        const looked = good ? { ...others, [q.id]: { print: meant, at: new Date().toISOString(), how: 'good' } } : quietMark(was) && was.was ? { ...others, [q.id]: was.was } : others, { looked: __, ...rest } = kept;
+      if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was && !['comment', 'open'].includes(was.how)) {
+        const at = new Date().toISOString(), older = quietMark(was) ? was.was : null, looked = { ...kept.looked, [q.id]: good ? { print: meant, at, how: 'good' } : { print: meant, at, how: 'open', ...(older && { was: older }) } };
         // The wish to tell comes first. After a stop between the two it finds nothing new, and nothing is lost.
         if (good || was.how === 'good') await teller.touch(id, round);
-        await saveFile(path.join(dir, 'answers.json'), { ...rest, set: id, rounds: kept.rounds ?? {}, ...(Object.keys(looked).length && { looked }) });
+        await saveFile(path.join(dir, 'answers.json'), { ...kept, set: id, rounds: kept.rounds ?? {}, looked });
       }
       const after = await now(true);
       return { ...after, ...after.looks[q.id], ...(!good && { sent }) };

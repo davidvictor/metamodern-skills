@@ -68,9 +68,9 @@ for (const seed of seeds) test(`PR-01 whatever happens in between, the conversat
     const story = `seed ${seed}\n${did.join("\n")}\nheard ${JSON.stringify(heard)}\nmarks ${JSON.stringify(marks)}\ntold ${JSON.stringify(kept.told)}, due ${kept.due}\n${(kept.sends ?? []).map(s => `${s.seq} good ${s.good} back ${s.back}: ${files.filter(f => f.startsWith(s.seq)).map(f => f.slice(17))}`).join("\n")}\narrived\n${(await sandbox.calls()).filter(c => c.told && /finished/.test(c.message)).map(c => c.message.slice(c.message.indexOf("shop. ") + 6, -250)).join("\n")}`
     for (const name of NAMES) {
       // What went with an answer is no news. What they had said about it before still holds.
-      if (marks[name]?.how === "answered") { if (!marks[name].was) assert.notEqual(heard[name], "good", `${name} was taken back before the answer, and nobody heard\n${story}`); continue }
+      if (marks[name]?.how === "answered") { if (marks[name].was?.how !== "good") assert.notEqual(heard[name], "good", `${name} was taken back before the answer, and nobody heard\n${story}`); continue }
       if (looks[name].looked?.how === "good") assert.equal(heard[name], "good", `${name} looks good, and that never arrived last\n${story}`)
-      else if (!marks[name]) assert.notEqual(heard[name], "good", `${name} was taken back, and the last news says it looks good\n${story}`)
+      else if (!marks[name] || marks[name].how === "open") assert.notEqual(heard[name], "good", `${name} was taken back, and the last news says it looks good\n${story}`)
       assert.ok(["sent", null].includes(looks[name].telling), `${name} is still ${looks[name].telling}\n${story}`)
     }
   } finally {

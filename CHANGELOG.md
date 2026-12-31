@@ -3,7 +3,7 @@
 ## 1.42.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.11.0 lets an answer take the finished work beside it off the list.
-  - **"Sent with your answer".** When the person sends an answer, the finished work that was on the page beside that question leaves the list. It is marked `answered`, never as liked, and no extra message goes. A saved draft takes nothing. Something added or changed since they saw the page stays, a later new picture brings it back, and each can be put back. `/<topic>/send` takes `prints`, what the page showed. Without it, nothing is marked. Tests: PL-10, PL-16, PL-17, PG-12, PR-01.
+  - **"Sent with your answer".** When the person sends an answer, the finished work that was on the page beside that question leaves the list. It is marked `answered`, never as liked, and no extra message goes. A saved draft takes nothing. Something added or changed since they saw the page stays, a later new picture brings it back, and each can be put back. What they put back by hand stays on the list until its own look or a new version, whatever else they answer. `/<topic>/send` takes `prints`, what the page showed. Without it, nothing is marked. Tests: PL-10, PL-16, PL-17, PG-12, PR-01.
   - **An open page draws a replaced picture by itself.** `/stamp` and `/data` have `shown`, which changes when a picture of finished work does. Test: PG-12.
   - `/_home` rows have `lookAgain`: how many of `look` were looked at in an earlier version. The home page says "new version". Test: PL-17.
   - The skill says where notes such as "What I checked" go: in the question, not as finished work.

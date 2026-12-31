@@ -3,6 +3,7 @@
  * so one tap never sends answers the person has not finished. It is never a go for anything.
  * `how` is good, comment, answered (it was on the page when they sent an answer to a question beside it), or cleared (the one clearing of an
  * old list, clear.mjs). The last two are never a sign that the person liked it. `was` is the older mark such a quiet one took the place of.
+ * `open` was put back by hand. It waits for a look of its own, and no answer or clearing takes it along until its picture or round changes.
  *   answers.json   looked: { <question>: { print, at, how } }     rounds.<n>.prints: { <question>: print }
  *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, was, message }] } */
 import { createHash } from 'node:crypto';
@@ -43,9 +44,13 @@ export const looksNow = set => (set.questions ?? []).filter(q => q.kind === 'loo
 /** Everything that says someone looked at it, newest first, with the print it had then. */
 /** A mark nobody made by looking: it takes a thing off the list and says nothing else. */
 export const quiet = mark => ['cleared', 'answered'].includes(mark?.how);
+/** What they last said about it themselves, under a quiet mark or a hand that put it back. */
+export const own = mark => (quiet(mark) || mark?.how === 'open' ? mark.was ?? null : mark ?? null);
+/** Whether they put this very version back by hand. */
+export const putBack = (mark, print) => mark?.how === 'open' && samePrint(mark.print, print);
 export function marksFor(q, answers) {
   const mark = answers?.looked?.[q.id], said = Object.values(answers?.rounds ?? {}).filter(rd => answered(q, rd) && rd.prints?.[q.id]).map(rd => ({ print: rd.prints[q.id], at: rd.savedAt, how: 'comment' }));
-  return [...(mark ? [mark] : []), ...(mark?.was ? [mark.was] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return [...(mark && mark.how !== 'open' ? [mark] : []), ...(mark?.was ? [mark.was] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 export const lookedAt = (q, answers, print) => { const it = marksFor(q, answers).find(m => samePrint(m.print, print)); return it ? { at: it.at, how: it.how } : null; };
 /** The last time the person looked at an earlier version of this, or null. Something cleared or sent with an answer was not looked at, but a comment from then was. */
@@ -77,8 +82,8 @@ export async function sentWith(home, set, answers, saved, seen) {
   if (!seen || !(set.questions ?? []).some(q => q.kind !== 'look' && answered(q, saved))) return {};
   const marks = {}, at = new Date().toISOString();
   for (const q of looksNow(set)) {
-    const print = await printOf(home, q), was = answers.looked?.[q.id], older = quiet(was) ? was.was : was;
-    if (!nameless(print) && seen[q.id] === print && !lookedAt(q, answers, print)) marks[q.id] = { print, at, how: 'answered', ...(older && { was: older }) };
+    const print = await printOf(home, q), was = answers.looked?.[q.id], older = own(was);
+    if (!nameless(print) && seen[q.id] === print && !putBack(was, print) && !lookedAt(q, answers, print)) marks[q.id] = { print, at, how: 'answered', ...(older && { was: older }) };
   }
   return marks;
 }
@@ -113,8 +118,10 @@ export function tellerFor(project, delivery, inTopic) {
   const save = async (id, round, data) => { const file = fileOf(id, round); await mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); await rename(file + '.tmp', file); };
   const clock = () => new Date().toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   // A quiet mark is no news by itself. What they said before it still is: a liking it covers holds, and one taken back is still told.
-  const liked = (answers, q) => { const mark = answers.looked?.[q.id], own = quiet(mark) ? mark.was : mark; return own?.how === 'good' ? own.print : null; };
-  const differs = (kept, answers, q) => (kept?.told?.[q.id] ?? null) !== liked(answers, q);
+  const liked = (answers, q) => { const mark = own(answers.looked?.[q.id]); return mark?.how === 'good' ? mark.print : null; };
+  // Version 0.10.0 cleared without writing down what was there before, so nothing can be said about those.
+  const unknown = mark => mark?.how === 'cleared' && !('was' in mark);
+  const differs = (kept, answers, q) => !unknown(answers.looked?.[q.id]) && (kept?.told?.[q.id] ?? null) !== liked(answers, q);
 
   /** Something was tapped or undone. Call it in the topic's queue. */
   async function touch(id, round) {

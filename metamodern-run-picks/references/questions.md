@@ -43,7 +43,7 @@ Text takes `**bold**` and `[words](https://link)`. Nothing else is read as marku
 
 The person taps Looks good, or writes a comment. Either takes that thing off their list, one thing at a time.
 
-When they send an answer, the finished work that was on the page beside that question leaves the list too, marked "Sent with your answer". That is not a liking. Something added or changed since they saw the page stays, and so does everything in a round without a question. So use a `look` only for finished work. Notes such as "What I checked" belong in the question's `why` or `items`.
+When they send an answer, the finished work that was on the page beside that question leaves the list too, marked "Sent with your answer". That is not a liking. Something added or changed since they saw the page stays, something they put back by hand stays until they look at it by itself or it changes, and so does everything in a round without a question. So use a `look` only for finished work. Notes such as "What I checked" belong in the question's `why` or `items`.
 
 It comes back only when there is something new: the same `look` raised to a new `round`, or a picture that shows something else. New words, or the same picture saved again, bring nothing back. So replace a picture only when the work changed, and say what changed in `changed`. The page then shows "New version" with those words. Without them, it only says that it is a new version.
 

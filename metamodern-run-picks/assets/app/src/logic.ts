@@ -73,7 +73,7 @@ export type Looks = Record<string, Look>;
 /** What became of a finished thing from a round that has passed. */
 export function lookWord(q: Question, A: Answers): string {
   const how = A.looked?.[q.id]?.how;
-  return how === "good" ? "Looks good" : Object.values(A.rounds ?? {}).some(rd => answered(q, rd)) ? "Commented" : how === "answered" ? "Sent with your answer" : how ? "Cleared" : "Shown";
+  return how === "good" ? "Looks good" : Object.values(A.rounds ?? {}).some(rd => answered(q, rd)) ? "Commented" : how === "answered" ? "Sent with your answer" : how === "cleared" ? "Cleared" : "Shown";
 }
 /** The view of one set at one moment: what band each question is in. */
 export class SetView {
