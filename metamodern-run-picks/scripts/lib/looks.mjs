@@ -16,6 +16,12 @@ const sha = data => createHash('sha256').update(data).digest('hex').slice(0, 16)
 /** How long a tap waits, so an undo right after it means nobody was told. */
 const HOLD = () => Number(process.env.PICKS_LOOK_HOLD) || 10_000;
 const hashes = new Map();
+/** What `work` gives, or `instead` when it fails or takes too long, such as with a drive that sleeps. */
+export function within(ms, work, instead) {
+  let timer;
+  const late = new Promise(done => { timer = setTimeout(done, ms, instead); });
+  return Promise.race([Promise.resolve(work).catch(() => instead), late]).finally(() => clearTimeout(timer));
+}
 export async function hashOf(file) {
   try {
     const { size, mtimeMs } = await stat(file), key = `${size}:${mtimeMs}`, was = hashes.get(file);

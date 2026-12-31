@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readAnswers, readQuestions } from './history.mjs';
-import { hashOf, nameless, printOf, samePrint } from './looks.mjs';
+import { hashOf, nameless, printOf, samePrint, within } from './looks.mjs';
 import { answered, canceledAt, marksOf, optionNotes, picturesOf, roundKey } from './rules.mjs';
 
 const read = async file => { try { return JSON.parse(await readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
@@ -53,8 +53,8 @@ export async function stillOpens(home, set, row) {
   const now = await printOf(home, q);
   return nameless(now) ? undefined : samePrint(row.print, now);
 }
-/** The fingerprint of every picture in a round, noted when it is sent. */
-export async function fingerprints(files) {
-  const each = await Promise.all(files.map(async ([img, file]) => [img, file && await hashOf(file)]));
+/** The fingerprint of every picture in a round, noted when it is sent. One that can't be read in time is left out: no note is better than a late answer. */
+export async function fingerprints(files, ms = 1500) {
+  const each = await Promise.all(files.map(async ([img, file]) => [img, file && await within(ms, hashOf(file), null)]));
   return Object.fromEntries(each.filter(([, hash]) => hash));
 }

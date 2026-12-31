@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
+import { syncBuiltinESMExports } from "node:module"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { deflateSync, crc32 } from "node:zlib"
@@ -91,10 +92,39 @@ test("PT-05 a small picture is exactly as wide as asked, made once, and the orig
   assert.deepEqual([without.headers.get("x-picture-width"), (await without.arrayBuffer()).byteLength], ["1000", (await fs.stat(path.join(topic, "img/big.png"))).size])
   if (process.platform !== "darwin") return t.skip("only macOS makes them")
   const some = await Promise.all([1, 2, 3].map(() => raw("big.png?w=320"))); for (const r of some) assert.deepEqual([r.headers.get("x-picture-width"), r.headers.get("content-type")], ["320", "image/avif"])
-  const [name] = await fs.readdir(state); assert.equal((await fs.readdir(state)).length, 1)
+  const made = async () => (await fs.readdir(state, { recursive: true })).filter(f => /[^.]\S*\.avif$/.test(f)), [name] = await made(); assert.equal((await made()).length, 1)
   const { execFileSync } = await import("node:child_process"); assert.match(execFileSync("/usr/bin/sips", ["-g", "pixelWidth", "-g", "pixelHeight", path.join(state, name)], { encoding: "utf8" }), /pixelWidth: 320\s+pixelHeight: 107/)
   await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 500, 9)); assert.equal((await raw("big.png?w=320")).headers.get("x-picture-width"), "320")
-  assert.equal((await fs.readdir(state)).length, 1, "the one from before is gone"); assert.notEqual((await fs.readdir(state))[0], name)
+  assert.equal((await made()).length, 1, "the one from before is gone"); assert.notEqual((await made())[0], name)
+  // One that takes long goes out whole, and is there the next time.
+  await fs.writeFile(path.join(topic, "img/slow.png"), png(900, 300)); const sips = path.join(sandbox.home, "slow-sips"); await fs.writeFile(sips, '#!/bin/sh\nsleep 1\nexec /usr/bin/sips "$@"\n', { mode: 0o755 })
+  Object.assign(process.env, { PICKS_SIPS: sips, PICKS_SMALL_WAIT: "150" }); const wait = Date.now(), first = await raw("slow.png?w=320"); assert.equal(first.headers.get("x-picture-width"), "900"); assert.ok(Date.now() - wait < 900)
+  await server.pages.small.settled(); assert.equal((await raw("slow.png?w=320")).headers.get("x-picture-width"), "320"); delete process.env.PICKS_SIPS; delete process.env.PICKS_SMALL_WAIT})
+
+test("PT-07 the small pictures keep to their limit, the longest unused go first, and so do those of pictures that are gone", async t => {
+  if (process.platform !== "darwin") return t.skip("only macOS makes them")
+  const state = path.join(loadProject(root).state, "small"), left = async () => (await Promise.all((await fs.readdir(state)).map(async d => (await fs.readdir(path.join(state, d))).some(f => f.endsWith(".avif")) && path.basename(await fs.readFile(path.join(state, d, "from"), "utf8"))))).filter(Boolean).sort()
+  const ask = async n => { await fs.writeFile(path.join(topic, `img/${n}.png`), png(800, 600, n * 20)); const r = await fetch(`http://localhost:${port}/picks/sheet/files/img/${n}.png?w=320`); assert.equal(r.headers.get("x-picture-width"), "320"); await server.pages.small.settled(); return (await r.arrayBuffer()).byteLength }
+  const size = await ask(1); await ask(2); await ask(3); assert.deepEqual(await left(), ["1.png", "2.png", "3.png"])
+  for (const [n, days] of [[1, 3], [2, 1], [3, 2]]) for (const d of await fs.readdir(state)) if ((await fs.readFile(path.join(state, d, "from"), "utf8")).endsWith(`/${n}.png`)) for (const f of await fs.readdir(path.join(state, d))) { const at = new Date(Date.now() - days * 864e5); await fs.utimes(path.join(state, d, f), at, at) }
+  await fs.rm(path.join(topic, "img/2.png")); process.env.PICKS_SMALL_MAX = String(Math.round(size * 2.6)); await ask(4)
+  assert.deepEqual(await left(), ["3.png", "4.png"]); delete process.env.PICKS_SMALL_MAX
+  // It can be deleted at any time.
+  await fs.rm(state, { recursive: true }); await ask(5); assert.deepEqual(await left(), ["5.png"])
+})
+
+test("PT-08 a picture that fails or hangs never stops or delays an answer", async () => {
+  const d = await get("sheet/data"), prints = Object.fromEntries(Object.entries(d.looks).map(([id, l]) => [id, l.print])), real = fs.stat
+  const go = async (seq, how) => {
+    await answer(seq, seq - 10, { color: "a" }); await fs.writeFile(path.join(topic, "img/a.svg"), svg("rgb(" + seq + ",0,0)"))
+    fs.stat = (file, ...rest) => (/\.svg$/.test(String(file)) ? how() : real(file, ...rest)); syncBuiltinESMExports(); const at = Date.now()
+    try { const r = await post(port, "/picks/sheet/send", { round: 1, seq, stamp: d.stamp, mode: "steer", prints }); return [r.status, Date.now() - at] } finally { fs.stat = real; syncBuiltinESMExports() }
+  }
+  const arrived = async () => { await server.pages.delivery.settled(); return (await sandbox.calls()).filter(c => c.told).length }
+  const [failed] = await go(10, () => Promise.reject(Error("the drive is gone"))); assert.deepEqual([failed, await arrived()], [200, 1])
+  const [hung, took] = await go(20, () => new Promise(() => {})); assert.deepEqual([hung, await arrived()], [200, 2]); assert.ok(took < 8000, took + " ms")
+  const one = await get("sheet/round/1?seq=20"); assert.deepEqual([one.asked, one.answers.picks, one.pictures["img/a.svg"].since], ["sent", { color: "a" }, "unknown"])
+  assert.equal((await get("sheet/data")).looks.dark.looked, null, "what couldn't be read stays on the list")
 })
 
 test("PT-06 a picture's address never leads out of the topic, except to a picture a question names through a link", async () => {

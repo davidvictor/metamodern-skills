@@ -31,7 +31,7 @@ import { park } from './park.mjs';
 import { copyOf, fingerprints, picturesIn, savedRound, since, stillOpens } from './past.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless } from './looks.mjs';
+import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, within } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -176,7 +176,7 @@ export function site(project) {
   /** Changes when a picture of finished work in this round does, so an open page draws it again. */
   const shownStamp = (home, set) => looksNow(set).flatMap(q => [...picturesOf(q).keys()]).map(img => { const file = pictureFile(home, img); return `${img}=${(file && pictureStamp(file)) ?? ''}`; }).join();
   /** What every picture of the round looked like when it was sent, so a later reader can tell whether one has changed. */
-  const printed = (home, set, saved) => fingerprints(picturesIn({ questions: set.questions.filter(q => (q.round ?? 1) === (set.round ?? 1) || answered(q, saved)), answers: saved }).map(img => [img, pictureFile(home, img)]));
+  const printed = async (home, set, saved) => { try { return await fingerprints(picturesIn({ questions: set.questions.filter(q => (q.round ?? 1) === (set.round ?? 1) || answered(q, saved)), answers: saved }).map(img => [img, pictureFile(home, img)])); } catch { return undefined; } };
   /** Each finished thing in this round: its print, whether it was looked at, and where the message about it is. */
   async function looksOf(id, home, set, answers) {
     const all = await Promise.all(looksNow(set).map(async q => {
@@ -550,9 +550,9 @@ export function site(project) {
           if (!recipient || !hasFeedback(saved) || comparisonProblem(source, saved) || canceledAt(was, roundKey(body.round))) return was;
           // Finished work that was on the page goes with the first send of an answer, in the same save. When that fails, nothing went, and the next
           // try does both. A repeat never takes back what they put back since.
-          const marks = recipient.delivery ? {} : await sentWith(home, set, was, saved, body.prints), took = Object.keys(marks).length > 0;
+          // Neither a picture that fails nor a slow drive may hold up an answer. What can't be read in time stays on the list, and isn't noted.
+          const [marks, shown] = recipient.delivery ? [{}] : await Promise.all([within(1500, sentWith(home, set, was, saved, body.prints), {}), printed(home, source, saved)]), took = Object.keys(marks).length > 0;
           if (!recipient.delivery) await publish(took ? { ...was, looked: { ...was.looked, ...marks } } : was);
-          const shown = recipient.delivery ? undefined : await printed(home, source, saved);
           try { delivered = await delivery.deliver(id, source, saved, body.mode, shown); }
           finally { if (took && !delivered) await publish().catch(() => {}); }
           return was;
@@ -593,5 +593,5 @@ export function site(project) {
       return res.headersSent ? res.destroy() : send(res, error.status ?? 500, error.status ? error.message : 'Could not read or save this page.');
     }
   }
-  return { handle, topic, topics: find, delivery, teller, board };
+  return { handle, small, topic, topics: find, delivery, teller, board };
 }

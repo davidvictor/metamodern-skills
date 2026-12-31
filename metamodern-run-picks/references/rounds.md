@@ -8,7 +8,7 @@
 | `picks.md` in the topic | The readable record, newest round first. Written by `picks record`. |
 | `decisions.md` in the topics folder | One short entry per recorded round, with a link to its record. `log` in the config moves it or turns it off. |
 | `working/marks/`, `working/check/` | Cut-outs and check pictures. Git ignores them. |
-| `~/.metamodern/picks/` | Private to this computer: drafts of connected rounds, submissions, receipts, logs and phone settings. |
+| `~/.metamodern/picks/` | Private to this computer: drafts of connected rounds, submissions, receipts, logs and phone settings. Each project's `small/` holds smaller versions of its pictures, up to 200 MB. It can be deleted at any time. |
 
 A connected round saves each tap as a private draft. The topic gets the answers only when the person sends them.
 
