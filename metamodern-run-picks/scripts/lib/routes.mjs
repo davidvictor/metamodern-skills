@@ -28,7 +28,7 @@ import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless } from './looks.mjs';
+import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -152,7 +152,7 @@ export function site(project) {
   const writeAnswers = (id, dir, change) => enqueue(id, dir, async () => {
     const file = path.join(dir, 'answers.json'), set = await readJSON(path.join(dir, 'questions.json'));
     const was = await delivery.withDraft(id, set, await savedAnswers(dir));
-    const next = await change(was, set, () => saveFile(file, was));
+    const next = await change(was, set, (next = was) => saveFile(file, next));
     if (next === was) return null;
     const round = set.round ?? 1, draft = await delivery.draftFile(id, round);
     // Answering again takes back what was let go. A draft is private, so that part is saved on its own.
@@ -197,7 +197,7 @@ export function site(project) {
       const good = body.to === 'good', meant = nameless(print) ? body.print : print;
       if (good ? !samePrint(body.print, print) || body.print !== meant || nameless(meant) : !samePrint(body.print, print)) return refuse(good && nameless(print) && nameless(body.print) ? 'Its picture can’t be opened right now.' : 'This changed since. Look at it again first.');
       if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was && !['comment', 'open'].includes(was.how)) {
-        const at = new Date().toISOString(), older = quietMark(was) ? was.was : null, looked = { ...kept.looked, [q.id]: good ? { print: meant, at, how: 'good' } : { print: meant, at, how: 'open', ...(older && { was: older }) } };
+        const at = new Date().toISOString(), older = quietMark(was) ? own(was) : null, looked = { ...kept.looked, [q.id]: good ? { print: meant, at, how: 'good' } : { print: meant, at, how: 'open', ...(older && { was: older }) } };
         // The wish to tell comes first. After a stop between the two it finds nothing new, and nothing is lost.
         if (good || was.how === 'good') await teller.touch(id, round);
         await saveFile(path.join(dir, 'answers.json'), { ...kept, set: id, rounds: kept.rounds ?? {}, looked });
@@ -462,13 +462,12 @@ export function site(project) {
           if (body.round !== (set.round ?? 1) || !saved || !Number.isSafeInteger(body.seq) || saved.seq !== body.seq || body.stamp !== stamp()) return was;
           const recipient = await delivery.destination(id, set, body.seq), source = revisitsHistory(set, saved) ? readQuestions(dir, set) : set;
           if (!recipient || !hasFeedback(saved) || comparisonProblem(source, saved) || canceledAt(was, roundKey(body.round))) return was;
-          if (!recipient.delivery) await publish();
-          delivered = await delivery.deliver(id, source, saved, body.mode);
-          // Finished work that was on the page goes with the first send of an answer. A repeat never takes back what they put back since.
-          if (delivered && !recipient.delivery) {
-            const kept = await savedAnswers(dir), marks = await sentWith(home, set, kept, saved, body.prints);
-            if (Object.keys(marks).length) await saveFile(path.join(dir, 'answers.json'), { ...kept, looked: { ...kept.looked, ...marks } });
-          }
+          // Finished work that was on the page goes with the first send of an answer, in the same save. When that fails, nothing went, and the next
+          // try does both. A repeat never takes back what they put back since.
+          const marks = recipient.delivery ? {} : await sentWith(home, set, was, saved, body.prints), took = Object.keys(marks).length > 0;
+          if (!recipient.delivery) await publish(took ? { ...was, looked: { ...was.looked, ...marks } } : was);
+          try { delivered = await delivery.deliver(id, source, saved, body.mode); }
+          finally { if (took && !delivered) await publish().catch(() => {}); }
           return was;
         });
         return json(res, delivered ? 200 : 409, { delivery: delivered });

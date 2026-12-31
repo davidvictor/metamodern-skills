@@ -335,6 +335,7 @@ export function sendPicks(mode: SendMode) {
   save();
 }
 async function sendSaved(seq: number, mode: SendMode) {
+  const waiting = Object.entries(S.looks).filter(([, l]) => !l.looked).map(([id]) => id);
   try {
     const response = await fetch(base + "/send", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -347,7 +348,7 @@ async function sendSaved(seq: number, mode: SendMode) {
     const result = await response.json();
     if (!response.ok || !result.delivery) throw Error("No receipt");
     // Finished work that went with the answer stays where it is on this visit, with Put back.
-    for (const id of Object.keys(S.looks)) S.tapped.add(id);
+    for (const id of waiting) S.tapped.add(id);
     if (seq === lastSeq && S.recipient) S.recipient = { ...S.recipient, delivery: result.delivery, detail: undefined };
   } catch {
     S.sendError = "Your picks are saved, but couldn’t be sent. Try again, or copy them from the menu.";

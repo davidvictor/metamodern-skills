@@ -394,5 +394,9 @@ test("PG-12 an answer takes the finished work beside it along, each can be put b
     assert.match(await page.locator("a[data-seen=tablet]", { hasText: "On a tablet" }).innerText(), /Sent with your answer · The cart/)
     await page.goto(at + "/beside", { waitUntil: "networkidle" }); await page.locator("details.settled summary").click()
     assert.match(await page.locator("details.settled").innerText(), /On a tablet\s+Sent with your answer\s+Put back/)
+    // A changed answer: what had left stays under Settled, and what was put back by hand stays here.
+    await page.locator('#q-size [data-opt="b"] [data-stance="pick"]').click(); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    const sent = page.waitForResponse(r => r.url().endsWith("/send")); await page.locator("[data-send]").first().click(); assert.equal((await sent).status(), 200); await page.waitForTimeout(300)
+    assert.deepEqual([await page.locator("#q-tablet").count(), await dark.locator("[data-look-good]").count(), await left()], [0, 1, 1])
   } finally { server.close(); await here.close(); for (const key of Object.keys(process.env)) if (!(key in was)) delete process.env[key]; Object.assign(process.env, was) }
 })

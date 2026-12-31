@@ -262,6 +262,16 @@ test("PL-10 finished work leaves the list with the answer it was beside, never a
   await beat(); assert.equal((await told()).filter(c => /looked at finished/.test(c.message)).length, 0)
 })
 
+test("PL-18 a send whose save fails sends nothing, and the next try does all of it", async () => {
+  await answer(10, 0); const real = fs.rename; let failed = 0
+  fs.rename = async (from, to) => { if (String(to).endsWith("sheet/answers.json") && !failed++) throw Object.assign(Error("No space"), { code: "ENOSPC" }); return real(from, to) }
+  syncBuiltinESMExports()
+  try { assert.equal((await sendIt(10)).status, 500) } finally { fs.rename = real; syncBuiltinESMExports() }
+  assert.deepEqual([failed, (await told()).length, (await row()).look], [1, 0, 2])
+  assert.equal((await sendIt(10)).status, 200)
+  assert.deepEqual([(await told()).length, (await row()).look, (await looks()).pay.looked.how], [1, 0, "answered"])
+})
+
 test("PL-16 only what was on the page goes with an answer, as it was, and only with an answer", async () => {
   // Only finished work in it was commented on: no question was answered.
   await answer(10, 0, { notes: { cart: "Wider" } }); await sendIt(10)
@@ -386,6 +396,11 @@ test("PL-15 a picture that can't be read never stands for every later one, and a
   const all = await told()
   assert.equal(all.length, before + 1); assert.match(all.at(-1).message, /Paying/); assert.doesNotMatch(all.at(-1).message, /The cart|Open again/)
   assert.equal((await looks()).cart.telling, null)
+  // Covered by an answer, put back, and cleared again: what 0.10.0 didn't write down stays unknown.
+  const news = async () => (await told()).filter(c => /took "Looks good" back/.test(c.message)).length, none = await news()
+  await fs.writeFile(cart, svg("gold")); await answer(20, 10, { picks: { color: "b" } }); await sendIt(20); assert.equal((await looks()).cart.looked.how, "answered")
+  await tap("cart", "back"); assert.equal((await read("answers")).looked.cart.was.how, "unknown")
+  await tap("pay", "back"); await tap("pay"); await beat(); assert.equal(await news(), none)
   // Taken back just before a clearing of today's version: that is still news.
   await tap("pay", "back"); const now = await read("answers"); now.looked.pay = { ...now.looked.pay, how: "cleared", was: null }; await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(now)); await beat()
   assert.match((await told()).at(-1).message, /took "Looks good" back: "Paying"/)

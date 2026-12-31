@@ -44,13 +44,14 @@ export const looksNow = set => (set.questions ?? []).filter(q => q.kind === 'loo
 /** Everything that says someone looked at it, newest first, with the print it had then. */
 /** A mark nobody made by looking: it takes a thing off the list and says nothing else. */
 export const quiet = mark => ['cleared', 'answered'].includes(mark?.how);
-/** What they last said about it themselves, under a quiet mark or a hand that put it back. */
-export const own = mark => (quiet(mark) || mark?.how === 'open' ? mark.was ?? null : mark ?? null);
+/** What they last said about it themselves, under a quiet mark or a hand that put it back. Version 0.10.0 cleared without writing that down, so
+ * then it is unknown, and stays so under whatever covers it. */
+export const own = mark => (mark?.how === 'cleared' && !('was' in mark) ? { how: 'unknown', at: mark.at } : quiet(mark) || mark?.how === 'open' ? mark.was ?? null : mark ?? null);
 /** Whether they put this very version back by hand. */
 export const putBack = (mark, print) => mark?.how === 'open' && samePrint(mark.print, print);
 export function marksFor(q, answers) {
   const mark = answers?.looked?.[q.id], said = Object.values(answers?.rounds ?? {}).filter(rd => answered(q, rd) && rd.prints?.[q.id]).map(rd => ({ print: rd.prints[q.id], at: rd.savedAt, how: 'comment' }));
-  return [...(mark && mark.how !== 'open' ? [mark] : []), ...(mark?.was ? [mark.was] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return [...(mark && mark.how !== 'open' ? [mark] : []), ...(mark?.was?.print ? [mark.was] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 export const lookedAt = (q, answers, print) => { const it = marksFor(q, answers).find(m => samePrint(m.print, print)); return it ? { at: it.at, how: it.how } : null; };
 /** The last time the person looked at an earlier version of this, or null. Something cleared or sent with an answer was not looked at, but a comment from then was. */
@@ -119,9 +120,7 @@ export function tellerFor(project, delivery, inTopic) {
   const clock = () => new Date().toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   // A quiet mark is no news by itself. What they said before it still is: a liking it covers holds, and one taken back is still told.
   const liked = (answers, q) => { const mark = own(answers.looked?.[q.id]); return mark?.how === 'good' ? mark.print : null; };
-  // Version 0.10.0 cleared without writing down what was there before, so nothing can be said about those.
-  const unknown = mark => mark?.how === 'cleared' && !('was' in mark);
-  const differs = (kept, answers, q) => !unknown(answers.looked?.[q.id]) && (kept?.told?.[q.id] ?? null) !== liked(answers, q);
+  const differs = (kept, answers, q) => own(answers.looked?.[q.id])?.how !== 'unknown' && (kept?.told?.[q.id] ?? null) !== liked(answers, q);
 
   /** Something was tapped or undone. Call it in the topic's queue. */
   async function touch(id, round) {

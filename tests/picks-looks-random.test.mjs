@@ -26,7 +26,7 @@ for (const seed of seeds) test(`PR-01 whatever happens in between, the conversat
   const beat = async later => { await new Promise(done => setTimeout(done, 3)); await server.pages.teller.beat(Date.now() + later); await server.pages.delivery.sweep(Date.now() + later).catch(() => {}); await server.pages.delivery.settled() }
   const folder = path.join(sandbox.home, ".claude/projects", root.replace(/[^a-z0-9]/gi, "-")), history = path.join(folder, ME + ".jsonl")
   // A write in Picks' private files that fails now and then stands for a full disk, and for a stop at any point.
-  const flaky = name => async (...args) => { if (breaks > 0 && /requests|inbox/.test(String(args[0])) && roll() < 0.25) { breaks--; did.push("failed " + name + " " + path.basename(String(args[0]))); throw Object.assign(Error("No space"), { code: "ENOSPC" }) } return real[name](...args) }
+  const flaky = name => async (...args) => { if (breaks > 0 && /requests|inbox|answers\.json/.test(String(args[0])) && roll() < 0.25) { breaks--; did.push("failed " + name + " " + path.basename(String(args[0]))); throw Object.assign(Error("No space"), { code: "ENOSPC" }) } return real[name](...args) }
   try {
     await fs.mkdir(path.join(topic, "img"), { recursive: true }); await fs.mkdir(folder, { recursive: true })
     await run(sandbox.env, root, "init", "--person", "Sam", "--name", "Shop")
