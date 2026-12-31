@@ -61,6 +61,7 @@ The question on the picks page shows still pictures and has the link in `why`.
 
 - It works on `one`, `several` and exploring questions. The options are the versions, and each still needs its picture, for when the prototype can't open.
 - `says` is how a setting reads in the answer. It is optional.
+- Keep a `choice` to about seven options with short names. More, or longer ones, take extra rows and push the other settings down.
 - `pictures` lists every picture inside the file. When one of them may open only on the Mac, or the list is missing, so may the whole prototype. The command writes it, and says so when that is the case. Don't add to it by hand.
 - A new version gets a new file name.
 

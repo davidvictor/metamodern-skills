@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.46.3 — 2026-12-31
+
+- `metamodern-run-picks` 0.15.3: decisions show what was picked.
+  - Rows in `/_decisions` have `chosen`, the picture of what the person picked, only while it is still the picture they saw. It is left out for none, a canceled question and a picture that changed. `picture` stays as it was. Test: PT-14.
+  - In the frame around a prototype, long names of a setting's options go on a second row instead of running past the edge.
+
 ## 1.46.2 — 2026-12-31
 
 - `metamodern-run-picks` 0.15.2: decisions name the ideas.

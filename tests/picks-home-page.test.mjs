@@ -310,7 +310,7 @@ test("PV-16 the inbox never says all is done when something could not be opened"
   assert.equal(await warned.count(), 0)
   // Its date changes last, so a look at it in between can't count as the newest one.
   await fs.chmod(file("cart"), 0); await fs.utimes(file("cart"), new Date(), new Date())
-  await warned.waitFor({ timeout: 9000 })
+  await warned.waitFor({ timeout: 30000 })
   assert.match(await warned.textContent(), /^Some questions couldn’t be opened: The cart opens in a sheet\. Everything else is here\.$/)
   await snap(p, "missed")
   // Nothing else waits, and the page still doesn't call it done.

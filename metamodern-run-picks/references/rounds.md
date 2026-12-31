@@ -67,6 +67,8 @@ Keep the quotes around `EOF`. Then amounts, backticks and apostrophes arrive as 
 
 In `/_decisions`, a line about a question they are still exploring has `furtherNames` and `noNames`: the names of the ideas that go further and of those that don't, in the order they were shown. Either can be empty. Both are left out when nothing was said about an idea, or one has no name here.
 
+A row in `/_decisions` also has `chosen` when there is a picture of what they chose: the option they picked, the first idea that goes further, or the first picture of a yes or no and of finished work. It is the first of those, in question order, that still is the picture they saw and may be shown on a phone, with its `file`, `stamp`, `width`, `height`, `alt` and `caption`. `picture` and `image` can be of something they didn't choose.
+
 Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `reply` and `did`, each with `text` and `at`. It is in `/data` for the answer shown, in the rows of `/_home` and `/_list` for the last one sent, in the rows of `/_decisions` for the answer each is about, and in `/round`. Something the person let go of has none there. `/stamp` has a short `received` that changes with it. No other stamp does.
 
 ### Looks good
