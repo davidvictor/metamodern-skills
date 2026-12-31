@@ -49,7 +49,7 @@ function letGo(id, set, answers) {
   return [...together].map(([at, keys]) => {
     const asked = (set.questions ?? []).filter(q => keys.includes(q.id)), whole = keys.find(k => k.startsWith('round:'));
     const what = asked.length === 1 ? (asked[0].title === set.title ? '' : asked[0].title) : asked.length ? `${asked.length} questions: ${asked.map(q => q.title).join(' · ')}` : '';
-    return { id, round: whole ? Number(whole.slice(6)) : Math.max(1, ...asked.map(q => q.round ?? 1)), at, title: set.title ?? id, area: set.area ?? null, yes: false, went: null, canceled: true,
+    return { id, round: whole ? Number(whole.slice(6)) : Math.max(1, ...asked.map(q => q.round ?? 1)), seq: null, at, title: set.title ?? id, area: set.area ?? null, yes: false, went: null, canceled: true,
       lines: [{ title: '', answer: (whole ? 'Canceled before it was sent' : 'Canceled') + (what ? '. ' + what : ''), words: [] }], picture: null };
   });
 }
@@ -62,7 +62,7 @@ function answersIn(id, set, answers) {
     if (!said.length || !rd.savedAt) return [];
     const words = q => [...new Set([rd.notes?.[q.id], ...optionNotes(q, rd).map(n => n.text), ...marksOf(rd, q.id).map(m => m.text)])].filter(Boolean);
     const picks = said.map(q => rd.picks?.[q.id]).filter(Boolean);
-    return [{ id, round: Number(r), at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
+    return [{ id, round: Number(r), seq: rd.seq ?? null, at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
       yes: picks.length > 0 && !picks.every(p => p === 'notyet'), went: went(said, rd),
       lines: said.map(q => ({ title: q.title, answer: q.kind === 'look' ? '' : describe(q, rd), words: words(q) })),
       picture: said.flatMap(q => { const [pick] = [].concat(rd.picks?.[q.id] ?? []); return [q.options?.find(o => o.v === pick)?.img, ...picturesOf(q).keys()]; }).find(Boolean) ?? null }];

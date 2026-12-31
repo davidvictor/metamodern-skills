@@ -2,14 +2,13 @@
  * Both use the same save queue, so only one process ever writes. */
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { realpath, readFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import path from 'node:path';
-import { exclusive, readQuestions } from './history.mjs';
+import { exclusive } from './history.mjs';
 import { handOver, takeBack } from './launchd.mjs';
 import { CLI, VERSION } from './project.mjs';
-import { pictureFile, site } from './routes.mjs';
-import { picturesOf } from './rules.mjs';
+import { phonePictures } from './phone-pictures.mjs';
+import { site } from './routes.mjs';
 import { T3_KEYS } from './t3.mjs';
 
 const VIEWER = 'metamodern-picks';
@@ -90,7 +89,7 @@ export function linkTo(project, port, id = '') {
 export async function startServer(project, { quiet = false, port: wanted } = {}) {
   const there = wanted === undefined && await running(project);
   if (there) { if (!quiet) console.log('Picks is already running: http://localhost:' + there.port + '/picks'); return { port: there.port, close: null }; }
-  const port = wanted ?? await freePort(project, project.port), root = realpathSync(project.root), pages = site(project);
+  const port = wanted ?? await freePort(project, project.port), root = realpathSync(project.root), settings = phone(project), pages = site(project, phonePictures(settings?.pictures, project.topics));
 
   const desktop = async (req, res) => {
     headers(res);
@@ -116,8 +115,7 @@ export async function startServer(project, { quiet = false, port: wanted } = {})
   six.on('error', error => { if (!['EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EADDRINUSE'].includes(error.code)) console.error(error.message); });
   six.listen(actual, '::1');
   others.push(six);
-  const settings = wanted === undefined && phone(project);
-  if (settings) {
+  if (settings && wanted === undefined) {
     const restricted = createServer(phonePage(settings, pages, project.topics));
     restricted.on('error', error => console.error('The phone page could not start: ' + error.message));
     restricted.listen(settings.port, '127.0.0.1');
@@ -138,18 +136,7 @@ export async function startServer(project, { quiet = false, port: wanted } = {})
  * It cannot park a topic, and gives out only pictures a question names and fonts the project names. */
 export function phonePage({ host: name, login, https, pictures }, pages, folders = []) {
   const host = phoneHost({ host: name, https }), origin = 'https://' + host;
-  async function named({ home, dir }, file) {
-    const picture = pictureFile(home, file);
-    if (!picture) return false;
-    const head = JSON.parse(await readFile(path.join(dir, 'questions.json'), 'utf8'));
-    const shows = set => set.questions.some(q => picturesOf(q).has(file)) || set.heard?.some(h => h.cut === file);
-    if (!shows(head) && !(head.questionHistory?.length && shows(readQuestions(dir, head)))) return false;
-    const real = await realpath(picture);
-    if (real === path.join(await realpath(home), path.relative(home, picture))) return true;
-    // Never through a link, except into this topic's own place in the folder the person moved pictures to.
-    const folder = pictures && folders.find(f => home.startsWith(f + path.sep));
-    return !!folder && real.startsWith(path.join(await realpath(pictures), path.relative(folder, home)) + path.sep);
-  }
+  const rule = phonePictures(pictures, folders);
   return async (req, res) => {
     const deny = (code = 404) => res.writeHead(code).end();
     headers(res);
@@ -167,13 +154,13 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
         else {
           const topic = pages.topic(id);
           if (!topic) return deny();
-          if (action === 'files') { if (!await named(topic, rest.join('/'))) return deny(); }
-          else if (rest.length || (action && !['data', 'stamp', 'history'].includes(action))) return deny();
+          if (action === 'files') { if (!await rule(topic)(rest.join('/'))) return deny(); }
+          else if (action === 'round' ? rest.length !== 1 : rest.length || (action && !['data', 'stamp', 'history'].includes(action))) return deny();
         }
       } else if (req.method !== 'POST' || req.headers.origin !== origin) return deny(403);
       else if (['_later', '_rules'].includes(id)) { if (action) return deny(403); }
       else if (!['answers', 'send', 'change', 'cancel', 'looked'].includes(action) || rest.length || !pages.topic(id)) return deny(403);
-      await pages.handle(req, res, parts, { phone: true });
+      await pages.handle(req, res, parts, { phone: true, rule });
     } catch { if (!res.headersSent) deny(); else res.destroy(); }
   };
 }

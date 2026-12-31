@@ -312,7 +312,7 @@ function SetPage() {
         {!!Q.heard?.length && <button type="button" className="rail-i quiet" onClick={() => jump("_heard")} data-rail="heard"><span className="rail-g"><MessageSquare {...I} /></span><span className="rail-t">What I heard</span><span className="rail-n">{Q.heard.length}</span></button>}
         <Rail v={v} open={open} active={active} jump={jump} />
         <div className="rail-h rail-s">Settled</div>
-        <button type="button" className="rail-i quiet" onClick={toSettled}><span className="rail-g">{!!settledCount && <Check {...I} />}</span><span className="rail-t">{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or canceled" : settledCount ? "From earlier rounds" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</button>
+        <button type="button" className="rail-i quiet" onClick={toSettled}><span className="rail-g">{!!settledCount && <Check {...I} />}</span><span className="rail-t">{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or canceled" : settledCount ? "See what’s settled" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</button>
       </nav>
       {listOpen && <button type="button" className="rail-scrim" aria-label="Close the list" onClick={() => setListOpen(false)} />}
       <main className="main">
@@ -352,7 +352,7 @@ function SetPage() {
         {(Q.noteFields || []).map(f => <section key={f.id} className="q q-field"><NoteBox id={f.id} label={f.label} /></section>)}
         {!!Q.after?.length && <section className="after"><h2>After you pick</h2><ol className="plain small">{Q.after.map((t, i) => <Html as="li" key={i} text={t} />)}</ol></section>}
         <details className="settled" ref={settledRef} id="settled" onToggle={e => { if (e.currentTarget.open) void loadHistory(); }}>
-          <summary><span>{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or canceled" : settledCount ? "Settled in earlier rounds" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</summary>
+          <summary><span>{settled.some(q => canceledAt(v.A, q.id)) ? "Settled or canceled" : settledCount ? "Settled" : "Nothing settled yet"}</span>{!!settledCount && <span className="rail-n">{settledCount}</span>}</summary>
           {S.history === "error" ? <p role="alert">Couldn’t load earlier rounds. <button type="button" className="linkish" onClick={() => loadHistory()}>Try again</button></p>
             : S.hiddenSettled ? <p className="muted small" role="status">Loading earlier rounds…</p>
             : settled.length ? <SettledList settled={settled} v={v} onOpen={setGallery} />

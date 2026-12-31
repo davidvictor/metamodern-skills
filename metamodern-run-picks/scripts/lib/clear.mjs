@@ -1,6 +1,7 @@
 /** Clears finished work the person has already dealt with from "To look at", once, for a project that kept a long list from before "Looks good".
  * It marks a thing as cleared, never as liked. No conversation is told, and nothing is deleted. It writes a list first, and the list undoes it.
- * It clears a thing the person commented on, and one that was already there, with the same pictures, in a round they sent answers for.
+ * It clears a thing the person commented on. One that was already there, with the same pictures, in a round they sent answers for goes only when
+ * the agent says those answers were given on the Picks page: another app may never have shown it, and nothing on disk tells the two apart.
  * Whatever it can't be sure of stays, with the reason. */
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -23,7 +24,7 @@ async function sentIn(project, id, round) {
   return all.filter(s => s.at).sort((a, b) => b.at - a.at);
 }
 /** Why one thing can go, or why it stays. */
-async function verdict(home, q, answers, sent, round, print) {
+async function verdict(home, q, answers, sent, round, print, here) {
   if (nameless(print)) return { keep: 'unsure: a picture could not be read' };
   const said = Object.values(answers.rounds ?? {}).filter(rd => answered(q, rd));
   // Whatever reaches this was not looked at as it is now, so a comment that names its picture was on an earlier one.
@@ -36,9 +37,10 @@ async function verdict(home, q, answers, sent, round, print) {
   if (!same.length) return { keep: 'changed after the answer' };
   const times = await Promise.all([...picturesOf(q).keys()].map(async img => { const file = pictureFile(home, img); return file ? stat(file).then(s => s.mtimeMs, () => null) : null; }));
   if (times.includes(null)) return { keep: 'unsure: a picture could not be read' };
-  return times.every(at => at <= same[0].at) ? { clear: 'there when they answered' } : { keep: 'its picture was saved after the answer' };
+  if (!times.every(at => at <= same[0].at)) return { keep: 'its picture was saved after the answer' };
+  return here ? { clear: 'there when they answered' } : { keep: 'unsure: there when they answered, with no record of whether they saw it' };
 }
-async function plan(project, { id, home, dir }) {
+async function plan(project, { id, home, dir }, here) {
   const set = await read(path.join(dir, 'questions.json')), answers = await read(path.join(dir, 'answers.json'), { rounds: {} }), round = set.round ?? 1;
   if (set.done || set.parked || canceledAt(answers, roundKey(round))) return null;
   const saved = answers.rounds?.[round], sent = await sentIn(project, id, round), items = [];
@@ -46,21 +48,22 @@ async function plan(project, { id, home, dir }) {
   if (!sent.length && saved?.savedAt && hasFeedback(saved) && (await stat(path.join(dir, 'questions.json'))).mtimeMs <= Date.parse(saved.savedAt)) sent.push({ at: Date.parse(saved.savedAt), questions: set.questions });
   for (const q of looksNow(set)) {
     const print = await printOf(home, q);
-    if (!lookedAt(q, answers, print)) items.push({ question: q.id, title: q.title, print, ...putBack(answers.looked?.[q.id], print) ? { keep: 'put back by hand' } : await verdict(home, q, answers, sent, round, print) });
+    if (!lookedAt(q, answers, print)) items.push({ question: q.id, title: q.title, print, ...putBack(answers.looked?.[q.id], print) ? { keep: 'put back by hand' } : await verdict(home, q, answers, sent, round, print, here) });
   }
   return items.length ? { id, title: set.title ?? id, answers, items } : null;
 }
 const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-export async function clearLooks(project, { write = false, only } = {}) {
+export async function clearLooks(project, { write = false, only, here = false } = {}) {
   const topics = [...findTopics(project).topics.values()].filter(t => !only || t.id === only), found = [], unread = [], at = new Date().toISOString();
-  for (const topic of topics) try { const it = await plan(project, topic); if (it) found.push({ topic, ...it }); } catch (error) { unread.push(`${topic.id}: ${error.message}`); }
+  for (const topic of topics) try { const it = await plan(project, topic, here); if (it) found.push({ topic, ...it }); } catch (error) { unread.push(`${topic.id}: ${error.message}`); }
   const go = found.map(t => ({ ...t, items: t.items.filter(i => i.clear) })).filter(t => t.items.length), stay = found.map(t => ({ ...t, items: t.items.filter(i => i.keep) })).filter(t => t.items.length);
   const total = list => list.reduce((n, t) => n + t.items.length, 0), lines = (list, why) => list.flatMap(t => [`${t.title} (${t.id})`, ...t.items.map(i => `  - ${i.title}: ${i[why]}`)]);
   console.log([`${write ? 'Clearing' : 'Would clear'} ${count(total(go), 'finished thing')} in ${count(go.length, 'topic')}.`, ...lines(go, 'clear'), '', `${total(stay)} left to look at in ${count(stay.length, 'topic')}.`, ...lines(stay, 'keep'),
     ...(unread.length ? ['', 'Could not be read, so nothing there changes:', ...unread.map(u => '  - ' + u)] : [])].join('\n'));
   const unsure = stay.flatMap(t => t.items).filter(i => i.keep.startsWith('unsure')).length;
   if (unsure) console.log(`\n${unsure} of those stay because Picks can't tell.`);
+  if (!here && stay.some(t => t.items.some(i => /whether they saw it/.test(i.keep)))) console.log('Add --answered-here only when you know they gave those answers on the Picks page, not in another app.');
   if (!write) { console.log('\nNothing has changed. Add --write to clear them.'); return { go, stay, unsure }; }
   if (!go.length) return { go, stay, unsure };
   const folder = path.join(project.state, 'cleared'), list = path.join(folder, at.replace(/[:.]/g, '-') + '.json');
@@ -72,7 +75,7 @@ export async function clearLooks(project, { write = false, only } = {}) {
   let done = 0;
   for (const { topic } of go) await exclusive(topic.dir, async () => {
     // Looked at again here: the person or an agent may have been quicker.
-    const now = await plan(project, topic), clear = now?.items.filter(i => i.clear) ?? [], listed = go.find(t => t.topic === topic).items;
+    const now = await plan(project, topic, here), clear = now?.items.filter(i => i.clear) ?? [], listed = go.find(t => t.topic === topic).items;
     const mark = clear.filter(i => listed.some(l => l.question === i.question && l.print === i.print) && isDeepStrictEqual(now.answers.looked?.[i.question], go.find(t => t.topic === topic).answers.looked?.[i.question]));
     if (!mark.length) return;
     done += mark.length;

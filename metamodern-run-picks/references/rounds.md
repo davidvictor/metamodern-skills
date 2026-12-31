@@ -8,7 +8,7 @@
 | `picks.md` in the topic | The readable record, newest round first. Written by `picks record`. |
 | `decisions.md` in the topics folder | One short entry per recorded round, with a link to its record. `log` in the config moves it or turns it off. |
 | `working/marks/`, `working/check/` | Cut-outs and check pictures. Git ignores them. |
-| `~/.metamodern/picks/` | Private to this computer: drafts of connected rounds, submissions, receipts, logs and phone settings. |
+| `~/.metamodern/picks/` | Private to this computer: drafts of connected rounds, submissions, receipts, logs and phone settings. Each project's `small/` holds smaller versions of its pictures, up to 200 MB. It can be deleted at any time. |
 
 A connected round saves each tap as a private draft. The topic gets the answers only when the person sends them.
 
@@ -59,7 +59,15 @@ It is a look, never a go. There is no submission to record. Finished work that l
 
 A project that ran before Looks good existed can have a long list of finished work the person dealt with long ago. `picks clear-looks` shows what would leave the list and what stays, with the reason for each. Nothing changes until the person agrees and you add `--write`.
 
-It takes what they commented on, and what was already there, with the same pictures, in a round they sent answers for. Anything added or changed since stays, and so does anything Picks can't be sure of. No conversation is told. Each thing is marked `cleared` with the date, which is not a look and not a yes. It writes a list first, and `picks clear-looks --undo=<list>` puts everything on it back. A tap or a comment made since then stays.
+It takes what they commented on. What was only there when they answered stays, because an answer doesn't show they saw it: another app may leave finished work out, or behind a tap. When you know the answers were given on the Picks page, add `--answered-here`, and it also takes what was already there, with the same pictures. When you know it for some topics only, do those one at a time: `picks clear-looks <topic> --answered-here`. Anything added or changed since stays, and so does anything Picks can't be sure of. No conversation is told. Each thing is marked `cleared` with the date, which is not a look and not a yes. It writes a list first, and `picks clear-looks --undo=<list>` puts everything on it back. A tap or a comment made since then stays.
+
+## An answer from before
+
+`/picks/<topic>/round/<round>?seq=<revision>` returns one saved answer as it was: the questions from Picks' own copy when it kept one (`asked` is `sent`), or as they are today (`now`), what the person sent, where it was delivered, and for each picture whether it still shows the same (`since`). A canceled one opens by the time it was canceled, `?canceled=<at>`. It only reads.
+
+## Showing pictures in another app
+
+Some pictures open only on the computer, because the phone address refuses them. An app that shows pictures on a phone, but reads them on this computer, asks by the same rule: `/picks/<topic>/files/<picture>?for=phone`, also with `&w=320` or `&w=1280`. It is checked at that moment. `403` means only on the Mac, and `404` means it is gone. Show the picture only when the answer has the header `X-Picture-For: phone`, because an older Picks ignores the question and gives the picture out. The lists say it ahead of time: `macOnly` in `/data`, and `phone` with each picture in `/_looked`, `/_decisions` and `/round`. When one of these is missing, take it as no.
 
 ## An unconnected round
 

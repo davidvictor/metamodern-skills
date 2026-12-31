@@ -1,0 +1,224 @@
+import assert from "node:assert/strict"
+import fs from "node:fs/promises"
+import http from "node:http"
+import { syncBuiltinESMExports } from "node:module"
+import path from "node:path"
+import test, { afterEach, beforeEach } from "node:test"
+import { deflateSync, crc32 } from "node:zlib"
+import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
+import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
+import { pictureShape } from "../metamodern-run-picks/scripts/lib/shape.mjs"
+import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
+
+let sandbox, root, server, port, topic, saved
+// Said up front: on Node 22 a test that skips itself halfway never runs afterEach, so its server would keep the whole run open.
+const mac = { skip: process.platform !== "darwin" && "only macOS makes them" }
+const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="${color}"/></svg>`
+/** A plain PNG of any size. */
+const png = (w, h, shade = 120) => { const part = (type, data) => { const head = Buffer.alloc(4), end = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type), data]); head.writeUInt32BE(data.length); end.writeUInt32BE(crc32(body)); return Buffer.concat([head, body, end]) }, size = Buffer.alloc(13); size.writeUInt32BE(w); size.writeUInt32BE(h, 4); size.set([8, 0, 0, 0, 0], 8); return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), part("IHDR", size), part("IDAT", deflateSync(Buffer.alloc((w + 1) * h, shade))), part("IEND", Buffer.alloc(0))]) }
+beforeEach(async () => {
+  sandbox = await makeHome(); saved = { ...process.env }
+  root = path.join(sandbox.home, "shop"); topic = path.join(root, "picks/sheet")
+  await fs.mkdir(path.join(topic, "img"), { recursive: true }); await run(sandbox.env, root, "init", "--person", "Sam", "--name", "Shop")
+  for (const name of ["a", "b", "dark"]) await fs.writeFile(path.join(topic, `img/${name}.svg`), svg("red"))
+  await write({ title: "The sheet", round: 1, waiting: ["color"], meanwhile: "x", questions: [{ id: "color", round: 1, kind: "one", title: "Which color?", options: [{ v: "a", name: "Red", img: "img/a.svg" }, { v: "b", name: "Blue", img: "img/b.svg" }] }, { id: "dark", round: 1, kind: "look", title: "In Dark", pictures: [{ img: "img/dark.svg" }] }] })
+  await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "idle", pid: 1 }] })
+  await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "connect", "sheet", "Sheet"); await run(sandbox.env, root, "stop")
+  Object.assign(process.env, sandbox.env); server = await startServer(loadProject(root), { quiet: true, port: 0 }); port = server.port
+})
+afterEach(async () => { server.close(); for (const key of Object.keys(sandbox.env)) if (saved[key] === undefined) delete process.env[key]; Object.assign(process.env, saved); await fs.rm(sandbox.home, { recursive: true, force: true }) })
+const write = set => fs.writeFile(path.join(topic, "questions.json"), JSON.stringify(set)), read = async () => JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8"))
+const ask = route => request(port, "/picks/" + route, { headers: { host: `localhost:${port}` } }), get = async route => (await ask(route)).data
+const answer = (seq, before, picks, more) => post(port, "/picks/sheet/answers", { round: 1, expectedSeq: before, seq, picks, ...more })
+const sendIt = async seq => { const d = await get("sheet/data"), r = await post(port, "/picks/sheet/send", { round: 1, seq, stamp: d.stamp, mode: "steer", prints: Object.fromEntries(Object.entries(d.looks).map(([id, l]) => [id, l.print])) }); await server.pages.delivery.settled(); return r }
+/** Everything on disk, so a reading can be shown to change nothing. */
+const disk = async () => { const out = []; for (const base of [topic, loadProject(root).state]) for (const f of (await fs.readdir(base, { recursive: true })).sort()) { const s = await fs.stat(path.join(base, f)); if (s.isFile()) out.push(f + s.mtimeMs + s.size) } return out.join("\n") }
+
+test("PT-01 a sent answer opens as it was, whatever happened to the questions, the pictures and the draft since", async () => {
+  await answer(10, 0, { color: "a" }, { notes: { color: "Warmer" } }); await sendIt(10); await answer(20, 10, { color: "b" }); await sendIt(20)
+  await answer(30, 20, { color: "a" }, { notes: { color: "A private draft" } })
+  const set = await read(); set.questions[0].options[0].name = "Crimson"; set.questions[0].title = "Changed"; set.title = "New title"; await write(set)
+  await fs.writeFile(path.join(topic, "img/a.svg"), svg("darkred")); await fs.rm(path.join(topic, "img/b.svg"))
+  const before = await disk(), first = await get("sheet/round/1?seq=10"), last = await get("sheet/round/1")
+  assert.deepEqual([first.asked, first.seq, first.title, first.questions[0].title, first.questions[0].options[0].name, first.answers.picks, first.answers.notes], ["sent", 10, "New title", "Which color?", "Red", { color: "a" }, { color: "Warmer" }])
+  assert.deepEqual([last.seq, last.answers.picks, JSON.stringify(last).includes("private draft")], [20, { color: "b" }, false])
+  assert.equal(first.answers.rounds, undefined); assert.ok(["sent", "unconfirmed"].includes(first.delivery))
+  assert.deepEqual(Object.fromEntries(Object.entries(first.pictures).map(([k, p]) => [k, [p.since, p.file, p.width]])), { "img/a.svg": ["changed", true, 40], "img/b.svg": ["unknown", false, null], "img/dark.svg": ["same", true, 40] })
+  for (const route of ["sheet/round/1?seq=11", "sheet/round/1?seq=30", "sheet/round/2", "sheet/round/0", "sheet/round/x", "sheet/round/1?seq=x", "sheet/round/1?seq=", "sheet/round", "sheet/round/1/2"]) assert.equal((await ask(route)).status, 404, route)
+  assert.equal(await disk(), before, "reading changes nothing")
+})
+
+test("PT-02 an answer Picks kept no copy of says so, and an unknown delivery stays unknown", async () => {
+  const state = loadProject(root).state; await answer(10, 0, { color: "a" }); await sendIt(10)
+  for (const f of await fs.readdir(path.join(state, "requests/sheet/1"))) if (f.startsWith("10")) await fs.rm(path.join(state, "requests/sheet/1", f))
+  const one = await get("sheet/round/1?seq=10")
+  assert.deepEqual([one.asked, one.answers.picks, one.delivery, one.pictures["img/a.svg"].since], ["now", { color: "a" }, null, "unknown"])
+  // A copy of another answer is never taken for this one.
+  await fs.writeFile(path.join(state, "requests/sheet/1/10.json"), JSON.stringify({ round: 1, answers: { seq: 9 }, questions: [] }))
+  assert.equal((await get("sheet/round/1?seq=10")).asked, "now")
+  // From before answers had a number.
+  const file = path.join(topic, "answers.json"), old = JSON.parse(await fs.readFile(file, "utf8")), { seq, ...bare } = old.rounds[1]
+  await fs.writeFile(file, JSON.stringify({ ...old, rounds: { 1: bare } })); const first = await get("sheet/round/1"); assert.deepEqual([first.seq, first.delivery, first.answers.picks], [null, null, { color: "a" }]); assert.equal((await ask("sheet/round/1?seq=10")).status, 404)
+  await fs.writeFile(file, JSON.stringify(old))
+  await fs.writeFile(path.join(state, "requests/sheet/1/10.unconfirmed.json"), JSON.stringify({ message: "x", at: new Date() })); const before = await disk()
+  assert.equal((await get("sheet/round/1?seq=10")).delivery, "unconfirmed"); assert.equal(await disk(), before)
+})
+
+test("PT-03 a canceled one opens by when it was canceled, and never shows another answer", async () => {
+  await answer(10, 0, { color: "a" }, { notes: { color: "Let go" } })
+  const { data } = await post(port, "/picks/sheet/cancel", { round: 1, to: "canceled" }), at = encodeURIComponent(data.at)
+  const row = (await get("_decisions")).decisions.find(d => d.canceled), one = await get("sheet/round/1?canceled=" + at)
+  assert.deepEqual([row.seq, row.at, row.round], [null, data.at, 1]); assert.deepEqual([one.canceled, one.seq, one.answers.notes, one.asked], [data.at, null, { color: "Let go" }, "now"])
+  assert.equal((await ask("sheet/round/1?canceled=2026-01-01T00:00:00.000Z")).status, 404); assert.equal((await ask("sheet/round/1")).status, 404)
+  // Written after the cancel, so it is not what was let go.
+  const file = path.join(loadProject(root).state, "requests/sheet/1/draft.json"), draft = JSON.parse(await fs.readFile(file, "utf8"))
+  await fs.writeFile(file, JSON.stringify({ ...draft, savedAt: new Date(Date.now() + 5000).toISOString(), notes: { color: "Later" } }))
+  assert.equal((await get("sheet/round/1?canceled=" + at)).answers, null)
+  // A question from an earlier round that was still open goes with it, and is in it.
+  const set = await read(); await write({ ...set, round: 2, questions: [{ id: "old", round: 1, kind: "one", title: "Still open", options: [{ v: "a", name: "A", img: "img/a.svg" }, { v: "b", name: "B" }] }, { id: "new", round: 2, kind: "one", title: "New", options: [{ v: "a", name: "A" }, { v: "b", name: "B" }] }], waiting: ["old", "new"] })
+  await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "connect", "sheet", "Sheet"); await run(sandbox.env, root, "stop")
+  assert.equal((await post(port, "/picks/sheet/answers", { round: 2, expectedSeq: 0, seq: 20, picks: { new: "a" } })).status, 200)
+  const later = (await post(port, "/picks/sheet/cancel", { round: 2, to: "canceled" })).data, both = await get("sheet/round/2?canceled=" + encodeURIComponent(later.at))
+  assert.deepEqual([both.questions.map(q => q.id).sort(), Object.keys(both.pictures)], [["new", "old"], ["img/a.svg"]])
+})
+
+test("PT-04 lists say what still opens, with its picture's place in the topic, stamp and size", async () => {
+  await answer(10, 0, { color: "a" }, { notes: { dark: "Darker" } }); await sendIt(10)
+  const { decisions: [row] } = await get("_decisions"), data = await get("sheet/data"), keys = Object.keys(data.pictures)
+  assert.deepEqual([row.seq, row.questions, row.picture, keys[row.image.index], row.image.stamp, row.image.width, row.image.since], [10, data.stamp, "img/a.svg", "img/a.svg", data.pictures["img/a.svg"], 40, "same"])
+  const [seen] = (await get("_looked")).rows
+  assert.deepEqual([seen.how, seen.print, seen.opens, keys[seen.picture.index], seen.picture.stamp, seen.picture.height, seen.questions, seen.saved], ["comment", data.looks.dark.print, true, "img/dark.svg", data.pictures["img/dark.svg"], 20, data.stamp, { round: 1, seq: 10 }])
+  await fs.writeFile(path.join(topic, "img/dark.svg"), svg("navy"))
+  const [now] = (await get("_looked")).rows; assert.deepEqual([now.opens, now.picture], [false, undefined])
+  await fs.rm(path.join(topic, "img/dark.svg")); assert.equal("opens" in (await get("_looked")).rows[0], false, "nobody can say")
+  await write({ ...await read(), round: 2 }); assert.equal((await get("_looked")).rows[0].opens, false)
+})
+
+test("PT-11 the original goes when there is no smaller picture", async () => {
+  await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 333)); const raw = async w => fetch(`http://localhost:${port}/picks/sheet/files/img/${w}`)
+  const full = await raw("big.png"); assert.equal(full.headers.get("x-picture-width"), null)
+  for (const [route, wide] of [["big.png?w=1280", "1000"], ["big.png?w=500", "1000"], ["a.svg?w=320", null]]) { const r = await raw(route); assert.deepEqual([r.status, r.headers.get("x-picture-width"), r.headers.get("content-type")], [200, wide, /svg/.test(route) ? "image/svg+xml" : "image/png"], route) }
+  process.env.PICKS_SIPS = "/usr/bin/false"; const without = await raw("big.png?w=320"); delete process.env.PICKS_SIPS
+  assert.deepEqual([without.headers.get("x-picture-width"), (await without.arrayBuffer()).byteLength], ["1000", (await fs.stat(path.join(topic, "img/big.png"))).size])
+})
+
+test("PT-05 a small picture is exactly as wide as asked and made once", mac, async () => {
+  await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 333)); const raw = async w => fetch(`http://localhost:${port}/picks/sheet/files/img/${w}`), state = path.join(loadProject(root).state, "small")
+  const some = await Promise.all([1, 2, 3].map(() => raw("big.png?w=320"))); for (const r of some) assert.deepEqual([r.headers.get("x-picture-width"), r.headers.get("content-type")], ["320", "image/avif"])
+  const made = async () => (await fs.readdir(state, { recursive: true })).filter(f => /[^.]\S*\.avif$/.test(f)), [name] = await made(); assert.equal((await made()).length, 1)
+  const { execFileSync } = await import("node:child_process"); assert.match(execFileSync("/usr/bin/sips", ["-g", "pixelWidth", "-g", "pixelHeight", path.join(state, name)], { encoding: "utf8" }), /pixelWidth: 320\s+pixelHeight: 107/)
+  await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 500, 9)); assert.equal((await raw("big.png?w=320")).headers.get("x-picture-width"), "320")
+  assert.equal((await made()).length, 1, "the one from before is gone"); assert.notEqual((await made())[0], name)
+  // One that takes long goes out whole, and is there the next time.
+  await fs.writeFile(path.join(topic, "img/slow.png"), png(900, 300)); const sips = path.join(sandbox.home, "slow-sips"); await fs.writeFile(sips, '#!/bin/sh\nsleep 1\nexec /usr/bin/sips "$@"\n', { mode: 0o755 })
+  Object.assign(process.env, { PICKS_SIPS: sips, PICKS_SMALL_WAIT: "150" }); const wait = Date.now(), first = await raw("slow.png?w=320"); assert.equal(first.headers.get("x-picture-width"), "900"); assert.ok(Date.now() - wait < 900)
+  await server.pages.small.settled(); assert.equal((await raw("slow.png?w=320")).headers.get("x-picture-width"), "320"); delete process.env.PICKS_SIPS; delete process.env.PICKS_SMALL_WAIT})
+
+test("PT-07 the small pictures keep to their limit, the longest unused go first, and so do those of pictures that are gone", mac, async () => {
+  const state = path.join(loadProject(root).state, "small"), left = async () => (await Promise.all((await fs.readdir(state)).map(async d => (await fs.readdir(path.join(state, d))).some(f => f.endsWith(".avif")) && path.basename(await fs.readFile(path.join(state, d, "from"), "utf8"))))).filter(Boolean).sort()
+  const ask = async n => { await fs.writeFile(path.join(topic, `img/${n}.png`), png(800, 600, n * 20)); const r = await fetch(`http://localhost:${port}/picks/sheet/files/img/${n}.png?w=320`); assert.equal(r.headers.get("x-picture-width"), "320"); await server.pages.small.settled(); return (await r.arrayBuffer()).byteLength }
+  const size = await ask(1); await ask(2); await ask(3); assert.deepEqual(await left(), ["1.png", "2.png", "3.png"])
+  for (const [n, days] of [[1, 3], [2, 1], [3, 2]]) for (const d of await fs.readdir(state)) if ((await fs.readFile(path.join(state, d, "from"), "utf8")).endsWith(`/${n}.png`)) for (const f of await fs.readdir(path.join(state, d))) { const at = new Date(Date.now() - days * 864e5); await fs.utimes(path.join(state, d, f), at, at) }
+  await fs.rm(path.join(topic, "img/2.png")); process.env.PICKS_SMALL_MAX = String(Math.round(size * 2.6)); await ask(4)
+  assert.deepEqual(await left(), ["3.png", "4.png"]); delete process.env.PICKS_SMALL_MAX
+  // It can be deleted at any time.
+  await fs.rm(state, { recursive: true }); await ask(5); assert.deepEqual(await left(), ["5.png"])
+})
+
+test("PT-08 a picture that fails or hangs never stops or delays an answer", async () => {
+  const d = await get("sheet/data"), prints = Object.fromEntries(Object.entries(d.looks).map(([id, l]) => [id, l.print])), real = fs.stat
+  const go = async (seq, how) => {
+    await answer(seq, seq - 10, { color: "a" }); await fs.writeFile(path.join(topic, "img/a.svg"), svg("rgb(" + seq + ",0,0)"))
+    fs.stat = (file, ...rest) => (/\.svg$/.test(String(file)) ? how() : real(file, ...rest)); syncBuiltinESMExports(); const at = Date.now()
+    try { const r = await post(port, "/picks/sheet/send", { round: 1, seq, stamp: d.stamp, mode: "steer", prints }); return [r.status, Date.now() - at] } finally { fs.stat = real; syncBuiltinESMExports() }
+  }
+  const arrived = async () => { await server.pages.delivery.settled(); return (await sandbox.calls()).filter(c => c.told).length }
+  const [failed] = await go(10, () => Promise.reject(Error("the drive is gone"))); assert.deepEqual([failed, await arrived()], [200, 1])
+  const [hung, took] = await go(20, () => new Promise(() => {})); assert.deepEqual([hung, await arrived()], [200, 2]); assert.ok(took < 8000, took + " ms")
+  const one = await get("sheet/round/1?seq=20"); assert.deepEqual([one.asked, one.answers.picks, one.pictures["img/a.svg"].since], ["sent", { color: "a" }, "unknown"])
+  assert.equal((await get("sheet/data")).looks.dark.looked, null, "what couldn't be read stays on the list")
+})
+
+test("PT-06 a picture's address never leads out of the topic, except to a picture a question names through a link", async () => {
+  const out = path.join(sandbox.home, "elsewhere"); await fs.mkdir(out); await fs.writeFile(path.join(out, "shown.svg"), svg("teal")); await fs.writeFile(path.join(out, "private.txt"), "secret")
+  await fs.symlink(path.join(out, "shown.svg"), path.join(topic, "img/shown.svg")); await fs.symlink(path.join(out, "shown.svg"), path.join(topic, "img/unnamed.svg")); await fs.symlink(path.join(out, "private.txt"), path.join(topic, "img/note.svg")); await fs.symlink(path.join(topic, "img/a.svg"), path.join(topic, "img/inside.svg"))
+  const set = await read(); set.questions[1].pictures.push({ img: "img/shown.svg" }, { img: "img/note.svg" }); await write(set)
+  const status = async f => (await ask("sheet/files/" + f)).status
+  assert.deepEqual([await status("img/shown.svg"), await status("img/inside.svg"), await status("img/unnamed.svg"), await status("img/note.svg"), await status("..%2F..%2F..%2Felsewhere%2Fshown.svg"), await status("img/gone.svg")], [200, 200, 404, 404, 400, 404])
+})
+
+test("PT-09 a photo's size and its small version are as it is shown, however it is stored, and every kind has a size", mac, async () => {
+  const { execFileSync } = await import("node:child_process"), sips = (...a) => execFileSync("/usr/bin/sips", a, { stdio: "pipe" }), at = n => path.join(topic, "img", n)
+  // Dark in the top left quarter, as it should be shown when nothing is turned.
+  const rows = Buffer.alloc(601 * 400, 255); for (let y = 0; y < 400; y++) { rows[y * 601] = 0; if (y < 200) rows.fill(0, y * 601 + 1, y * 601 + 301) }
+  const plain = png(600, 400), start = plain.indexOf("IDAT") - 4, idat = deflateSync(rows), len = Buffer.alloc(4), sum = Buffer.alloc(4); len.writeUInt32BE(idat.length); sum.writeUInt32BE(crc32(Buffer.concat([Buffer.from("IDAT"), idat])))
+  await fs.writeFile(at("base.png"), Buffer.concat([plain.subarray(0, start), len, Buffer.from("IDAT"), idat, sum, plain.subarray(plain.indexOf("IEND") - 4)])); sips("-s", "format", "jpeg", at("base.png"), "--out", at("base.jpg")); sips("-s", "format", "avif", at("base.png"), "--out", at("p.avif")); sips("-s", "format", "gif", at("base.png"), "--out", at("p.gif"))
+  const jpg = await fs.readFile(at("base.jpg")), corner = { 1: "TL", 2: "TR", 3: "BR", 4: "BL", 5: "TL", 6: "TR", 7: "BR", 8: "BL" }, names = ["img/p.avif", "img/p.gif"]
+  for (const little of [false, true]) for (const turn of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const body = Buffer.from(little ? "49492a0008000000" + "0100" + "1201030001000000" + `0${turn}000000` + "00000000" : "4d4d002a00000008" + "0001" + "0112000300000001" + `000${turn}0000` + "00000000", "hex"), exif = Buffer.concat([Buffer.from("Exif\0\0"), body]), long = Buffer.alloc(2); long.writeUInt16BE(exif.length + 2)
+    const name = `img/t${turn}${little ? "l" : "b"}.jpg`; names.push(name); await fs.writeFile(path.join(topic, name), Buffer.concat([jpg.subarray(0, 2), Buffer.from("ffe1", "hex"), long, exif, jpg.subarray(2)]))
+  }
+  const set = await read(); set.questions[1].pictures = names.map(img => ({ img })); await write(set); const { sizes } = await get("sheet/data")
+  for (const name of names) {
+    const side = /t[5-8]/.test(name), turn = /t(\d)/.exec(name)?.[1]; assert.deepEqual(sizes[name], side ? [400, 600] : [600, 400], name)
+    const r = await fetch(`http://localhost:${port}/picks/sheet/files/${name}?w=320`); if (/gif/.test(name)) { assert.equal(r.headers.get("x-picture-width"), "600"); continue }
+    assert.equal(r.headers.get("x-picture-width"), "320", name); if (!turn) continue
+    const small = Buffer.from(await r.arrayBuffer()), out = path.join(sandbox.home, "x.avif"); await fs.writeFile(out, small); sips("-s", "format", "bmp", out, "--out", out + ".bmp")
+    const b = await fs.readFile(out + ".bmp"), W = b.readInt32LE(18), H = Math.abs(b.readInt32LE(22)), up = b.readInt32LE(22) > 0, deep = b.readUInt16LE(28) / 8, row = Math.ceil(W * deep / 4) * 4, dark = (x, y) => b[b.readUInt32LE(10) + (up ? H - 1 - y : y) * row + x * deep] < 100
+    assert.deepEqual([W, H], [320, side ? 480 : 213], name); assert.deepEqual({ TL: dark(9, 9), TR: dark(W - 9, 9), BL: dark(9, H - 9), BR: dark(W - 9, H - 9) }, { TL: false, TR: false, BL: false, BR: false, [corner[turn]]: true }, name)
+    for (const tag of ["011200030000000100", "12010300010000000"]) { const i = small.indexOf(Buffer.from(tag.slice(0, 16), "hex")); if (i > 0) assert.ok([small.readUInt16BE(i + 8), small.readUInt16LE(i + 8)].includes(1), name + " would be turned twice") }
+  }
+})
+
+test("PT-10 a list and a file say what the phone address would, checked when the file is read, and nothing on the Mac gets around it", async () => {
+  const drive = path.join(sandbox.home, "drive"), place = path.join(drive, "sheet/img"), away = path.join(sandbox.home, "away"), link = (to, name) => fs.symlink(to, path.join(topic, "img", name))
+  await fs.mkdir(place, { recursive: true }); await fs.mkdir(away)
+  await fs.writeFile(path.join(place, "moved.png"), png(900, 300)); await fs.writeFile(path.join(away, "private.png"), png(900, 300, 9)); await fs.writeFile(path.join(away, "cut.png"), png(20, 20))
+  await link(path.join(place, "moved.png"), "moved.png"); await link(path.join(away, "private.png"), "private.png"); await link(path.join(away, "cut.png"), "cut.png")
+  const project = loadProject(root), who = { host: "mac.tail1.ts.net", login: "sam@example.com", https: 443, port: 1, pictures: drive }
+  await fs.writeFile(path.join(project.state, "phone.json"), JSON.stringify(who)); server.close(); server = await startServer(project, { quiet: true, port: 0 }); port = server.port
+  const set = await read(); set.questions[0].options[0].img = "img/private.png"; set.questions[1].pictures = [{ img: "img/moved.png" }, { img: "img/dark.svg" }]; set.heard = [{ text: "x", cut: "img/cut.png" }]; await write(set)
+  const phone = http.createServer(phonePage(who, server.pages, project.topics)); await new Promise(done => phone.listen(0, "127.0.0.1", done))
+  const there = route => request(phone.address().port, "/picks/" + route, { headers: { host: who.host, "tailscale-user-login": who.login } })
+  const file = async (name, more = "") => { const { status, headers } = await ask(`sheet/files/img/${name}?for=phone${more}`); return [status, headers["x-picture-for"]] }
+  try {
+    // One made small on the Mac first, from a picture the phone may not have.
+    for (const more of ["", "?w=320", "?w=1280"]) { const mac = await ask("sheet/files/img/private.png" + more); assert.deepEqual([mac.status, mac.headers["x-picture-for"]], [200, undefined]); assert.equal((await there("sheet/files/img/private.png" + more)).status, 404) }
+    for (const more of ["", "&w=320", "&w=1280"]) { assert.deepEqual(await file("private.png", more), [403, undefined]); assert.deepEqual(await file("moved.png", more), [200, "phone"]) }
+    assert.equal((await ask("sheet/files/img/private.png?for=phone")).text, "Only on the Mac")
+    assert.deepEqual([await file("dark.svg"), await file("cut.png"), await file("b.svg"), await file("gone.svg")], [[200, "phone"], [403, undefined], [200, "phone"], [404, undefined]])
+    assert.equal((await there("sheet/files/img/moved.png")).status, 200)
+    for (const odd of ["for=", "for=mac", "for=phone&for=mac"]) assert.equal((await ask("sheet/files/img/dark.svg?" + odd)).status, 400, odd)
+    // Every list says the same, on both addresses.
+    await answer(10, 0, { color: "a" }); await sendIt(10)
+    for (const from of [ask, there]) {
+      const read = async route => (await from(route)).data, { macOnly, pictures } = await read("sheet/data"), one = (await read("sheet/round/1?seq=10")).pictures
+      assert.deepEqual([macOnly, typeof pictures["img/private.png"]], [["img/private.png", "img/cut.png"], "string"])
+      assert.deepEqual(Object.fromEntries(Object.entries(one).map(([k, p]) => [k, [p.phone, p.file]])), { "img/private.png": [false, from === ask], "img/b.svg": [true, true], "img/moved.png": [true, true], "img/dark.svg": [true, true], "img/cut.png": [false, from === ask] })
+      assert.equal(one["img/cut.png"].since, "same", "a cut-out of what was heard is noted too")
+      assert.equal((await read("_decisions")).decisions.find(d => d.id === "sheet").image.phone, false); assert.equal((await read("_looked")).rows.find(l => l.question === "dark").picture.phone, true)
+    }
+    // A link that changes after the list was read, to a picture of the same size saved at the same moment.
+    const from = path.join(topic, "img/moved.png"), { atime, mtime } = await fs.stat(from); await fs.utimes(path.join(away, "private.png"), atime, mtime)
+    await fs.rm(from); await link(path.join(away, "private.png"), "moved.png")
+    for (const more of ["", "&w=320"]) assert.deepEqual(await file("moved.png", more), [403, undefined])
+    // An old picture no question names any more, in an answer from before.
+    const later = await read(); later.questions[0].options[1].img = "img/a.svg"; await write(later)
+    assert.deepEqual([(await get("sheet/round/1?seq=10")).pictures["img/b.svg"].phone, await file("b.svg"), (await ask("sheet/files/img/b.svg")).status], [false, [403, undefined], 200])
+    // When the questions can't be read, nothing is known to be allowed.
+    await fs.writeFile(path.join(topic, "questions.json"), "{"); assert.deepEqual(await file("dark.svg"), [403, undefined])
+  } finally { phone.close(); phone.closeAllConnections() }
+})
+
+test("PT-12 a link that leads elsewhere is a new picture, also at the same size and time, and an animation goes out whole", async () => {
+  const when = new Date(Date.now() - 60_000), out = path.join(sandbox.home, "out"), link = path.join(topic, "img/a.svg"); await fs.mkdir(out)
+  for (const color of ["red", "tan"]) { await fs.writeFile(path.join(out, color + ".svg"), svg(color)); await fs.utimes(path.join(out, color + ".svg"), when, when) }
+  await fs.rm(link); await fs.symlink(path.join(out, "red.svg"), link); await answer(10, 0, { color: "a" }); await sendIt(10)
+  assert.equal((await get("sheet/round/1?seq=10")).pictures["img/a.svg"].since, "same")
+  await fs.rm(link); await fs.symlink(path.join(out, "tan.svg"), link); assert.equal((await get("sheet/round/1?seq=10")).pictures["img/a.svg"].since, "changed")
+  const still = png(1000, 333), start = still.indexOf("IDAT") - 4, part = Buffer.concat([Buffer.from([0, 0, 0, 8]), Buffer.from("acTL"), Buffer.from([0, 0, 0, 2, 0, 0, 0, 0]), Buffer.alloc(4)]), moving = Buffer.concat([still.subarray(0, start), part, still.subarray(start)])
+  await fs.writeFile(path.join(topic, "img/moving.png"), moving); const r = await fetch(`http://localhost:${port}/picks/sheet/files/img/moving.png?w=320`)
+  assert.deepEqual([r.headers.get("content-type"), r.headers.get("x-picture-width"), (await r.arrayBuffer()).byteLength], ["image/png", "1000", moving.length])
+  const webp = flags => Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBPVP8X"), Buffer.from([10, 0, 0, 0, flags, 0, 0, 0, 99, 0, 0, 49, 0, 0])]), shape = async (name, data) => { const f = path.join(out, name); await fs.writeFile(f, data); return pictureShape(f) }
+  assert.deepEqual([(await shape("a.png", still)).moves, (await shape("b.webp", webp(2))).moves, await shape("c.webp", webp(16))], [false, true, { size: [100, 50], turn: 1, moves: false }])
+})

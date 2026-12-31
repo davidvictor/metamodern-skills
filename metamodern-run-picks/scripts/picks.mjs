@@ -41,7 +41,8 @@ The board
 
 Keep it tidy
   park <topic> | unpark <topic>
-  clear-looks [topic] [--write]            once: take finished work they already dealt with off the list. Without --write it only shows it
+  clear-looks [topic] [--answered-here] [--write]   once: take finished work they commented on off the list. Without --write it only shows it
+                                           --answered-here: also what was beside an answer they gave on the Picks page, not in another app
   clear-looks --undo=<list>                put back what that list cleared
   rotate <topic> [--write]                 move settled rounds out of a long topic
   start | stop | status | serve            the page's server. On a Mac, macOS runs it until you stop it or restart the Mac
@@ -50,7 +51,7 @@ Keep it tidy
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: {
   person: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
-  'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
+  'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, 'answered-here': { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
 const [command, id, ...rest] = positionals;
 
@@ -205,7 +206,7 @@ const commands = {
   async 'clear-looks'() {
     const project = loadProject(), { clearLooks, undoClear } = await import('./lib/clear.mjs');
     if (flags.undo) await undoClear(project, path.resolve(flags.undo));
-    else await clearLooks(project, { write: !!flags.write, only: id && topicIn(project).id });
+    else await clearLooks(project, { write: !!flags.write, only: id && topicIn(project).id, here: !!flags['answered-here'] });
   },
   async rotate() {
     const { rotateTopic } = await import('./lib/rotate.mjs');
