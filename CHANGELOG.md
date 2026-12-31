@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.46.0 — 2026-12-31
+
+- `metamodern-run-picks` 0.15.0: finished work nobody can see waits for its pictures.
+  - **Finished work with a missing picture is off the list** until every picture of it opens, and then it is back by itself. It counts as neither seen nor removed. Questions stay. Rows have `missing`, `/data` has it on the thing, and `/stamp` changes with it. Test: PL-22.
+  - **The conversation that asked hears about it once,** after ten minutes. A drive that is away for a moment, or a computer that slept, sets nothing off. Test: PL-23.
+  - `picks open` looks for the files before it reads any picture, and the message about another writer says what to do when nobody writes any more.
+
 ## 1.45.3 — 2026-12-31
 
 - `metamodern-run-picks` 0.14.3: the list does its work once.

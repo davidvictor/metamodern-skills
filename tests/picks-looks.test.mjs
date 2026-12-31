@@ -29,7 +29,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   server.close(); server = null
-  for (const key of [...Object.keys(sandbox.env), "PICKS_LOOK_HOLD"]) if (saved[key] === undefined) delete process.env[key]
+  for (const key of [...Object.keys(sandbox.env), "PICKS_LOOK_HOLD", "PICKS_LOST_AFTER"]) if (saved[key] === undefined) delete process.env[key]
   Object.assign(process.env, saved)
   await fs.rm(sandbox.home, { recursive: true, force: true })
 })
@@ -458,7 +458,7 @@ test("PL-21 finished work whose picture is missing can go, never as liked, and i
   const gone = await away("removed", ["cart"]); assert.deepEqual([gone.status, gone.data.done, gone.data.looks.cart.looked.how, (await row()).look], [200, ["cart"], "removed", 1])
   const [listed] = (await get("_looked")).rows; assert.deepEqual([listed.how, listed.print, listed.opens], ["removed", undefined, undefined]); assert.doesNotMatch(await open(), /The cart/)
   // Undo, and again.
-  assert.deepEqual((await away("back", ["cart"])).data.done, ["cart"]); assert.equal((await row()).look, 2); assert.deepEqual((await away("removed", ["cart"])).data.done, ["cart"])
+  assert.deepEqual((await away("back", ["cart"])).data.done, ["cart"]); assert.deepEqual([(await row()).look, (await row()).missing], [1, 1]); assert.deepEqual((await away("removed", ["cart"])).data.done, ["cart"])
   // The old picture or another one: either way it is shown again, and it was never looked at.
   await fs.rename(kept, cart); assert.deepEqual([(await row()).look, (await row()).lookAgain, (await looks()).cart.looked, (await looks()).cart.before], [2, 0, null, null])
   await fs.rename(cart, kept); assert.equal((await row()).look, 1); await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 2)
@@ -468,4 +468,42 @@ test("PL-21 finished work whose picture is missing can go, never as liked, and i
   const { print: seen } = (await looks()).cart; await fs.rm(cart); assert.deepEqual((await away("removed", [], { prints: { cart: seen } })).data.done, ["cart"])
   await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 1); await fs.writeFile(cart, svg("navy")); assert.equal((await row()).look, 2)
   await beat(); assert.equal((await told()).length, 0, "nobody was told")
+})
+
+test("PL-22 finished work with a missing picture is off the list, counts as nothing, and is back by itself", async () => {
+  const cart = path.join(topic, "img/cart.svg"), pay = path.join(topic, "img/pay.svg"), kept = cart + ".away", list = async () => { const { look, lookAgain, missing } = await row(); return [look, lookAgain, missing] }, stamp = async () => (await get("sheet/stamp")).missing
+  assert.deepEqual([await list(), await stamp(), "missing" in (await looks()).cart], [[2, 0, undefined], "", false])
+  await fs.rename(cart, kept); const one = (await looks()).cart
+  assert.deepEqual([await list(), await stamp(), one.missing, one.looked, one.before, (await looks()).pay.missing], [[1, 0, 1], "cart", true, null, null, undefined])
+  // Another one in its place: the count is the same, and the stamp is not.
+  await fs.rename(pay, pay + ".away"); await fs.rename(kept, cart); assert.deepEqual([await list(), await stamp()], [[1, 0, 1], "pay"])
+  // None left to look at: the zero is said.
+  await fs.rename(cart, kept); assert.deepEqual([await list(), await stamp(), (await row()).needs], [[0, 0, 2], "cart,pay", 1])
+  assert.equal((await get("_list"))[0].missing, 2)
+  // An answer beside it takes nothing along, and a missing picture never keeps a question away.
+  await write({ ...await read(), questions: (await read()).questions.map(q => (q.id === "color" ? { ...q, pictures: [{ img: "img/none.svg" }] } : q)) })
+  assert.deepEqual([(await row()).open, (await row()).missing], [1, 2]); const all = await looks()
+  await answer(10, 0, { picks: { color: "a" }, prints: { cart: all.cart.print, pay: all.pay.print } }); await sendIt(10); assert.equal((await read("answers")).looked, undefined)
+  await fs.rename(kept, cart); await fs.rename(pay + ".away", pay); assert.deepEqual([await list(), await stamp(), (await looks()).cart.looked], [[2, 0, undefined], "", null])
+  // One they liked before it went missing is dealt with. A finished topic asks for nothing.
+  await tap("cart"); await fs.rename(cart, kept); assert.deepEqual([await list(), await stamp(), (await looks()).cart.missing], [[1, 0, undefined], "", undefined])
+  await fs.rm(pay); await write({ ...await read(), done: true }); assert.deepEqual(await list(), [0, 0, undefined])
+})
+
+test("PL-23 the conversation hears once that a picture is missing, after a while, and not for a moment or a sleep", async () => {
+  process.env.PICKS_LOST_AFTER = "600000"; const min = 60_000, cart = path.join(topic, "img/cart.svg"), kept = cart + ".away", t0 = Date.now()
+  const at = async m => { await server.pages.teller.beat(t0 + m * min); await server.pages.delivery.settled(); return (await told()).length }
+  assert.equal(await at(0), 0); await fs.rename(cart, kept)
+  for (const m of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) assert.equal(await at(m), 0, "minute " + m)
+  // Back for a moment: it starts over.
+  await fs.rename(kept, cart); await at(11); await fs.rename(cart, kept); for (let m = 12; m < 20; m++) assert.equal(await at(m), 0)
+  // The computer slept: that is no time anybody watched.
+  assert.equal(await at(200), 0); for (let m = 201; m < 210; m++) assert.equal(await at(m), 0)
+  assert.equal(await at(210), 1); const [{ message }] = await told()
+  assert.match(message, /Sam can't see finished work you showed in "The sheet".*"The cart" \(img\/cart\.svg\).*no answer and no "Looks good".*once/); assert.doesNotMatch(message, /Paying|approve/)
+  // Never again for it, also after a restart and when it comes and goes. Another one is news.
+  for (let m = 211; m < 226; m++) await at(m); await fs.rename(kept, cart); await at(226); await fs.rename(cart, kept); await open(); for (let m = 227; m < 242; m++) await at(m); assert.equal((await told()).length, 1)
+  await fs.rm(path.join(topic, "img/pay.svg")); for (let m = 242; m < 254; m++) await at(m); const all = await told(); assert.equal(all.length, 2); assert.match(all[1].message, /Paying/); assert.doesNotMatch(all[1].message, /The cart/)
+  // A tap on the way isn't lost by it, and the page never says the message is about a look.
+  assert.equal((await looks()).cart.telling, null)
 })

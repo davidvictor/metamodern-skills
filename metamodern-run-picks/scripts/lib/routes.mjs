@@ -36,7 +36,7 @@ import { playFile, playNow, readPlay, hashText, PLAYS } from './play.mjs';
 import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
+import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -161,18 +161,21 @@ export function site(project, onPhone = phonePictures()) {
   const teller = tellerFor(project, delivery, async (id, work) => {
     const found = topic(id);
     return found ? enqueue(id, found.dir, async () => work({ home: found.home, set: await readJSON(path.join(found.dir, 'questions.json')), answers: await savedAnswers(found.dir) })) : work(null);
-  });
+  }, async () => (await listAll()).list.filter(row => row.missing).map(({ id, round }) => ({ id, round })));
   /** Changes when a picture of finished work in this round does, so an open page draws it again. */
   const shownStamp = (home, set) => looksNow(set).flatMap(q => [...picturesOf(q).keys()]).map(img => { const file = pictureFile(home, img); return `${img}=${(file && pictureStamp(file)) ?? ''}`; }).join();
   /** What every picture of the round looked like when it was sent, so a later reader can tell whether one has changed. */
   const printed = async (home, set, saved) => { try { return await fingerprints(picturesIn({ questions: set.questions.filter(q => (q.round ?? 1) === (set.round ?? 1) || answered(q, saved)), answers: saved, heard: set.heard }).map(img => [img, pictureFile(home, img)])); } catch { return undefined; } };
+  /** Which finished things are off the list now because a picture is missing. By name, so it changes when one takes another's place. */
+  const missingStamp = async (home, set, answers) => (await Promise.all(looksNow(set).map(async q => ((await lostOf(home, q)).length && !lookedAt(q, answers, await printOf(home, q)) ? q.id : null)))).filter(Boolean).sort().join();
   /** Each finished thing in this round: its print, whether it was looked at, and where the message about it is. */
   async function looksOf(id, home, set, answers) {
     const all = await Promise.all(looksNow(set).map(async q => {
       const print = await printOf(home, q), mark = answers.looked?.[q.id];
       // Liked and replaced since: whatever was on its way is old news, and there is nothing to check.
       const old = mark?.how === 'good' && !samePrint(mark.print, print);
-      return [q.id, { print, looked: lookedAt(q, answers, print), before: lookedBefore(q, set, answers, print), telling: old ? null : await teller.telling(id, set.round ?? 1, q, answers) }];
+      const looked = lookedAt(q, answers, print);
+      return [q.id, { print, looked, ...(!looked && (await lostOf(home, q)).length && { missing: true }), before: lookedBefore(q, set, answers, print), telling: old ? null : await teller.telling(id, set.round ?? 1, q, answers) }];
     }));
     return Object.fromEntries(all);
   }
@@ -545,7 +548,7 @@ export function site(project, onPhone = phonePictures()) {
       if (rest.length && what !== 'round') return send(res, 404, 'Not found');
       if (what === 'stamp' && get) {
         const now = stamp(), [set, answers] = await load(), seq = answers.rounds?.[set.round ?? 1]?.seq ?? 0;
-        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), shown: shownStamp(home, set), received: receivedStamp(await receivedNow(id, set, answers)), recipient: await delivery.destination(id, set, seq) });
+        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), shown: shownStamp(home, set), missing: await missingStamp(home, set, answers), received: receivedStamp(await receivedNow(id, set, answers)), recipient: await delivery.destination(id, set, seq) });
       }
       // One answer from before, as it was. It only reads.
       if (what === 'round' && rest.length === 1 && get) {

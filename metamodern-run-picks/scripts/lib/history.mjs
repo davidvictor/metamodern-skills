@@ -57,7 +57,7 @@ export async function exclusive(dir, change, { wait = 5000 } = {}) {
   const file = path.join(dir, '.picks-write'), until = Date.now() + wait;
   while (!claim(file)) {
     if (abandoned(file)) { clear(file); if (!existsSync(file)) continue; }
-    if (Date.now() >= until) throw Error('Another writer owns ' + file + '. Try again in a moment.');
+    if (Date.now() >= until) throw Error('Another writer owns ' + file + '. Try again in a moment. If nothing writes there any more, delete that file.');
     await new Promise(done => setTimeout(done, 15 + Math.random() * 20));
   }
   try { return await change(); } finally { unlinkSync(file); }
