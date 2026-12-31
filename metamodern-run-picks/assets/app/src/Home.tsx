@@ -25,7 +25,7 @@ type Done = { id: string; title: string; area: string; at: string; tools: boolea
 type Board = { cards: Card[]; finished: Done[]; tools: string[]; at: string | null; stale: boolean; quiet: number };
 type Decision = { id: string; round: number; at: string; title: string; area: string | null; yes: boolean; lines: { title: string; answer: string; words: string[] }[]; picture: string | null; canceled?: boolean };
 /** Something finished that the person looked at, whatever round it was in. */
-type Seen = { id: string; title: string; question: string; name: string; round: number; at: string; how: "good" | "comment" | "answered" | "cleared"; words?: string[] };
+type Seen = { id: string; title: string; question: string; name: string; round: number; at: string; how: "good" | "comment" | "answered" | "cleared" | "removed"; words?: string[] };
 type Rule = { id: string; text: string; on: boolean; said?: string; at?: string };
 type Ask = { stamp: string; questions: QuestionSet & { ask?: { kind: string; quote?: string; names?: string[] } }; answers: Answers; pictures: Record<string, string>; sizes: Record<string, [number, number]>; recipient: { name: string } | null };
 
@@ -317,7 +317,7 @@ function SeenList({ turn }: { turn: number }) {
   const [rows, setRows] = useState<Seen[] | null>(null), [next, setNext] = useState<string | null>(null), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false);
   const read = (before: string | null) => { setBusy(true); return load<{ rows: Seen[]; next: string | null }>("/picks/_looked?limit=60" + (before ? "&before=" + encodeURIComponent(before) : "")).then(d => { setRows(was => [...(before ? was ?? [] : []), ...d.rows]); setNext(d.next); setFailed(false); }, () => setFailed(true)).finally(() => setBusy(false)); };
   useEffect(() => { void read(null); }, [turn]); // eslint-disable-line react-hooks/exhaustive-deps
-  const days: [string, Seen[]][] = [], how = { good: "Looks good", comment: "Commented", answered: "Sent with your answer", cleared: "Cleared" };
+  const days: [string, Seen[]][] = [], how = { good: "Looks good", comment: "Commented", answered: "Sent with your answer", cleared: "Cleared", removed: "Removed" };
   for (const s of rows ?? []) { const name = day(s.at), last = days.at(-1); if (last?.[0] === name) last[1].push(s); else days.push([name, [s]]); }
   return <div className="h-stack">{failed && <p className="h-bad" role="status">Couldn’t load it. Try again in a moment.</p>}
     {!rows ? !failed && <p className="muted">Loading</p> : !rows.length ? <p className="muted">Nothing yet. Finished work shows up here once it’s off your list.</p>

@@ -19,6 +19,7 @@ Set up
 A round
   new <topic> [--title "Title"] [--plan] [--in <folder>]
   check <topic> [--file]                   the questions, then the page itself
+  prototype <folder> [--topic <topic>]     packs something to play with into one file, tries it, and puts it into the topic
   connect <topic> "Conversation name"      answers from this round come back to this conversation
   link [topic]                             the address to share
   new <topic> --ask finished|question|words|told --area "Checkout"
@@ -197,6 +198,12 @@ const commands = {
     }
     console.log(total ? `${total} open in ${sets} topic${sets === 1 ? '' : 's'}. Unsent drafts are private and still count as open.` : 'Nothing is open.');
     if (gone.length) console.log(`Canceled by ${project.person}. Don't wait for these or ask them again:\n` + gone.join('\n'));
+  },
+  async prototype() {
+    if (!id) throw Error('Name the prototype\'s folder: picks.mjs prototype <folder> [--topic <topic>]');
+    const { findRoot } = await import('./lib/project.mjs'), project = findRoot(process.cwd()) || flags.topic ? loadProject() : null, topic = flags.topic && findTopics(project).topics.get(flags.topic), { prototype } = await import('./lib/pack.mjs');
+    if (flags.topic && !topic) throw Error(`There is no topic named ${flags.topic}.`);
+    if (!await prototype(project, path.resolve(id), topic)) process.exitCode = 1;
   },
   async record() {
     const project = loadProject(), { record } = await import('./lib/record.mjs');

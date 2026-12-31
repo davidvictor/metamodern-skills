@@ -121,7 +121,7 @@ export function readConfig(root) {
     topics: topics.map(folder => insideOf(root, folder, 'topics')),
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
     fonts: fontFiles(root, theme.fonts), looks: looks(root, theme),
-    skill: skillName(raw.skill), exploreFirst: raw.exploreFirst === true, board: boardOf(root, raw.board),
+    skill: skillName(raw.skill), exploreFirst: raw.exploreFirst === true, play: raw.play === true, board: boardOf(root, raw.board),
     start: raw.start === undefined ? null : insideOf(root, raw.start, 'start'),
     checks: raw.checks === undefined ? null : ownModule(root, raw.checks),
     log: raw.log === false ? null : insideOf(root, raw.log ?? path.join(topics[0], 'decisions.md'), 'log'),

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.44.0 — 2026-12-31
+
+- `metamodern-run-picks` 0.13.0: prototypes to play with, and a way to take anything off the list.
+  - **Prototypes.** `references/prototypes.md` says when to make one, how, and how to show it. "Make this a prototype" is enough to ask. `picks prototype <folder>` packs an HTML prototype into one sealed file, tries it on every device in Chrome's and Safari's engines, and puts it into a topic. `assets/prototype` has the motion kit, a plain player and an example.
+  - **In a question.** `play` (`play/1`) and `try` on an option. `picks check` refuses them until the project has `"play": true`. `/<topic>/play/<question>` gives out the exact file as a download, also by the phone's rule. `/data` has `plays` and `keepsTried`. Tests: PY-04, PY-05.
+  - **The settings go with the answer,** in `tried`, for the options they picked, kept going or wrote about, and the record says them in words. A changed prototype never costs an answer. Picks' own page shows them and can leave them out. Tests: PY-01 to PY-03.
+  - **Finished work can be removed.** `/looked` takes `to: "removed"` with `prints`, for one thing or several. It is a mark of its own, never a liking, nobody is told, and a new version comes up again. Test: PL-19.
+  - **`/cancel` refuses when something changed since,** with `expectedSeq`, `stamp` and `expectedCanceled`. Finished work beside a canceled answer stays on the list. Test: PL-20.
+  - `outside` on a topic says that its folder really lies outside the project, through a link. Test: PY-06.
+
 ## 1.43.1 — 2026-12-30
 
 - `metamodern-run-picks` 0.12.1: no smaller picture stays empty in Chrome. macOS stores one with a side from about 1,024 px in tiles, and Chrome draws nothing, without an error, when its height is odd. The height is always even now. A black-and-white picture, or one in print colors, kept a color profile that browsers refuse in an AVIF, so it is made in ordinary color. One that comes out otherwise than asked isn't used, and the original goes. Those made by 0.12.0 are made again. Test: PT-13, which reads the pixels in a browser.

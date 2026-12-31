@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Play</title>
+<!-- A plain player, to try a prototype from a link. The prototype runs in its own sealed frame. This page draws the controls and only sends it messages. -->
+<style>
+  :root { --ground: #ececea; --face: #fff; --ink: #17181a; --quiet: #5f6164; --wash: #17181a12; --edge: #17181a1f; color-scheme: light; font: 15px/1.35 -apple-system, system-ui, sans-serif }
+  :root[data-look=dark] { --ground: #0f1011; --face: #2b2d31; --ink: #ededec; --quiet: #a5a7aa; --wash: #ffffff14; --edge: #ffffff24; color-scheme: dark }
+  * { box-sizing: border-box; margin: 0 }
+  html, body { height: 100%; overflow: hidden; background: var(--ground); color: var(--ink); -webkit-text-size-adjust: 100% }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; min-height: 44px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer }
+  button:focus-visible { outline: 2px solid; outline-offset: -2px }
+  h1, h2 { font: inherit; font-weight: 600 }
+  p, small { color: var(--quiet); font-size: 13px }
+  body { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) }
+  main { min-width: 0; position: relative; display: grid; place-items: center; overflow: hidden }
+  iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--ground) }
+  .drawn { position: absolute; left: 50%; top: 50%; border-radius: 44px; box-shadow: 0 0 0 1px var(--edge) }
+  .segments { display: flex; padding: 2px; border-radius: 12px; background: var(--wash) }
+  .segments button { flex: 1; min-width: 0; border-radius: 10px; white-space: nowrap }
+  [aria-pressed=true] { background: var(--face); font-weight: 600; box-shadow: 0 1px 3px #0002 }
+  .again { width: 100%; border-radius: 12px; background: var(--wash); font-weight: 600 }
+  .again:disabled { opacity: .4; cursor: default }
+  section { display: grid; gap: 6px }
+  .settings { display: grid; gap: 14px }
+  .range { grid-template-columns: 1fr auto; align-items: center } .range input { grid-column: 1 / -1; width: 100%; min-height: 44px; margin: 0; accent-color: currentColor }
+
+  /* On a phone: one bar at the bottom, and the settings come up over it. */
+  .side { display: contents }
+  .bar { grid-row: 2; padding: 6px max(10px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); border-top: 1px solid var(--edge); z-index: 2; background: var(--ground) }
+  .bar .row { display: flex; gap: 8px; align-items: center }
+  .bar .segments { flex: 1 }
+  .bar .name { text-align: center; font-size: 13px; font-weight: 600; padding-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .more { width: 48px; min-height: 48px; border-radius: 12px; background: var(--wash); display: grid; place-items: center }
+  .more[aria-expanded=true] { background: var(--face) }
+  .list, .title { display: none }
+  .settings { position: fixed; z-index: 1; left: 0; right: 0; bottom: var(--bar, 90px); padding: 16px 14px; background: var(--ground); border-radius: 20px 20px 0 0; box-shadow: 0 -8px 30px #0003; max-height: calc(100dvh - var(--bar, 90px) - 20px); overflow: auto; transition: translate .38s cubic-bezier(.22, 1, .36, 1), visibility .38s }
+  .settings:not(.open) { translate: 0 105%; visibility: hidden }
+
+  /* With room beside it: a computer or a large tablet. An open Duo keeps the bar at the bottom, so the prototype gets the width. */
+  @media (min-width: 1000px) {
+    body { grid-template: minmax(0, 1fr) / clamp(228px, 32vw, 320px) minmax(0, 1fr) }
+    .side { display: flex; flex-direction: column; gap: 18px; overflow: auto; padding: max(20px, env(safe-area-inset-top)) 16px 20px max(16px, env(safe-area-inset-left)) }
+    .bar { display: none }
+    .list { display: grid; gap: 2px } .title { display: block }
+    .list button { text-align: left; padding: 0 12px; border-radius: 10px; font-size: 14px }
+    .settings, .settings:not(.open) { position: static; translate: none; visibility: visible; padding: 0; box-shadow: none; max-height: none; overflow: visible; background: none }
+    .settings .segments button { font-size: 13px }
+    .settings .devices { display: grid; grid-template-columns: 1fr 1fr }
+  }
+  @media (min-width: 560px) and (max-width: 999px) { .settings { left: 50%; right: auto; width: 520px; margin-left: -260px } }
+  @media (prefers-reduced-motion: reduce) { .settings { transition: none } }
+</style>
+<body>
+<div class="side">
+  <h1 class="title"></h1>
+  <section class="list" aria-label="Versions"></section>
+  <div class="settings"></div>
+</div>
+<main><iframe title="The prototype" sandbox="allow-scripts"></iframe></main>
+<div class="bar">
+  <div class="name" aria-live="polite"></div>
+  <div class="row"><div class="segments" role="group" aria-label="Versions"></div><button class="more" aria-label="Settings" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h9M17 7h2M3 15h2M10 15h9"/><circle cx="14.500" cy="7" r="2.300"/><circle cx="7.500" cy="15" r="2.300"/></svg></button></div>
+</div>
+<script>
+const play = /*PLAY*/null, prototype = /*HTML*/null
+const $ = (q) => document.querySelector(q), frame = $('iframe'), dark = matchMedia('(prefers-color-scheme: dark)')
+// Everything is kept in memory only. Opening the page again starts over.
+const at = { choice: play.choices[0].v, look: 'auto', knobs: Object.fromEntries(play.knobs.map((k) => [k.id, k.value])) }
+let ready = false, changed = false
+// The device is the frame's size, so the prototype draws itself for that shape. On a Duo it starts as the Duo in your hand, and follows it as it folds or turns.
+const DEVICES = { iphone: ['iPhone', 402, 874], 'duo-closed': ['Duo closed', 466, 678], 'duo-open': ['Duo open', 951, 669], 'duo-upright': ['Duo upright', 669, 951] }
+const devices = (play.devices ?? ['iphone']).map((id) => [id, DEVICES[id][0]])
+const held = () => {
+  const [short, long] = [screen.width, screen.height].sort((a, b) => a - b), is = (a, b) => Math.abs(short - a) < 3 && Math.abs(long - b) < 3
+  const id = is(466, 678) ? 'duo-closed' : is(669, 951) ? innerWidth > innerHeight ? 'duo-open' : 'duo-upright' : 'iphone'
+  return devices.some(([d]) => d === id) ? id : devices[0][0]
+}
+let picked
+const device = () => picked ?? held()
+function shape() {
+  const { clientWidth: W, clientHeight: H } = $('main'), [, w, h] = DEVICES[device()], fills = device() === 'iphone' && W <= 480
+  frame.classList.toggle('drawn', !fills)
+  if (fills) { frame.style.cssText = ''; return }
+  // An iPhone in a shorter window is a shorter iPhone at its real size. A Duo keeps its exact shape and gets smaller.
+  const tall = device() === 'iphone' && H >= 660 ? Math.min(h, H - 24) : h, k = Math.min(1, (W - 16) / w, (H - 16) / tall)
+  Object.assign(frame.style, { width: `${w}px`, height: `${tall}px`, transform: `translate(-50%, -50%) scale(${k})` })
+}
+const look = () => at.look === 'auto' ? dark.matches ? 'dark' : 'light' : at.look
+const send = (m) => ready && frame.contentWindow.postMessage(m, '*')
+const el = (tag, set, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e }
+const buttons = (list, now, pick, label) => list.map(([v, name], i) => { const b = el('button', { type: 'button', textContent: label ? label(i) : name, onclick: () => { if (now() !== v) { pick(v); set() } } }); if (label) b.setAttribute('aria-label', name); b.draw = () => b.setAttribute('aria-pressed', v === now()); return b })
+const names = play.choices.map((c) => [c.v, c.name]), choice = () => at.choice, choose = (v) => { at.choice = v }
+const all = []
+const group = (box, list) => { all.push(...list); box.append(...list); return box }
+group($('.list'), buttons(names, choice, choose))
+group($('.bar .segments'), buttons(names, choice, choose, (i) => i + 1))
+const says = el('p'), again = el('button', { type: 'button', className: 'again', textContent: 'Start over', onclick: () => { send({ type: 'reset' }); open(false) } })
+const knob = (name, list, now, pick) => el('section', {}, el('h2', { textContent: name }), group(el('div', { className: 'segments' }), buttons(list, now, pick)))
+$('.settings').append(says,
+  ...play.knobs.filter((k) => k.kind === 'choice').map((k) => knob(k.name, k.options, () => at.knobs[k.id], (v) => { at.knobs[k.id] = v })),
+  ...play.knobs.filter((k) => k.kind === 'switch').map((k) => knob(k.name, [[true, 'On'], [false, 'Off']], () => at.knobs[k.id], (v) => { at.knobs[k.id] = v })),
+  ...play.knobs.filter((k) => k.kind === 'range').map((k) => {
+    const input = el('input', { type: 'range', min: k.min, max: k.max, step: k.step ?? 'any', value: k.value, oninput: () => { at.knobs[k.id] = Number(input.value); set() } }), now = el('span')
+    input.setAttribute('aria-label', k.name); all.push({ draw() { now.textContent = at.knobs[k.id] } }); return el('section', { className: 'range' }, el('h2', { textContent: k.name }), now, input)
+  }),
+  ...devices.length > 1 ? [knob('Device', devices, device, (v) => { picked = v })] : [],
+  knob('Look', [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], () => at.look, (v) => { at.look = v }),
+  again, el('p', { textContent: [play.note, play.answer].filter(Boolean).join(' ') }), el('small', { textContent: play.version ?? '' }))
+if (devices.length > 3) all.find((b) => b.textContent === devices[0][1]).parentElement.classList.add('devices')
+$('.title').textContent = document.title = play.title
+function set() {
+  document.documentElement.dataset.look = look()
+  for (const b of all) b.draw()
+  shape()
+  const c = play.choices.find((o) => o.v === at.choice)
+  $('.name').textContent = c.name
+  says.textContent = c.try ?? ''
+  again.disabled = !changed
+  send({ type: 'set', choice: at.choice, knobs: at.knobs, look: look() })
+}
+const open = (on) => { $('.settings').classList.toggle('open', on); $('.more').setAttribute('aria-expanded', on) }
+$('.more').onclick = () => open(!$('.settings').classList.contains('open'))
+// While the settings are up on a phone, a tap on the prototype only closes them.
+addEventListener('blur', () => { if (document.activeElement === frame) open(false) })
+addEventListener('message', ({ source, data }) => {
+  if (source !== frame.contentWindow) return
+  if (data?.type === 'ready' && data.format === play.format) { ready = true; frame.dataset.ready = 'yes'; set() }
+  if (data?.type === 'state') { changed = data.changed === true; again.disabled = !changed }
+  if (data?.type === 'problem') console.error('The prototype said:', String(data.text).slice(0, 200))
+})
+addEventListener('keydown', (e) => { const c = play.choices[Number(e.key) - 1]; if (c && !e.metaKey && !e.ctrlKey && !e.altKey) { at.choice = c.v; set() } if (e.key === 'Escape') open(false) })
+dark.addEventListener('change', set)
+new ResizeObserver(set).observe($('main'))
+new ResizeObserver(() => document.documentElement.style.setProperty('--bar', `${$('.bar').offsetHeight}px`)).observe($('.bar'))
+set()
+frame.srcdoc = prototype
+</script>
+</html>

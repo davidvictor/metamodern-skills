@@ -1,6 +1,6 @@
 ---
 name: metamodern-run-picks
-description: Use when someone needs to choose between options, look at finished work, comment on a spot in a picture, or give a go for one named step, and when a project should get a picks page (also called pick pages or a decision page). Also use to add Picks to a new or existing project, to read, record or act on submitted picks, and when a message says picks were submitted. Also use to tell someone what was done for them, to show where every branch stands, and for the inbox and the board. Covers the page, its questions, rounds, delivery back to the Claude Code or Codex conversation that asked, the decision record, phone access and the project's colors.
+description: Use when someone needs to choose between options, look at finished work, comment on a spot in a picture, or give a go for one named step, and when a project should get a picks page (also called pick pages or a decision page). Also use to add Picks to a new or existing project, to read, record or act on submitted picks, and when a message says picks were submitted. Also use when someone wants to try something before they choose, such as "make this a prototype". Also use to tell someone what was done for them, to show where every branch stands, and for the inbox and the board. Covers the page, its questions, rounds, delivery back to the Claude Code or Codex conversation that asked, the decision record, phone access and the project's colors.
 ---
 
 # Metamodern Run Picks
@@ -26,6 +26,8 @@ A project that already has its own picks system keeps it. Move it only when the 
 Make a page when seeing options side by side changes the answer, when finished work needs a look, or when one named step needs a go. Ask in the conversation when a sentence settles it. Handle routine details yourself and list them under `calls`. A comment on one frame of a design belongs in the design tool.
 
 Read the project's decision log first. Do not ask what is already settled.
+
+When the person says something like "make this a prototype" or "can I try it?", in a conversation or a comment, that is the ask: make one with [Prototypes](references/prototypes.md). Without being asked, make one only when the choice is about how something moves or follows a finger, and pictures can't show the difference.
 
 ## The home page
 
@@ -92,13 +94,14 @@ What each answer means:
 | Note or picture comment alone | It counts as an answer. Act on it. |
 | Go | Do exactly the step named in `for`, once. Nothing more. |
 | Not yet | Do not do that step. Ask again only when something changed. |
+| "tried" after an answer | The settings they changed in a prototype. They belong to that option: build it that way. |
 | Looks good | They looked at that finished thing and it's fine as it is. It is a look, never a go: see below. |
 
 ## Rules that hold every round
 
 - Only a submission or the person's own words in the conversation are a decision. A saved draft, an open count or your recommendation is not.
 - **Looks good is never a go.** It never publishes, releases, joins or sends anything, and it answers no question. It says one shown thing is fine as it is. A step that needs a yes still needs a `go`. When it comes by itself, there is nothing to record or reply to: go on with what was already agreed. If they take it back, a message says the thing is open again.
-- **Finished work beside a question leaves the list with the answer.** It is marked `answered`, shown as "Sent with your answer". Something marked **cleared** left in a one-time clearing of an old backlog. In both cases the person never said it looks good, so never report it as looked at, liked or approved.
+- **Finished work beside a question leaves the list with the answer.** It is marked `answered`, shown as "Sent with your answer". Something marked **cleared** left in a one-time clearing of an old backlog, and **removed** means they took it off the list because they didn't want to see it. In all three cases the person never said it looks good, so never report it as looked at, liked or approved.
 - Put notes such as what you checked, or what differs from the picture they picked, in the question's own `why` or `items`. They are not finished work to look at.
 - Never edit `answers.json`, `history/` or a submission. Never delete an answered question. Never move a topic back a round.
 - Never connect or record another conversation's round to get its link.

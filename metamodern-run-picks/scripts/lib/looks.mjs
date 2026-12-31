@@ -3,6 +3,7 @@
  * so one tap never sends answers the person has not finished. It is never a go for anything.
  * `how` is good, comment, answered (it was on the page when they sent an answer to a question beside it), or cleared (the one clearing of an
  * old list, clear.mjs). The last two are never a sign that the person liked it. `was` is the older mark such a quiet one took the place of.
+ * `removed` was taken off by the person, who didn't want to see it any more. It says nothing about whether they liked it, and nobody is told.
  * `open` was put back by hand. It waits for a look of its own, and no answer or clearing takes it along until its picture or round changes.
  *   answers.json   looked: { <question>: { print, at, how } }     rounds.<n>.prints: { <question>: print }
  *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, was, message }] } */
@@ -50,7 +51,7 @@ export function samePrint(a, b) {
 export const looksNow = set => (set.questions ?? []).filter(q => q.kind === 'look' && !q.replacedBy && (q.round ?? 1) === (set.round ?? 1));
 /** Everything that says someone looked at it, newest first, with the print it had then. */
 /** A mark nobody made by looking: it takes a thing off the list and says nothing else. */
-export const quiet = mark => ['cleared', 'answered'].includes(mark?.how);
+export const quiet = mark => ['cleared', 'answered', 'removed'].includes(mark?.how);
 /** What they last said about it themselves, under a quiet mark or a hand that put it back. Version 0.10.0 cleared without writing that down, so
  * then it is unknown, and stays so under whatever covers it. */
 export const own = mark => (mark?.how === 'cleared' && !('was' in mark) ? { how: 'unknown', at: mark.at } : quiet(mark) || mark?.how === 'open' ? mark.was ?? null : mark ?? null);

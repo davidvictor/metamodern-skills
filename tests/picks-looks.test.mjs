@@ -409,3 +409,38 @@ test("PL-15 a picture that can't be read never stands for every later one, and a
   await tap("pay", "back"); const now = await read("answers"); now.looked.pay = { ...now.looked.pay, how: "cleared", was: null }; await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(now)); await beat()
   assert.match((await told()).at(-1).message, /took "Looks good" back: "Paying"/)
 })
+
+const away = (to, ids, more = {}) => looks().then(async l => post(port, "/picks/sheet/looked", { to, round: 1, stamp: (await get("sheet/data")).stamp, prints: Object.fromEntries(ids.map(id => [id, l[id]?.print ?? "1.none"])), ...more }))
+
+test("PL-19 finished work can be taken off the list for good, one or all, as removed and never as liked, and nobody hears of it", async () => {
+  const one = await post(port, "/picks/sheet/looked", { to: "removed", round: 1, question: "cart", print: (await looks()).cart.print })
+  assert.deepEqual([one.status, one.data.done, one.data.changed, one.data.looks.cart.looked.how, one.data.looks.cart.telling, (await row()).look], [200, ["cart"], [], "removed", null, 1])
+  assert.deepEqual((await get("_looked")).rows.map(r => [r.question, r.how]), [["cart", "removed"]])
+  // Again changes nothing, and neither does something they liked: that is off the list already.
+  await tap("pay"); await beat(); const told1 = (await told()).length, files = await fs.readFile(path.join(topic, "answers.json"), "utf8")
+  assert.deepEqual((await away("removed", ["cart", "pay"])).data.done, []); assert.equal(await fs.readFile(path.join(topic, "answers.json"), "utf8"), files)
+  // Back on the list, by themselves or together.
+  assert.deepEqual((await away("back", ["cart", "pay"])).data.done, ["cart"]); assert.deepEqual([(await row()).look, (await looks()).pay.looked.how], [1, "good"])
+  assert.equal((await away("removed", ["cart"])).data.looks.cart.looked.how, "removed"); assert.equal((await tap("cart", "back")).data.looked, null)
+  // A new version comes up again, is not called one they looked at, and the old print removes nothing.
+  await away("removed", ["cart"]); const old = (await looks()).cart.print; await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green"))
+  assert.deepEqual([(await row()).look, (await row()).lookAgain, (await looks()).cart.before], [1, 0, null])
+  const late = await away("removed", [], { prints: { cart: old, nobody: "1.x" } }); assert.deepEqual([late.status, late.data.saved, late.data.changed], [409, false, ["cart", "nobody"]])
+  // What they liked before stays said under it, and an answer from before still can't read as a liking.
+  await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); assert.deepEqual((await away("removed", ["cart", "pay"])).data.done, ["cart", "pay"]); assert.equal((await looks()).pay.before.how, "good")
+  for (const bad of [{ prints: {} }, { prints: "x" }, { prints: { cart: 1 } }, { prints: { cart: old }, to: "good" }]) assert.equal((await away("removed", ["cart"], bad)).status, 400, JSON.stringify(bad))
+  assert.equal((await away("removed", ["cart"], { round: 2 })).status, 409); await beat(); assert.equal((await told()).length, told1, "nobody was told")
+  const record = await run(mine, root, "record", "sheet", "--no-log"); assert.doesNotMatch(record.stdout, /looks good/i)
+})
+
+test("PL-20 letting go of an unsent answer leaves unseen finished work on the list, and never takes away what was written meanwhile", async () => {
+  const cancel = more => post(port, "/picks/sheet/cancel", { round: 1, to: "canceled", ...more })
+  await answer(10, 0); const { stamp } = await get("sheet/data")
+  await answer(20, 10, { picks: { color: "a" }, notes: { color: "Just now" } })
+  for (const old of [{ expectedSeq: 10 }, { stamp: "1:1" }, { expectedCanceled: "color=x" }]) assert.equal((await cancel(old)).status, 409, JSON.stringify(old))
+  assert.equal((await read("answers").catch(() => ({}))).canceled, undefined); assert.equal((await get("sheet/data")).answers.rounds[1].notes.color, "Just now")
+  const gone = await cancel({ expectedSeq: 20, stamp, expectedCanceled: "" }); assert.equal(gone.status, 200); assert.deepEqual([(await row()).open, (await row()).look], [0, 2])
+  const seen = await tap("pay", "good", { expectedCanceled: undefined }); assert.deepEqual([seen.status, seen.data.message], [200, undefined]); assert.equal((await row()).look, 1)
+  // One let go of before this was so stays gone.
+  const data = await read("answers"); for (const key of Object.keys(data.canceled)) data.canceled[key] = "2026-12-30T04:00:00.000Z"; await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(data)); assert.equal((await row()).look, 0)
+})

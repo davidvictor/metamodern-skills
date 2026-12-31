@@ -1,0 +1,16 @@
+import "./tokens.elyx" as base
+
+@context(appearance="dark")
+file {}
+
+export night = tokens : base.ink {
+  text: #eef0ea,
+  soft: #a4aa9f,
+  page: #111310,
+  card: #20231f,
+  line: #333830,
+  leaf: #6cc48f,
+  on-leaf: #0d1a12,
+  handle: #5b6157,
+  shade: #00000080
+}

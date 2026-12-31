@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "collectionVersion": "1.43.1",
+  "collectionVersion": "1.44.0",
   "skills": [
     {
       "name": "metamodern-bootstrap-app",
@@ -131,7 +131,7 @@
     {
       "name": "metamodern-run-picks",
       "path": "metamodern-run-picks",
-      "version": "0.12.1",
+      "version": "0.13.0",
       "category": "brand-and-design",
       "summary": "Put decisions, finished work and questions in one inbox, with a board read from Git, and bring the answers back."
     },

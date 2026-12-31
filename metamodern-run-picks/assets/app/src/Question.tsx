@@ -5,8 +5,8 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
 import { RowMenu } from "./Cancel";
-import { S, SET, askCancel, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance, tapLook } from "./store";
-import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, inLine, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, whereOf } from "./logic";
+import { S, SET, askCancel, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance, leaveTried, tapLook } from "./store";
+import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, inLine, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, triedOn, whereOf } from "./logic";
 import type { Band, Design, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
 import { MarkLayer } from "./Viewer";
 import type { Gallery, Shot } from "./Viewer";
@@ -153,6 +153,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
   const keyOf = (m: Mark) => { const s = shots.find(s => s.img === m.picture && (m.option == null ? s.option == null : s.option === m.option)) ?? shots.find(s => s.img === m.picture); return s?.key ?? ""; };
   const tag = band === "changing" ? "Changing" : (q.round || 1) === S.R ? "New" : "Still open";
   const e = band === "changing" ? v.earlier(q) : null;
+  const tried = triedOn(q, c);
   const goV = typeof c.picks[q.id] === "string" ? (c.picks[q.id] as string) : undefined;
   const cols = Math.min(list.length, 3);
 
@@ -196,6 +197,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
     </div>}
     {!!inLine(q.calls) && <p className="q-calls"><span className="calls-k">My calls, not yours:</span> <span dangerouslySetInnerHTML={{ __html: fmt(inLine(q.calls)) }} /></p>}
     {e && <p className="was small"><span className="muted">Picked in round {e.round}: {describe(q, e.rd) || "a note"}.</span> <button type="button" className="linkish" onClick={() => keep(q.id)} data-keep={q.id}>Keep it as it was</button></p>}
+    {tried.length > 0 && <p className="was small" data-tried={q.id}><span className="muted">Goes with your answer{tried[0].earlier ? ", from an earlier version of the prototype" : ""}: {tried.map(t => letter(q, t.v) + " " + t.text).join("; ")}.</span> <button type="button" className="linkish" onClick={() => leaveTried(q)}>Leave it out</button></p>}
     <div className="answer">
       <NoteBox id={q.id} label={q.exploring ? "Add a note on all of them" : "Add a note"} side={(q.kind === "one" || q.kind === "several") && <div className="none">
         <ToggleGroup type="multiple" size="sm" label="None of these" value={c.none.includes(q.id) ? ["none"] : []} onValueChange={next => setNone(q, next.includes("none"))}>
@@ -210,11 +212,11 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
 
 /** One tap for finished work that is fine as it is. Words say more, so with a comment there is no tap to make, unless the comment was on an earlier version. */
 function LookAnswer({ q }: { q: Question }) {
-  const it = S.looks[q.id], good = it?.looked?.how === "good", sent = it?.looked?.how === "answered";
+  const it = S.looks[q.id], good = it?.looked?.how === "good", sent = it?.looked?.how === "answered" ? "Sent with your answer" : it?.looked?.how === "removed" ? "Removed" : "";
   if (!it || S.meta?.parked || S.Q?.done || (!good && !sent && !it.before && answered(q, S.cur))) return null;
   const busy = !!S.looking, wrong = S.lookError?.id === q.id ? S.lookError.text : "";
   return <div className="looked" data-looked={q.id} data-how={it.looked?.how ?? ""}>
-    {sent ? <><span className="looked-s">Sent with your answer</span><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void tapLook(q.id, "back")} data-look-undo>Put back</Button></>
+    {sent ? <><span className="looked-s">{sent}</span><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void tapLook(q.id, "back")} data-look-undo>Put back</Button></>
       : good ? <><span className="looked-t"><Check {...I} />Looks good</span><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void tapLook(q.id, "back")} data-look-undo>Undo</Button></>
       : <Button type="button" size="md" variant="secondary" disabled={busy} onClick={() => void tapLook(q.id, "good")} data-look-good><Check {...I} />Looks good</Button>}
     <Telling id={q.id} />

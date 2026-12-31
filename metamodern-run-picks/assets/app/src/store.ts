@@ -236,6 +236,8 @@ export function setStance(q: Question, v: string, next: Stance | undefined) {
   if (q.exploring && c.picks[id] && (next === "pick" || (wasDecided && next !== "further"))) c.decided.push(id);
   changed();
 }
+/** The settings tried in a prototype stay out of this answer. */
+export function leaveTried(q: Question) { delete S.cur.tried[q.id]; changed(); }
 /** Go or not yet: one of two, and a second tap clears it. */
 export function setGo(q: Question, v: "go" | "notyet" | undefined) {
   if (v) S.cur.picks[q.id] = v; else delete S.cur.picks[q.id];

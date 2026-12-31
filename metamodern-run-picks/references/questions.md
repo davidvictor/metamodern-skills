@@ -35,6 +35,8 @@ A topic is a folder with `questions.json` and its pictures. `picks new <topic>` 
 
 Every question has a lasting `id`, its `round`, `kind` and `title`. `why` adds one line of context. `pictures` puts pictures above the options: `{img, caption, alt, maxWidth}`. `calls` lists small things you settled yourself. `layout: "rows"` shows each option as a wide row, which suits wide pictures. `source` works here and on an option too.
 
+`play` puts something to play with into the question, and `try` on an option says what to try. See [Prototypes](prototypes.md). `picks check` refuses it until the project has `"play": true`.
+
 An option has `v`, `name`, `img`, `alt`, `words`, and optionally `caption`, `maxWidth`, `source`, `design` and `rec: true` for the one you recommend. A `one` question has at most one recommendation.
 
 Text takes `**bold**` and `[words](https://link)`. Nothing else is read as markup.
