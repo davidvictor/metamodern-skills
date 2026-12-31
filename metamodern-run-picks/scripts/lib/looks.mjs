@@ -58,23 +58,26 @@ export async function lostOf(home, q) {
 }
 /** Where drives show up. A test can name a folder of its own. */
 const DRIVES = () => (process.env.PICKS_DRIVES ? [process.env.PICKS_DRIVES] : ['/Volumes', '/media', '/mnt', '/run/media']);
-/** Whether a file can't be opened only because its drive isn't connected. Then nothing is lost, and nobody has to do anything.
- * It follows the links by hand, because the end of one can't be asked for while the drive is away. */
+/** Whether a file can't be opened only because of its drive: it isn't connected, or doesn't answer or give it out. Then nothing is lost, and nobody has to do
+ * anything. It follows the links by hand, because the end of one can't be asked for while the drive is away. */
 export async function driveAway(file) {
   let at = path.resolve(file);
   for (let links = 0; links < 40; links++) {
-    const parts = at.split(path.sep).slice(1);
-    let here = path.sep, next = null;
+    const drives = DRIVES().find(d => at.startsWith(d + path.sep)), parts = at.split(path.sep).slice(1);
+    let here = path.sep, next = null, dev = null;
     for (const [i, part] of parts.entries()) {
       here = path.join(here, part);
       const found = await lstat(here).catch(error => error);
-      const drives = DRIVES().includes(path.dirname(here)) || path.dirname(path.dirname(here)) === '/run/media';
-      if (found instanceof Error) return found.code === 'ENOENT' && drives;
-      // macOS can leave an empty folder where a drive was. It is then on the same drive as the folder around it.
-      if (path.dirname(here) === '/Volumes' && found.isDirectory() && found.dev === (await stat('/Volumes')).dev) return true;
+      if (found instanceof Error) {
+        if (!drives) return false;
+        if (!['ENOENT', 'ENOTDIR'].includes(found.code)) return true;
+        // A folder can stay behind where a drive was, and some systems have one per person. Whatever is there without a drive is on the same one as the folder around it.
+        return process.env.PICKS_DRIVES ? path.dirname(here) === drives : dev === null || dev === await lstat(drives).then(s => s.dev, () => dev);
+      }
+      dev = found.dev;
       if (found.isSymbolicLink()) { next = path.resolve(path.dirname(here), await readlink(here), ...parts.slice(i + 1)); break; }
     }
-    if (!next) return false;
+    if (!next) return !!drives && access(at, constants.R_OK).then(() => false, () => true);
     at = next;
   }
   return false;
@@ -205,11 +208,12 @@ export function tellerFor(project, delivery, inTopic, held = async () => []) {
       for (const q of back) delete told[q.id];
       const next = { seq: Math.max(Date.now() * 1000, (rest.sends.at(-1)?.seq ?? 0) + 1), good: good.map(q => q.id), back: back.map(q => q.id), was: Object.fromEntries(shown.map(q => [q.id, rest.told[q.id] ?? null])), message: wording(it.set, good, back) };
       // Written down first. One that was cut off right here is found and sent by the next server.
-      await save(id, round, { told, sends: [...rest.sends, next] });
+      await save(id, round, { ...rest, told, sends: [...rest.sends, next] });
       return next;
     });
     if (send) await bring(send);
   }
+  const unsaid = new Map();
   /** What an earlier server left: taps still held, and a message written down and not sent. */
   let found = null;
   const resume = () => found ??= (async () => {
@@ -217,7 +221,7 @@ export function tellerFor(project, delivery, inTopic, held = async () => []) {
       const [, id, round] = /^([^/\\]+)[/\\](\d+)[/\\]looks\.json$/.exec(file) ?? [];
       const kept = id && await read(id, Number(round)).catch(() => null), last = kept?.sends.at(-1);
       if (kept?.due) due.set(id + '\n' + round, kept.due);
-      for (const send of kept?.lost?.sends ?? []) if (!(await delivery.where(id, Number(round), send.seq)).delivery && await delivery.owned(id, Number(round))) await delivery.tell(id, Number(round), send.seq, send.message);
+      for (const send of kept?.lost?.sends ?? []) if (!(await delivery.where(id, Number(round), send.seq)).delivery) unsaid.set(id + '\n' + round + '\n' + send.seq, { id, round: Number(round), send });
       if (last && !(await delivery.where(id, Number(round), last.seq)).delivery && await delivery.owned(id, Number(round))) { owed.set(id + '\n' + round, last.seq); if (!kept.due) due.set(id + '\n' + round, 0); }
     }
   })().catch(error => { found = null; console.error(new Date().toISOString(), 'looks', error.message); });
@@ -226,13 +230,19 @@ export function tellerFor(project, delivery, inTopic, held = async () => []) {
    * first, so it is never said twice. */
   const AFTER = () => Number(process.env.PICKS_LOST_AFTER) || 600_000, since = new Map();
   let watched = 0;
+  /** One that could not be handed over goes at the next try, with the same number, so it never arrives twice. */
+  async function say() {
+    for (const [key, { id, round, send }] of [...unsaid]) try { await delivery.tell(id, round, send.seq, send.message); unsaid.delete(key); }
+    catch (error) { console.error(new Date().toISOString(), 'looks', id, error.message); }
+  }
   async function missed(clock) {
     const every = Math.min(60_000, AFTER() / 4);
     if (clock - watched < every) return;
     if (clock - watched > every * 4) since.clear();
     watched = clock;
     const seen = new Set();
-    for (const { id, round } of await held(clock)) if (await delivery.owned(id, round)) {
+    for (const { id, round } of await held(clock)) try {
+      if (!await delivery.owned(id, round)) continue;
       const send = await inTopic(id, async it => {
         if (!it || (it.set.round ?? 1) !== round || it.set.done || it.set.parked) return null;
         const kept = await read(id, round) ?? { told: {}, sends: [] }, ready = [];
@@ -247,9 +257,10 @@ export function tellerFor(project, delivery, inTopic, held = async () => []) {
         await save(id, round, { ...kept, lost: { told: [...kept.lost?.told ?? [], ...ready.map(r => r.q.id)], sends: [...kept.lost?.sends ?? [], next] } });
         return next;
       });
-      if (send) await delivery.tell(id, round, send.seq, send.message);
-    }
+      if (send) unsaid.set(id + '\n' + round + '\n' + send.seq, { id, round, send });
+    } catch (error) { console.error(new Date().toISOString(), 'looks', id, error.message); }
     for (const key of since.keys()) if (!seen.has(key)) since.delete(key);
+    await say();
   }
   const lostWords = (set, all) => `${project.person} can't see finished work you showed in "${set.title ?? ''}", in ${project.root}, because a picture of it can't be opened on this computer: `
     + all.map(({ q, files }) => `"${String(q.title ?? q.id).replace(/\s+/g, ' ').slice(0, 120)}" (${files.slice(0, 4).join(', ')}${files.length > 4 ? ` and ${files.length - 4} more` : ''})`).join('; ')

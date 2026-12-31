@@ -526,3 +526,26 @@ test("PL-24 a drive that isn't connected keeps its pictures off the list and tel
   // A plain file, a folder that is gone and a link in a circle are no drive.
   await fs.symlink(path.join(topic, "round"), path.join(topic, "round")); for (const f of ["img/none.svg", "nowhere/a.svg", "round/a.svg"]) assert.equal(await driveAway(path.join(topic, f)), false, f)
 })
+
+test("PL-25 a missing picture is told once whatever is tapped after it, and one that could not be handed over goes later", async () => {
+  process.env.PICKS_LOST_AFTER = "600000"; const t0 = Date.now(), lost = async () => (await told()).filter(c => /can't see finished work/.test(c.message)).length
+  const from = async (a, b) => { for (let m = a; m < b; m++) await server.pages.teller.beat(t0 + m * 60_000); await server.pages.delivery.settled(); return lost() }
+  await fs.rm(path.join(topic, "img/cart.svg")); const { delivery } = server.pages, { tell } = delivery; let tries = 0
+  delivery.tell = async () => { tries++; throw Error("no room") }; assert.equal(await from(1, 14), 0); assert.ok(tries >= 2, "it tries again by itself"); delivery.tell = tell
+  assert.equal(await from(14, 16), 1)
+  // A tap on something else rewrites the same file.
+  await tap("pay"); await wait(300); assert.equal(await from(16, 30), 1); assert.equal((await told()).length, 2); await tap("pay", "back"); await wait(300); assert.equal(await from(30, 45), 1)
+  // Written down and cut off before it went: the next server sends it, once.
+  await fs.rm(path.join(topic, "img/pay.svg")); server.pages.delivery.tell = async () => { throw Error("cut off") }; await from(45, 58); await open(); assert.equal(await from(58, 60), 2); await open(); assert.equal(await from(60, 75), 2)
+})
+
+test("PL-26 whether a drive is away is read right on other systems and when a drive won't answer", async () => {
+  for (const f of ["/Volumes/No Such Drive/a.png", "/media/someone/No Such Drive/a.png", "/run/media/someone/No Such Drive/a.png", "/mnt/no-such-drive/a.png"]) assert.equal(await driveAway(f), true, f)
+  assert.equal(await driveAway(path.join(topic, "img/none.svg")), false)
+  if (process.getuid?.() === 0) return
+  const drives = path.join(sandbox.home, "drives"), shut = path.join(drives, "Work/shut"); process.env.PICKS_DRIVES = drives; await fs.mkdir(shut, { recursive: true }); await fs.writeFile(path.join(shut, "a.svg"), svg("red")); await fs.writeFile(path.join(drives, "Work/b.svg"), svg("red"))
+  // It is there and won't give the file out: nothing is lost. One that opens is not away.
+  await fs.chmod(path.join(drives, "Work/b.svg"), 0); await fs.chmod(shut, 0)
+  try { assert.deepEqual([await driveAway(path.join(shut, "a.svg")), await driveAway(path.join(drives, "Work/b.svg")), await driveAway(path.join(drives, "Work/gone.svg"))], [true, true, false]) } finally { await fs.chmod(shut, 0o700) }
+  assert.equal(await driveAway(path.join(shut, "a.svg")), false)
+})
