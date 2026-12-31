@@ -2,7 +2,7 @@
 import { answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
-export { answered, canceledAt, canceledStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
+export { answered, canceledAt, canceledStamp, lookedStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
 export type { Answers, Cur, Heard, Mark, Opt, Pic, Design, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
 
 /** Whose picks these are, and the project's colors. The server fills this in from picks.config.json. */
@@ -67,10 +67,18 @@ export function glance(q: Question, c: Cur): { glyph: Glyph; label: string } {
   return { glyph: "open", label: "" };
 }
 
+/** Each finished thing in this round: what it shows now, whether it was looked at, and where the message about it is. */
+export type Look = { print: string; looked: { at: string; how: "good" | "comment" | "cleared" } | null; before?: { at: string; how: "good" | "comment" } | null; telling: "soon" | "sent" | "waiting" | "unconfirmed" | null };
+export type Looks = Record<string, Look>;
+/** What became of a finished thing from a round that has passed. */
+export function lookWord(q: Question, A: Answers): string {
+  const how = A.looked?.[q.id]?.how;
+  return how === "good" ? "Looks good" : Object.values(A.rounds ?? {}).some(rd => answered(q, rd)) ? "Commented" : how ? "Cleared" : "Shown";
+}
 /** The view of one set at one moment: what band each question is in. */
 export class SetView {
-  Q: QuestionSet; A: Answers; R: number; cur: Cur; reopened: Record<string, boolean>;
-  constructor(Q: QuestionSet, A: Answers, R: number, cur: Cur, reopened: Record<string, boolean>) { this.Q = Q; this.A = A; this.R = R; this.cur = cur; this.reopened = reopened; }
+  Q: QuestionSet; A: Answers; R: number; cur: Cur; reopened: Record<string, boolean>; looks: Looks; tapped: Set<string>;
+  constructor(Q: QuestionSet, A: Answers, R: number, cur: Cur, reopened: Record<string, boolean>, looks: Looks = {}, tapped = new Set<string>()) { this.Q = Q; this.A = A; this.R = R; this.cur = cur; this.reopened = reopened; this.looks = looks; this.tapped = tapped; }
   get questions() { return this.Q.questions || []; }
   /** The latest answer from a round before this one, or null. */
   earlier(q: Question): { round: number; rd: Round } | null {
@@ -85,13 +93,19 @@ export class SetView {
   band(q: Question): Band {
     if (q.replacedBy) return "gone";
     if (canceledAt(this.A, q.id) && (this.roundCanceled || !answered(q, this.cur))) return "settled";
-    if ((q.round || 1) === this.R) return "open";
+    if ((q.round || 1) === this.R) {
+      // One tapped on this visit stays where it is, so Undo is right there.
+      const how = q.kind === "look" && !this.tapped.has(q.id) && !answered(q, this.cur) && this.looks[q.id]?.looked?.how;
+      return how === "good" || how === "cleared" ? "settled" : "open";
+    }
     if (q.kind === "look") return "settled";
     if (this.reopened[q.id] || answered(q, this.cur)) return this.earlier(q) ? "changing" : "open";
     return this.earlier(q) ? "settled" : "open";
   }
   open() { return this.questions.filter(q => { const b = this.band(q); return b === "open" || b === "changing"; }); }
   settled() { return this.questions.filter(q => this.band(q) === "settled"); }
+  /** Finished work nobody has looked at yet. */
+  toLook() { return this.open().filter(q => q.kind === "look" && !this.looks[q.id]?.looked && (!!this.looks[q.id]?.before || !answered(q, this.cur))); }
   toPick() { return this.open().filter(q => q.kind !== "look"); }
   count() { const ask = this.toPick(); return { done: ask.filter(q => answered(q, this.cur)).length, total: ask.length }; }
 

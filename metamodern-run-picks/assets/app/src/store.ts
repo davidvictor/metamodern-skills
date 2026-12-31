@@ -3,8 +3,8 @@
 import { cancelIt, putBack } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { useSyncExternalStore } from "react";
-import { SetView, answered, canceledStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
-import type { Answers, Cur, Mark, Question, QuestionSet, Round, Stance } from "./logic";
+import { SetView, answered, canceledStamp, lookedStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
+import type { Answers, Cur, Look, Looks, Mark, Question, QuestionSet, Round, Stance } from "./logic";
 
 type SendMode = "steer" | "queue" | "again";
 type Delivery = "waiting" | "sent" | "unconfirmed" | "queued" | "steered" | "recorded";
@@ -43,6 +43,11 @@ export const S = {
   copyText: "" as string,      // shown in a box when the clipboard refuses
   jump: null as string | null, // a question to scroll to after the next paint
   meta: null as Meta | null,
+  looks: {} as Looks,                            // the finished work in this round, and whether it was looked at
+  wrote: {} as Record<string, string>,           // the print each look had when its comment was written
+  tapped: new Set<string>(),                     // looked at on this visit
+  looking: null as string | null,                // a tap on its way
+  lookError: null as { id: string; text: string } | null,
   parkError: "",
   canceling: null as Canceling | null,           // waiting for a yes in the box that asks
   justCanceled: null as { at: string; text: string } | null,
@@ -100,7 +105,7 @@ function draft(): Draft | null {
   try { return JSON.parse(localStorage.getItem(KEY()) || "null"); } catch { return null; }
 }
 function saveLocal() {
-  try { localStorage.setItem(KEY(), JSON.stringify({ seq: lastSeq, expectedSeq: S.conflict ? -1 : savedSeq, sent: [...sent].slice(-20), ...S.cur })); } catch { /* private window */ }
+  try { localStorage.setItem(KEY(), JSON.stringify({ seq: lastSeq, expectedSeq: S.conflict ? -1 : savedSeq, sent: [...sent].slice(-20), ...S.cur, prints: S.wrote })); } catch { /* private window */ }
 }
 function clearDraft(seq: number) {
   try { if (draft()?.seq === seq) localStorage.removeItem(KEY()); } catch { /* private window */ }
@@ -110,7 +115,7 @@ export function reloadSaved() {
   location.reload();
 }
 
-export const view = () => new SetView(S.Q!, S.A, S.R, S.cur, S.reopened);
+export const view = () => new SetView(S.Q!, S.A, S.R, S.cur, S.reopened, S.looks, S.tapped);
 function setStatus(text: string, tone: Status["tone"]) { S.status = { text, tone }; emit(); }
 function changed(debounce = false) {
   clearTimeout(noteTimer);
@@ -134,7 +139,7 @@ function save() {
   if (draft()?.seq === seq) saveLocal(); // so a reload knows this save was ours too
   flight = fetch(base + "/answers", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, expectedCanceled: canceledNow, seq, ...S.cur }),
+    body: JSON.stringify({ round: S.R, expectedSeq: savedSeq, expectedCanceled: canceledNow, seq, ...S.cur, prints: { ...Object.fromEntries(Object.entries(S.looks).map(([id, l]) => [id, l.print])), ...S.wrote } }),
   })
     .then(async r => {
       if (r.status === 409) {
@@ -243,9 +248,12 @@ export function setNone(q: Question, on: boolean) {
   if (on) { c.decided = c.decided.filter(x => x !== id); c.none.push(id); delete c.picks[id]; delete c.more[id]; delete c.no[id]; }
   changed();
 }
+/** A comment is about the picture that was on the page when it was written, also when it is saved later. */
+function wroteOn(id: string) { if (S.looks[id]) S.wrote[id] = S.looks[id].print; }
 export function setNote(id: string, text: string) {
   const t = text.trim();
   if (t) S.cur.notes[id] = t; else delete S.cur.notes[id];
+  wroteOn(id);
   changed(true);
 }
 /** A question's marks, all its pictures at once. Numbers follow the order made on each picture and close up after a delete. */
@@ -253,6 +261,7 @@ export function setMarks(id: string, list: Mark[]) {
   const seen: Record<string, number> = {};
   const out = list.filter(m => m.text.trim()).map(m => ({ ...m, n: (seen[m.picture] = (seen[m.picture] ?? 0) + 1) }));
   if (out.length) S.cur.marks[id] = out; else delete S.cur.marks[id];
+  wroteOn(id);
   changed();
 }
 /** The tick under a "What I heard" line. */
@@ -261,6 +270,40 @@ export function setNotWhatIMeant(id: string, on: boolean) {
   c.notWhatIMeant = c.notWhatIMeant.filter(x => x !== id);
   if (on) c.notWhatIMeant.push(id);
   changed();
+}
+/** Looks good, taking that back, or looking again for a message nobody could confirm. It is saved apart from the round, so it never sends an
+ * answer that isn't finished. */
+let lookTurn = 0;
+export async function tapLook(id: string, to: "good" | "back" | "again") {
+  const it = S.looks[id];
+  if (!it || S.looking) return;
+  const round = S.R;
+  S.looking = id; S.lookError = null; lookTurn++; emit();
+  try {
+    await flight; // An answer on its way lands first.
+    const r = await fetch(base + "/looked", { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({ question: id, print: it.print, round, stamp: S.STAMP, expectedCanceled: canceledNow, to }) });
+    if (r.status !== 409 && !r.ok) throw Error(String(r.status));
+    const now = r.ok || r.headers.get("content-type")?.includes("json") ? await r.json() : null;
+    lookTurn++;
+    // The page moved to a new round meanwhile. This reply is about the one before.
+    if (S.R !== round) { S.looking = null; emit(); return; }
+    if (now?.saved) {
+      if (to !== "again") S.tapped.add(id);
+      // A picture may have been replaced meanwhile, also the tapped one. This reply brings no pictures, so what the page still shows keeps its own
+      // print, and the page loads the new picture with the new one.
+      const stale = (other: string, l: Look) => !!S.looks[other] && S.looks[other].print !== l.print;
+      const all: Looks = now.looks ?? { [id]: { print: now.print, looked: now.looked, before: now.before, telling: now.telling } };
+      const old = stale(id, all[id]);
+      S.looks = { ...S.looks, ...Object.fromEntries(Object.entries(all).filter(([other, l]) => !stale(other, l))) };
+      if (old && !editing()) await load(false).catch(() => {});
+    } else {
+      // Show what is there now, unless that would take away something being written.
+      if (!editing()) await load(false).catch(() => {});
+      S.lookError = { id, text: now?.message ?? "This changed since. Look at it again first." };
+    }
+  } catch { S.lookError = { id, text: "Couldn’t save it. Try again." }; }
+  S.looking = null; emit();
 }
 export function change(id: string) { S.reopened[id] = true; S.jump = id; emit(); }
 export function keep(id: string) {
@@ -317,7 +360,7 @@ export function copy() {
 }
 
 // ---------- Current questions and earlier rounds ----------
-type Data = Partial<Meta> & { settledCount?: number; sizes?: Record<string, [number, number]>; recipient?: Recipient | null; stamp: string; questions: QuestionSet; answers?: Answers; pictures?: Record<string, string> };
+type Data = Partial<Meta> & { looks?: Looks; settledCount?: number; sizes?: Record<string, [number, number]>; recipient?: Recipient | null; stamp: string; questions: QuestionSet; answers?: Answers; pictures?: Record<string, string> };
 async function fetchData(full: boolean): Promise<Data> {
   const r = await fetch(base + (full ? "/history" : "/data"), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
   if (!r.ok) throw new Error(String(r.status));
@@ -356,14 +399,15 @@ function editing() {
     document.activeElement?.matches("textarea, input, [contenteditable]") || document.querySelector("[data-viewer], dialog[data-explore-dialog][open]");
 }
 export function load(first: boolean): Promise<void> {
-  const startedAt = lastSeq, round = S.R;
+  const startedAt = lastSeq, round = S.R, looked = lookTurn;
   const full = S.history === "loaded" || S.history === "loading";
   return fetchData(full).then(d => {
     // A tap, save or request for earlier rounds supersedes the light response.
-    if (!first && (editing() || lastSeq !== startedAt || S.R !== round)) return;
+    if (!first && (editing() || lastSeq !== startedAt || S.R !== round || lookTurn !== looked)) return;
     if (!full && (S.history === "loading" || S.history === "loaded")) return;
     const newRound = d.questions.round || 1;
-    if (newRound !== S.R) S.reopened = {};
+    if (newRound !== S.R) { S.reopened = {}; S.tapped.clear(); }
+    S.looks = d.looks ?? {}; S.lookError = null;
     S.Q = d.questions; S.A = d.answers || { rounds: {} }; S.R = newRound; S.STAMP = d.stamp; S.PICS = d.pictures || {};
     S.sizes = d.sizes ?? {};
     S.meta = { canPark: !!d.canPark && !mobile, parked: d.parked ?? null };
@@ -372,7 +416,7 @@ export function load(first: boolean): Promise<void> {
     S.recipient = d.recipient ?? null;
     S.sendError = "";
     const server = S.A.rounds?.[S.R];
-    S.cur = fromRound(server);
+    S.cur = fromRound(server); S.wrote = {};
     lastSeq = savedSeq = server?.seq ?? 0; canceledNow = canceledStamp(S.A);
     // Only recover drafts on arrival. A second open tab may have its own draft while we poll.
     const local = first || newRound !== round ? draft() : null;
@@ -382,7 +426,7 @@ export function load(first: boolean): Promise<void> {
       if (JSON.stringify(pending) === JSON.stringify(S.cur)) clearDraft(local.seq);
       else {
         if (S.recipient) S.recipient.delivery = null;
-        S.cur = pending;
+        S.cur = pending; S.wrote = { ...local.prints };
         lastSeq = local.seq;
         // Older local copies had no base version. Keep them available to copy, never replay them blindly.
         for (const n of local.sent ?? []) sent.add(n);
@@ -402,12 +446,14 @@ export function load(first: boolean): Promise<void> {
     }
   });
 }
-let polling = false; // One look at a time, so a slow computer never gets a pile of them.
+let polls = 0, polling = false; // One look at a time, so a slow computer never gets a pile of them.
 function poll() {
+  // A message about a look has no stamp of its own, so the page looks again while one is on its way. One that waits can wait for hours.
+  const telling = Object.values(S.looks).map(l => l.telling), due = telling.includes("soon") || (telling.includes("waiting") && ++polls % 8 === 0);
   if (document.hidden || !S.Q || polling || editing()) return;
   polling = true;
-  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; recipient?: Recipient | null }) => {
-    if ((d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
+  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; looked?: string; recipient?: Recipient | null }) => {
+    if ((due || (d.looked !== undefined && d.looked !== lookedStamp(S.A)) || d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
   }).catch(() => {}).finally(() => { polling = false; });
 }
 export function start() {

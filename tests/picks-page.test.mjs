@@ -280,3 +280,91 @@ test("PG-10 a cancel the page hasn't seen stands, even after a lost reply or a c
     }
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })
+
+test("PG-11 finished work looks good in one tap, stays in place with Undo, and can always be found again", async t => {
+  if (!need(t)) return
+  const topic = path.join(root, "picks/shown"), { PICKS_HOME } = process.env, pic = color => `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="${color}"/></svg>`
+  await fs.mkdir(path.join(topic, "img"), { recursive: true })
+  for (const name of ["cart", "pay"]) await fs.writeFile(path.join(topic, `img/${name}.svg`), pic("teal"))
+  const look = (id, title) => ({ id, round: 1, kind: "look", title, pictures: [{ img: `img/${id}.svg`, alt: title }] }), set = { title: "What is finished", round: 1, waiting: [], questions: [look("cart", "The cart"), look("pay", "Paying")] }
+  await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify(set))
+  process.env.PICKS_HOME = env.PICKS_HOME
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root), at = `http://localhost:${server.port}/picks`
+  try {
+    const page = await (await here.newContext({ viewport: { width: 390, height: 844 } })).newPage(), cart = page.locator("#q-cart"), pay = page.locator("#q-pay")
+    await page.goto(at, { waitUntil: "networkidle" })
+    assert.match(await page.locator("[data-see][data-set=shown]").innerText(), /What is finished\s+2 to look at/)
+    // The newest is first, and one without a date is last.
+    for (const [name, date] of [["older", "November 3, 2026"], ["newer", "December 3, 2026"]]) {
+      await fs.mkdir(path.join(root, "picks", name)); await fs.writeFile(path.join(root, "picks", name, "questions.json"), JSON.stringify({ title: name, date, round: 1, waiting: [], questions: [{ id: "one", round: 1, kind: "look", title: "One", items: ["Done"] }] }))
+    }
+    await page.reload({ waitUntil: "networkidle" })
+    assert.deepEqual((await page.locator("[data-see]").evaluateAll(all => all.map(a => a.dataset.set))).filter(id => ["shown", "older", "newer"].includes(id)), ["newer", "older", "shown"])
+    await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    assert.match(await page.locator("[data-yours]").innerText(), /2 to look at/)
+    await cart.locator("[data-look-good]").click()
+    await cart.locator("[data-look-undo]").waitFor()
+    assert.match(await page.locator("[data-yours]").innerText(), /1 to look at/)
+    await cart.locator("[data-look-undo]").click(); await cart.locator("[data-look-good]").waitFor()
+    await cart.locator("[data-look-good]").click(); await cart.locator("[data-look-undo]").waitFor()
+    // Words say more than a tap, so the tap goes away while there are any.
+    await pay.locator("textarea").fill("Larger total"); await pay.locator("[data-look-good]").waitFor({ state: "detached" })
+    await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    await page.goto(at, { waitUntil: "networkidle" })
+    assert.equal(await page.locator("[data-see][data-set=shown]").count(), 0)
+    await page.goto(at + "#decisions", { waitUntil: "networkidle" }); await page.getByRole("button", { name: "Finished work" }).click()
+    await page.locator("[data-seen=cart]").waitFor()
+    assert.match(await page.locator("[data-seen=cart]").innerText(), /The cart\s+Looks good/); assert.match(await page.locator("[data-seen=pay]").innerText(), /Larger total/)
+    // On the next visit it is under Settled, and a changed picture brings it back with what is new.
+    await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    assert.equal(await cart.count(), 0); await page.locator("details.settled summary").click(); assert.match(await page.locator("details.settled").innerText(), /The cart\s+Looks good/)
+    await fs.writeFile(path.join(topic, "img/cart.svg"), pic("navy")); set.questions[0].changed = "Now in **navy**"; await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify(set))
+    await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    assert.match(await cart.locator("[data-changed]").innerText(), /New version\s*Now in navy/)
+    if (process.env.PICKS_SHOTS) await page.screenshot({ path: process.env.PICKS_SHOTS + "/look-phone.png", fullPage: true })
+    // Replaced in the moment between the tap and its answer. The tap was for the old one, and the page shows the new one before the next.
+    const four = path.join(root, "picks/four"); await fs.cp(topic, four, { recursive: true }); await fs.rm(path.join(four, "answers.json"))
+    await page.goto(at + "/four", { waitUntil: "networkidle" }); await page.route("**/stamp", r => r.abort()); const seen = await cart.locator("img").first().getAttribute("src")
+    await page.route("**/four/looked", async r => { const reply = await r.fetch(), d = await reply.json(); await fs.writeFile(path.join(four, "img/cart.svg"), pic("teal")); d.looks = (await (await fetch(at + "/four/data")).json()).looks; await r.fulfill({ response: reply, json: d }) }, { times: 1 })
+    await cart.locator("[data-look-good]").click(); await page.waitForFunction(was => document.querySelector("#q-cart img")?.getAttribute("src") !== was, seen)
+    await cart.locator("[data-changed]", { hasText: "New version" }).waitFor(); await cart.locator("[data-look-good]").waitFor()
+    await page.unroute("**/stamp"); await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    // The same topic on another device. A tap and an Undo there show here by themselves.
+    const phone = await (await here.newContext()).newPage(); await phone.goto(at + "/shown", { waitUntil: "networkidle" })
+    await phone.locator("#q-cart [data-look-good]").click(); await phone.locator("#q-cart [data-look-undo]").waitFor()
+    await cart.waitFor({ state: "detached" })
+    await phone.locator("#q-cart [data-look-undo]").click(); await cart.locator("[data-look-good]").waitFor(); await phone.close()
+    // Check, for something replaced meanwhile. The page may not take the new print while it shows the old picture.
+    const three = path.join(root, "picks/three"); await fs.cp(topic, three, { recursive: true }); await fs.rm(path.join(three, "answers.json"))
+    await page.route("**/stamp", r => r.abort()); await page.route("**/three/data", async r => { const reply = await r.fetch(), d = await reply.json(); d.recipient ??= { name: "Sheet", app: "claude" }; for (const l of Object.values(d.looks)) if (l.looked) l.telling = "unconfirmed"; await r.fulfill({ response: reply, json: d }) })
+    await fetch(at + "/three/looked", { method: "POST", headers: { "content-type": "application/json", origin: new URL(at).origin }, body: JSON.stringify({ question: "cart", to: "good", round: 1, print: (await (await fetch(at + "/three/data")).json()).looks.cart.print }) })
+    await page.goto(at + "/three", { waitUntil: "networkidle" }); await page.locator("details.settled summary").click(); await page.locator("details.settled [data-look-again]").waitFor()
+    await fs.writeFile(path.join(three, "img/cart.svg"), pic("indigo")); await page.locator("details.settled [data-look-again]").click(); await cart.locator("[data-look-good]").waitFor()
+    assert.equal(await cart.locator("img").first().evaluate(async i => { const c = document.createElement("canvas"); await i.decode(); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).join() }), "75,0,130")
+    await page.unroute("**/stamp"); await page.unroute("**/three/data"); await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    // Another thing changes, and a tap here brings back news of both. The one still on the screen in its old form is not marked by a tap.
+    const drawn = () => pay.locator("img").first().evaluate(async i => { const c = document.createElement("canvas"); await i.decode(); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).join() })
+    const two = path.join(root, "picks/two"); await fs.cp(topic, two, { recursive: true }); await fs.rm(path.join(two, "answers.json"))
+    await page.goto(at + "/two", { waitUntil: "networkidle" }); await page.route("**/stamp", r => r.abort()); const was = await drawn()
+    await fs.writeFile(path.join(two, "img/pay.svg"), pic("maroon"))
+    await cart.locator("[data-look-good]").click(); await cart.locator("[data-look-undo]").waitFor()
+    assert.equal(await drawn(), was); await pay.locator("[data-look-good]").click(); await pay.locator("[role=alert]", { hasText: "This changed since" }).waitFor()
+    assert.notEqual(await drawn(), was, "the new picture is on the page now, so the next tap is about it")
+    await pay.locator("[data-look-good]").click(); await pay.locator("[data-look-undo]").waitFor()
+    await page.unroute("**/stamp"); await page.goto(at + "/shown", { waitUntil: "networkidle" })
+    // The same while a comment is being written: it is kept, and the new picture still waits.
+    const real = page.locator("#q-pay"), words = async () => JSON.parse(await fs.readFile(path.join(topic, "answers.json"), "utf8")).rounds[1].notes.pay, waits = async () => (await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "shown").look
+    assert.equal(await waits(), 1); await fs.writeFile(path.join(topic, "img/pay.svg"), pic("gray"))
+    await real.locator("textarea").fill("Larger total, please"); await page.waitForTimeout(900); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    assert.deepEqual([await words(), await waits()], ["Larger total, please", 2])
+    // Written and not saved yet. The picture changes, the page is opened again, and the words are still about the old one.
+    await page.route("**/answers", r => r.abort()); await real.locator("textarea").fill("Larger still"); await page.waitForTimeout(900)
+    await fs.writeFile(path.join(topic, "img/pay.svg"), pic("black")); await page.unroute("**/answers")
+    await page.reload({ waitUntil: "networkidle" }); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    assert.deepEqual([await words(), await waits()], ["Larger still", 2])
+    // It changes again while the page is open, so the tap is refused rather than counted for something nobody saw.
+    await page.route("**/stamp", r => r.abort()); await fs.writeFile(path.join(topic, "img/cart.svg"), pic("olive"))
+    await cart.locator("[data-look-good]").click(); await cart.locator("[role=alert]", { hasText: "This changed since" }).waitFor()
+    assert.equal((await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "shown").look, 2)
+  } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
+})

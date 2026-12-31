@@ -11,7 +11,9 @@ export type Question = {
   exploring?: boolean;
   /** The person's words that narrowed this part, when the project explores first. */
   narrowed?: string;
-  replacedBy?: string; items?: string[]; goLabel?: string; notYetLabel?: string; pictures?: Pic[]; source?: Source; design?: Design;
+  replacedBy?: string; items?: string[];
+  /** On a look: what is new in this version, in a few words. */
+  changed?: string; goLabel?: string; notYetLabel?: string; pictures?: Pic[]; source?: Source; design?: Design;
 };
 export type Block = { tag?: string; tone?: string; title?: string; items?: string[]; quotes?: { text: string; who?: string }[] };
 export type NoteField = { id: string; label: string; short?: string };
@@ -34,9 +36,13 @@ export type Round = {
   /** Exploring questions a pick has settled. On any other exploring question a pick means take further. */
   decided?: string[];
   none?: string[]; marks?: Record<string, Mark[]>; notWhatIMeant?: string[]; seq?: number; savedAt?: string;
+  /** What each commented look showed at the time. The server writes it. */
+  prints?: Record<string, string>;
 };
-export type Answers = { rounds?: Record<string, Round>; set?: string; canceled?: Record<string, string> };
-export type Cur = Required<Omit<Round, "seq" | "savedAt">>;
+/** Someone looked at a finished thing: one tap, a comment, or the one clearing took it off the list, which says nothing about whether they liked it. */
+export type Looked = { print: string; at: string; how: "good" | "comment" | "cleared" };
+export type Answers = { rounds?: Record<string, Round>; set?: string; canceled?: Record<string, string>; looked?: Record<string, Looked> };
+export type Cur = Required<Omit<Round, "seq" | "savedAt" | "prints">>;
 
 type Rd = Round | Cur | undefined | null;
 export function has(v: unknown): boolean;
@@ -61,6 +67,7 @@ export function step(q: Question): string;
 export function describe(q: Question, rd: Round | Cur): string;
 export function roundKey(round: number): string;
 export function canceledStamp(answers: Answers | undefined): string;
+export function lookedStamp(answers: Answers | undefined): string;
 export function canceledAt(answers: Answers | undefined, id: string): string | null;
 export function openQuestions(set: QuestionSet, answers: Answers | undefined): Question[];
 export function picturesOf(q: Question): Map<string, string | null>;

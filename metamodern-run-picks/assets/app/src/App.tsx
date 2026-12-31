@@ -5,11 +5,11 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { ConfirmCancel, RowMenu } from "./Cancel";
 import type { Canceling } from "./Cancel";
-import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, useStore, view } from "./store";
+import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, tapLook, useStore, view } from "./store";
 import type { SetEntry } from "./store";
-import { answered, canceledAt, describe, fmt, glance, letter, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
+import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
-import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, fileSrc, openIn } from "./Question";
+import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, Telling, fileSrc, openIn } from "./Question";
 import { Home } from "./Home";
 import { Viewer } from "./Viewer";
 import { setTabIcon } from "./tabIcon";
@@ -318,7 +318,7 @@ function SetPage() {
       <main className="main">
         <header className="top">
           <p className="yours" data-yours>
-            {n > 0 && !S.meta?.parked ? <span className="to-pick">{n} to pick</span> : <span className="pill">{S.recipient && !S.recipient.delivery && hasFeedback() ? "Ready to send" : "Nothing to pick"}</span>}
+            {n > 0 && !S.meta?.parked ? <span className="to-pick">{n} to pick</span> : <span className="pill">{S.recipient && !S.recipient.delivery && hasFeedback() ? "Ready to send" : v.toLook().length && !S.meta?.parked ? v.toLook().length + " to look at" : "Nothing to pick"}</span>}
             {S.recipient ? <span role="status">{S.recipient.name}</span>
               : <span>{yoursRest(yours(Q, open, v.cur), n, waiting)}</span>}
           </p>
@@ -399,7 +399,7 @@ function Rail({ v, open, active, jump }: { v: SetView; open: Question[]; active:
   return <>
     <div className="rail-h">To pick now</div>
     {open.map(q => {
-      const g = q.kind === "look" ? { glyph: (v.cur.notes[q.id] ? "note" : "open") as Glyph, label: v.cur.notes[q.id] ? "Note" : "" } : glance(q, v.cur);
+      const g = q.kind !== "look" ? glance(q, v.cur) : answered(q, v.cur) ? { glyph: "note" as Glyph, label: "Note" } : v.looks[q.id]?.looked?.how === "good" ? { glyph: "picked" as Glyph, label: "Looks good" } : { glyph: "open" as Glyph, label: "" };
       return <button type="button" key={q.id} className={"rail-i" + (active === q.id ? " on" : "")} data-rail={q.id} data-state={g.glyph} data-look={q.kind === "look" ? 1 : 0} onClick={() => jump(q.id)}>
         <span className="rail-g">{glyphIcon(g.glyph)}</span>
         <span className="rail-t">{plain(q.title)}</span>
@@ -421,14 +421,16 @@ function SettledList({ settled, v, onOpen }: { settled: Question[]; v: SetView; 
 }
 
 function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gallery) => void }) {
-  const answer = v.earlier(q)?.rd, gone = canceledAt(v.A, q.id);
+  const answer = v.earlier(q)?.rd, gone = canceledAt(v.A, q.id), now = q.kind === "look" && v.looks[q.id];
   const note = answer?.notes?.[q.id];
   const marks = marksOf(answer, q.id);
   return <div className="done-r">
     <Html as="span" className="done-q" text={q.title} />
-    {gone ? <span className="done-a">Canceled {new Date(gone).toLocaleDateString("en-US", { month: "long", day: "numeric" })}</span> : q.kind === "look" ? <span className="done-a quiet">Looked at</span>
+    {gone ? <span className="done-a">Canceled {new Date(gone).toLocaleDateString("en-US", { month: "long", day: "numeric" })}</span> : q.kind === "look" ? <span className={"done-a" + (now ? "" : " quiet")}>{lookWord(q, v.A)}{now && now.looked?.how === "cleared" ? " " + new Date(now.looked.at).toLocaleDateString("en-US", { month: "long", day: "numeric" }) : ""}</span>
       : answer && <span className="done-a">{describeShort(q, answer)}</span>}
     {answer && optionNotes(q, answer).map(n => <span className="done-n" key={n.v}>{letter(q, n.v)}: {n.text}</span>)}
+    {now && !gone && <Telling id={q.id} />}
+    {now && S.lookError?.id === q.id && <span className="looked-bad" role="alert">{S.lookError.text}</span>}
     {note && <span className="done-n">{note}</span>}
     {!!marks.length && <div className="marknotes" aria-label="Earlier picture comments">{marks.map((m, i) => {
       const stamp = S.PICS[m.picture];
@@ -443,6 +445,7 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
       </button>;
     })}</div>}
     {gone ? <Button size="sm" variant="secondary" className="done-b" onClick={() => void bringBack({ questions: [q.id] })} data-put-back={q.id}>Put back</Button>
+      : now ? !S.meta?.parked && !v.Q.done && <Button size="sm" variant="secondary" className="done-b" disabled={!!S.looking} onClick={() => void tapLook(q.id, "back")} data-look-undo>{now.looked?.how === "cleared" ? "Put back" : "Undo"}</Button>
       : q.kind !== "look" && <Button size="sm" variant="secondary" className="done-b" onClick={() => change(q.id)} data-change={q.id}>Change</Button>}
   </div>;
 }

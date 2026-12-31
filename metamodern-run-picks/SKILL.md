@@ -61,7 +61,7 @@ A titled branch goes under Finished by itself once main has it, so write its tit
 1. **Find the topic.** One topic is one subject, with one page and one link through every round. `picks open` lists what is waiting. Reuse a topic when the subject is the same. Use `picks new <topic>` when it is not. One conversation owns a round.
 2. **Read the last submission first.** Record it (below) before you raise `round`. Keep every earlier question, option meaning and picture as it was.
 3. **Make real choices.** Use real renders at the same size, with the same content, so only the decision differs. Every option should be one you would build. Recommend one and say why in its words, except while exploring.
-4. **Write `questions.json`.** Follow [Questions](references/questions.md). One decision per question. Raise `round` by one and append. A question whose meaning changed gets a new id, and the old one gets `replacedBy`.
+4. **Write `questions.json`.** Follow [Questions](references/questions.md). One decision per question. Raise `round` by one and append. A question whose meaning changed gets a new id, and the old one gets `replacedBy`. A finished thing shown again says what's new in `changed`.
 5. **Check it.** Run `picks check <topic>`. It checks the file, then uses a copy of the page in a real browser at five sizes, in Light and Dark. Then open the pictures in the topic's `working/check/` and look at each one yourself. A passing check does not say the pictures are right.
 6. **Connect it.** Run `picks connect <topic> "<short conversation name>"` from the conversation that is asking. It starts the page and prints the link.
 7. **Share the link in your reply.** Say what needs an answer, what waits for it and what goes on meanwhile. Then keep working on what does not wait.
@@ -92,10 +92,13 @@ What each answer means:
 | Note or picture comment alone | It counts as an answer. Act on it. |
 | Go | Do exactly the step named in `for`, once. Nothing more. |
 | Not yet | Do not do that step. Ask again only when something changed. |
+| Looks good | They looked at that finished thing and it's fine as it is. It is a look, never a go: see below. |
 
 ## Rules that hold every round
 
 - Only a submission or the person's own words in the conversation are a decision. A saved draft, an open count or your recommendation is not.
+- **Looks good is never a go.** It never publishes, releases, joins or sends anything, and it answers no question. It says one shown thing is fine as it is. A step that needs a yes still needs a `go`. When it comes by itself, there is nothing to record or reply to: go on with what was already agreed. If they take it back, a message says the thing is open again.
+- Something marked **cleared** left the list in a one-time clearing of an old backlog. The person never said it looks good, so never report it as looked at, liked or approved.
 - Never edit `answers.json`, `history/` or a submission. Never delete an answered question. Never move a topic back a round.
 - Never connect or record another conversation's round to get its link.
 - Record a decision once. If the person says it in the conversation, write it in the decision log with the date and their words, and close the matching question with a new round.

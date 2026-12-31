@@ -172,12 +172,49 @@ export function deliveryFor(project) {
     return hand(owner, ownerFile(id, round), files, mode === 'again' ? 'steer' : mode, { first: !delivery, now: !!delivery, look: again });
   }
 
+  /** Brings a short message about finished work the person looked at. It has a place of its own beside the round's submissions, and the same receipts.
+   * Calling it again for the same one does nothing, unless the person asked to look again for one that nobody can confirm. */
+  async function tell(id, round, seq, message, { again = false } = {}) {
+    const owner = await ownerOf(id, round);
+    if (!owner) return null;
+    const files = places(owner.thread, id, round, seq), { delivery } = await stateOf(owner, id, round, seq);
+    if (await read(files.stem + '.withdrawn.json')) return null;
+    if (delivery === 'unconfirmed' && again) { if (!await claim(files.unsure, files.pending)) return delivery; }
+    else if (delivery) return delivery;
+    else {
+      try { await writeFile(files.pending, JSON.stringify({ at: new Date(), message, looks: true, from: await historyLength(owner.app, owner.thread) }), { flag: 'wx', mode: 0o600 }); }
+      catch (error) { if (error.code === 'EEXIST') return 'waiting'; await unlink(files.pending).catch(() => {}); throw error; }
+    }
+    return hand(owner, ownerFile(id, round), files, 'steer', { first: false, now: again, look: again }).catch(() => 'waiting'); // Already logged and kept.
+  }
+  /** Takes back a look message a newer one replaces, so the older news never arrives last. True when it never went, false while it is just being sent,
+   * null when it went or may have. One that may have is never repeated by itself any more. */
+  async function withdraw(id, round, seq) {
+    const owner = await ownerOf(id, round);
+    if (!owner) return null;
+    const { stem, pending, unsure, signal } = places(owner.thread, id, round, seq), back = stem + '.withdrawn.json';
+    if (await read(back)) return true;
+    await stateOf(owner, id, round, seq); // Settles a claim a stopped server left.
+    const last = async (note, from) => { await writeFile(unsure + '.tmp', JSON.stringify({ ...note, retried: true }), { mode: 0o600 }); await rename(unsure + '.tmp', unsure); if (from !== unsure) await unlink(from); return null; };
+    if (await claim(signal, pending)) {
+      const note = await read(pending);
+      if (note.look || note.held) return last(note, pending);
+      await rename(pending, back);
+      return true;
+    }
+    if (await stat(pending).catch(() => null)) return false;
+    const note = await read(unsure);
+    return note && !note.retried ? last(note, unsure) : null;
+  }
+  const owned = async (id, round) => !!await ownerOf(id, round);
+  const where = async (id, round, seq) => { const owner = await ownerOf(id, round); return owner ? stateOf(owner, id, round, seq) : {}; };
+
   /** Takes a claimed submission to its conversation, then leaves one receipt or puts it back in the inbox. */
   async function hand(owner, ownedIn, { stem, pending, unsure, signal }, mode, { first, look, quiet, now }) {
     await utimes(pending, new Date(), new Date());
-    const note = await read(pending), { at, message, from, tries = 0, held, look: doubt, retried } = note, check = look || doubt;
+    const note = await read(pending), { at, message, from, looks, tries = 0, held, look: doubt, retried } = note, check = look || doubt;
     let { t3, items } = note;
-    const put = async (file, more) => { await writeFile(pending, JSON.stringify({ at, message, from, retried, t3, items, ...more }), { mode: 0o600 }); await rename(pending, file); };
+    const put = async (file, more) => { await writeFile(pending, JSON.stringify({ at, message, from, looks, retried, t3, items, ...more }), { mode: 0o600 }); await rename(pending, file); };
     const keep = async why => {
       if (await read(stem + '.recorded.json')) { await rename(pending, stem + '.steered.json'); return 'recorded'; }
       await mkdir(inbox(), { recursive: true, mode: 0o700 });
@@ -270,7 +307,7 @@ export function deliveryFor(project) {
         if (!note?.message || !(note.t3 || owner.app === 'claude') || note.retried || age < DOUBT || age > DAY) continue;
         if (await read(stem + '.recorded.json')) { await claim(unsure, stem + '.steered.json'); continue; }
         const newer = other => path.dirname(other) === path.dirname(file) && Number(/^(\d+)\.json$/.exec(path.basename(other))?.[1]) > Number(seq);
-        if (kept.some(newer)) continue; // The person has sent a newer one.
+        if (!note.looks && kept.some(newer)) continue; // The person has sent a newer one.
         const there = await received(owner, note);
         if (there) await claim(unsure, stem + '.sent.json');
         if (there !== false || !await claim(unsure, pending)) continue;
@@ -288,7 +325,7 @@ export function deliveryFor(project) {
     await claim(signal, stem + '.steered.json');
   }
 
-  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, sweep, settled, markRecorded };
+  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, owned, where, sweep, settled, markRecorded };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */

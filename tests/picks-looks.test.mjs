@@ -1,0 +1,335 @@
+import assert from "node:assert/strict"
+import fs from "node:fs/promises"
+import { syncBuiltinESMExports } from "node:module"
+import path from "node:path"
+import test, { afterEach, beforeEach } from "node:test"
+import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
+import { startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
+import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
+
+let sandbox, root, server, port, topic, mine, saved, history
+const live = more => sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "idle", pid: 1 }], history, ...more })
+const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="${color}"/></svg>`
+const open = async () => { server?.close(); server = await startServer(loadProject(root), { quiet: true, port: 0 }); port = server.port }
+beforeEach(async () => {
+  sandbox = await makeHome(); saved = { ...process.env }
+  root = path.join(sandbox.home, "shop"); topic = path.join(root, "picks/sheet"); mine = { ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }
+  await fs.mkdir(path.join(topic, "img"), { recursive: true })
+  await run(sandbox.env, root, "init", "--person", "Sam", "--name", "Shop")
+  Object.assign(process.env, sandbox.env, { PICKS_LOOK_HOLD: "250" })
+  for (const name of ["cart", "pay"]) await fs.writeFile(path.join(topic, `img/${name}.svg`), svg("red"))
+  await write({ title: "The sheet", round: 1, waiting: ["color"], meanwhile: "x", questions: [
+    { id: "cart", round: 1, kind: "look", title: "The cart", pictures: [{ img: "img/cart.svg" }] }, { id: "pay", round: 1, kind: "look", title: "Paying", pictures: [{ img: "img/pay.svg" }] },
+    { id: "color", round: 1, kind: "one", title: "Color", options: [{ v: "a", name: "Red" }, { v: "b", name: "Blue" }] }] })
+  // The conversation keeps a history on this computer, as Claude Code does, so a message can be seen to have arrived.
+  const folder = path.join(sandbox.home, ".claude/projects", root.replace(/[^a-z0-9]/gi, "-"))
+  history = path.join(folder, ME + ".jsonl"); await fs.mkdir(folder, { recursive: true }); await fs.writeFile(history, JSON.stringify({ type: "summary" }) + "\n" + JSON.stringify({ cwd: root }) + "\n")
+  await live(); await run(mine, root, "connect", "sheet", "Sheet"); await run(mine, root, "stop")
+  await open()
+})
+afterEach(async () => {
+  server.close(); server = null
+  for (const key of [...Object.keys(sandbox.env), "PICKS_LOOK_HOLD"]) if (saved[key] === undefined) delete process.env[key]
+  Object.assign(process.env, saved)
+  await fs.rm(sandbox.home, { recursive: true, force: true })
+})
+const write = set => fs.writeFile(path.join(topic, "questions.json"), JSON.stringify(set)), read = async (name = "questions") => JSON.parse(await fs.readFile(path.join(topic, name + ".json"), "utf8"))
+const get = async route => (await request(port, "/picks/" + route, { headers: { host: `localhost:${port}` } })).data
+const row = async () => (await get("_home")).rows[0], looks = async () => (await get("sheet/data")).looks
+const tap = async (question, to = "good", more = {}) => { const { looks: all, stamp } = await get("sheet/data"); return post(port, "/picks/sheet/looked", { question, print: all[question]?.print, round: 1, stamp, expectedCanceled: "", to, ...more }) }
+const wait = ms => new Promise(done => setTimeout(done, ms)), told = async () => (await sandbox.calls()).filter(c => c.told || c.resumed || c.t3)
+/** Past the hold, then as the page's own server does every moment. */
+const beat = async () => { await wait(300); await server.pages.teller.beat(); await server.pages.delivery.sweep(Date.now() + 60_000); await server.pages.delivery.settled() }
+
+test("PL-01 one tap takes a thing off the list, tells the conversation once, and sends no unfinished answer", async () => {
+  assert.equal((await row()).look, 2)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" } })
+  const first = await tap("cart"), again = await tap("cart")
+  assert.deepEqual([first.status, first.data.saved, first.data.looked.how, first.data.telling, again.data.looked], [200, true, "good", "soon", first.data.looked], "the same tap twice counts once")
+  await tap("pay")
+  assert.deepEqual([(await row()).look, (await row()).needs, (await row()).pending], [0, 0, true])
+  assert.deepEqual(await told(), [], "it waits, so an undo is in time")
+  await beat(); await beat()
+  const all = await told()
+  assert.equal(all.length, 1)
+  assert.match(all[0].message, /Sam looked at finished work in "The sheet".*Looks good: "The cart", "Paying"\..*never a go: it approves no release/)
+  assert.doesNotMatch(all[0].message, /Color|Red|submitted/)
+  assert.deepEqual([(await looks()).cart.telling, (await row()).pending], ["sent", true], "the unfinished answer is still private")
+  assert.equal((await read("answers")).rounds[1], undefined)
+})
+
+test("PL-02 an undo in time tells nobody, and a later one says it is open again", async () => {
+  await tap("cart")
+  const back = await tap("cart", "back")
+  assert.deepEqual([back.data.looked, back.data.sent, back.data.telling, (await row()).look], [null, false, null, 2])
+  await beat()
+  assert.deepEqual(await told(), [])
+  await tap("cart"); await beat()
+  const late = await tap("cart", "back")
+  assert.deepEqual([late.data.sent, late.data.telling], [true, "soon"])
+  await beat()
+  const all = await told()
+  assert.equal(all.length, 2)
+  assert.match(all[1].message, /Open again, because Sam took "Looks good" back: "The cart"/)
+  assert.equal((await tap("cart", "back")).status, 200, "taking it back twice is fine")
+  await beat()
+  assert.equal((await told()).length, 2)
+})
+
+test("PL-03 it comes back for a new picture or a new round of its own, and for nothing else", async () => {
+  await tap("cart"); await tap("pay")
+  const set = await read(), file = path.join(topic, "img/cart.svg")
+  await write({ ...set, title: "The new sheet", questions: set.questions.map(q => (q.id === "cart" ? { ...q, title: "The cart, fixed typo", why: "New words" } : q)) })
+  await fs.writeFile(file, svg("red")); await fs.utimes(file, new Date(), new Date())
+  assert.equal((await row()).look, 0, "new words, or the same picture saved again")
+  await fs.rename(file, file + ".gone")
+  assert.equal((await row()).look, 0, "a picture that can't be read, such as on a drive that isn't here")
+  await fs.rename(file + ".gone", file)
+  const seen = await looks()
+  await fs.writeFile(file, svg("blue"))
+  assert.equal((await row()).look, 1)
+  assert.equal((await looks()).cart.looked, null)
+  const old = await tap("cart", "good", { print: seen.cart.print })
+  assert.deepEqual([old.status, old.data.saved, old.data.looks.cart.looked], [409, false, null], "a page that still shows the old picture can't approve the new one")
+  assert.equal((await tap("cart")).status, 200)
+  assert.equal((await row()).look, 0)
+  const now = await read()
+  await write({ ...now, round: 2, questions: [...now.questions, { id: "next", round: 2, kind: "look", title: "Next", pictures: [{ img: "img/pay.svg" }] }] })
+  assert.deepEqual([(await row()).look, Object.keys(await looks())], [1, ["next"]], "a new round for something else leaves these alone")
+  assert.equal((await post(port, "/picks/sheet/looked", { question: "cart", print: seen.cart.print, round: 1, to: "good" })).status, 409)
+})
+
+test("PL-04 a comment marks it by itself, and an undo never takes the comment", async () => {
+  const save = (seq, before, body) => post(port, "/picks/sheet/answers", { round: 1, expectedSeq: before, seq, ...body })
+  await save(10, 0, { notes: { cart: "Wider" } })
+  assert.deepEqual([(await looks()).cart.looked.how, (await row()).look], ["comment", 1])
+  await tap("cart"); await tap("cart", "back")
+  assert.deepEqual([(await looks()).cart.looked.how, (await get("sheet/data")).answers.rounds[1].notes.cart], ["comment", "Wider"])
+  // Changed after the comment: it needs a look again, and picking something else doesn't count as one.
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("blue"))
+  assert.equal((await row()).look, 2)
+  await save(11, 10, { notes: { cart: "Wider" }, picks: { color: "a" } })
+  assert.equal((await row()).look, 2)
+  await save(12, 11, { notes: { cart: "Wider still" }, picks: { color: "a" } })
+  assert.equal((await row()).look, 1)
+  await save(13, 12, { picks: { color: "a" } })
+  assert.equal((await row()).look, 2, "without the comment it waits again")
+  // The picture was replaced while they wrote. The comment is kept, and it's on the one the page showed.
+  const prints = { cart: (await looks()).cart.print }
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("pink"))
+  assert.equal((await save(14, 13, { notes: { cart: "Rounder" }, prints })).status, 200)
+  const { cart } = await looks()
+  assert.deepEqual([(await row()).look, cart.looked, cart.before.how, (await get("sheet/data")).answers.rounds[1].notes.cart], [2, null, "comment", "Rounder"])
+  // Something that is no print of a picture is not believed.
+  await save(15, 14, { notes: { cart: "Rounder still" }, prints: { cart: "1.?" } })
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("gold"))
+  assert.equal((await row()).look, 2)
+  await beat()
+  assert.deepEqual(await told(), [])
+})
+
+test("PL-05 a tap survives a restart, and a message is sent once however it was cut off", async () => {
+  await tap("cart")
+  await open(); await beat()
+  assert.equal((await told()).length, 1)
+  await open(); await beat()
+  assert.equal((await told()).length, 1)
+  // Cut off after it was written down and before it was sent, once as it still is and once replaced since.
+  const file = path.join(loadProject(root).state, "requests/sheet/1/looks.json")
+  const cut = async () => { await tap("pay"); const { due, ...kept } = JSON.parse(await fs.readFile(file, "utf8")), { print } = (await read("answers")).looked.pay; kept.sends.push({ seq: kept.sends.at(-1).seq + 1, good: ["pay"], back: [], was: { pay: kept.told.pay ?? null }, message: "Cut off" }); kept.told.pay = print; server.close(); await fs.writeFile(file, JSON.stringify(kept)) }
+  await cut(); await open(); await beat(); await open(); await beat()
+  assert.equal((await told()).length, 2); assert.match((await told())[1].message, /Looks good: "Paying"/)
+  await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await cut()
+  await fs.writeFile(path.join(topic, "img/pay.svg"), svg("gold")); await open(); await beat()
+  assert.equal((await told()).length, 2, "nobody hears that a replaced picture looks good")
+})
+
+test("PL-06 what nobody can confirm says so, and only a person looks again", async () => {
+  await live({ mute: true })
+  await tap("cart"); await wait(300); await server.pages.teller.beat()
+  assert.equal((await looks()).cart.telling, "unconfirmed")
+  await live()
+  const before = (await told()).length, again = await tap("cart", "again")
+  assert.equal(again.status, 200)
+  assert.deepEqual([again.data.telling, (await told()).length - before], ["sent", 1])
+  await tap("cart", "again")
+  assert.equal((await told()).length - before, 1, "one that arrived is never repeated")
+})
+
+test("PL-07 everything looked at is in one list, in pages, and closed or canceled topics ask for nothing", async () => {
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, notes: { cart: "Wider" } })
+  await post(port, "/picks/sheet/send", { round: 1, seq: 10, mode: "steer", stamp: (await get("sheet/data")).stamp })
+  await wait(5); await tap("pay")
+  const all = await get("_looked"), one = await get("_looked?limit=1"), two = await get("_looked?limit=1&before=" + encodeURIComponent(one.next))
+  assert.deepEqual(all.rows.map(r => [r.id, r.title, r.question, r.name, r.how]), [["sheet", "The sheet", "pay", "Paying", "good"], ["sheet", "The sheet", "cart", "The cart", "comment"]])
+  assert.deepEqual([one.rows[0].question, two.rows[0].question, two.next], ["pay", "cart", null])
+  await tap("pay", "back")
+  assert.equal((await row()).look, 1)
+  await write({ ...await read(), done: true })
+  assert.equal((await row()).look, 0)
+  assert.equal((await tap("pay")).status, 409)
+})
+
+test("PL-08 a new version says so, with what changed, and an old comment still counts as having looked", async () => {
+  assert.equal((await looks()).cart.before, null)
+  await tap("cart"); const first = (await looks()).cart.looked.at
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green"))
+  const set = await read(); set.questions[0].changed = "The total is larger"; await write(set)
+  const { looks: now, questions } = await get("sheet/data")
+  assert.deepEqual([now.cart.looked, now.cart.before, questions.questions[0].changed], [null, { at: first, how: "good" }, "The total is larger"])
+  // From before Picks kept what a comment was made on, and under another id.
+  const again = { ...set, round: 2, questions: [{ ...set.questions[1], replacedBy: "pay2" }, { ...set.questions[1], id: "pay2", round: 2 }] }
+  await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify({ rounds: { 1: { seq: 1, savedAt: "2026-01-05T10:00:00Z", notes: { pay: "Smaller" } } } })); await write(again)
+  const pay = (await looks()).pay2
+  assert.deepEqual([pay.looked, pay.before], [null, { at: "2026-01-05T10:00:00Z", how: "comment" }])
+  await write({ ...again, questions: [{ ...again.questions[1], changed: "x".repeat(200) }] })
+  const { stdout } = await run(sandbox.env, root, "check", "sheet", "--file")
+  assert.match(stdout, /"changed" says what is new in a look, in up to 160 characters/)
+})
+
+test("PL-09 the one clearing takes only what they dealt with, tells nobody, is never a liking, and can be undone", async () => {
+  const late = new Date(Date.now() + 60_000), at = new Date().toISOString(), set = await read(), look = (id, more = {}) => ({ id, round: 1, kind: "look", title: id, items: [id], ...more })
+  const make = async (name, questions, answers, time) => {
+    const dir = path.join(root, "picks", name); await fs.mkdir(path.join(dir, "img"), { recursive: true })
+    await fs.writeFile(path.join(dir, "img/a.svg"), svg("red")); await fs.writeFile(path.join(dir, "questions.json"), JSON.stringify({ title: name, round: 1, waiting: [], questions }))
+    if (answers) await fs.writeFile(path.join(dir, "answers.json"), JSON.stringify({ rounds: { 1: { seq: 1, savedAt: at, ...answers } } }))
+    if (time) await fs.utimes(path.join(dir, "questions.json"), time, time)
+  }, ask = set.questions[2], old = new Date(Date.now() - 3600_000)
+  // Sent for real, so Picks kept what was on the page. Then a thing is added, and another gets a new picture.
+  await fs.utimes(path.join(topic, "img/cart.svg"), old, old); await fs.utimes(path.join(topic, "img/pay.svg"), old, old)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" } })
+  await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  await fs.utimes(path.join(topic, "img/pay.svg"), late, late)
+  await write({ ...set, questions: [...set.questions, look("added")] })
+  await make("said", [look("one"), ask], { notes: { one: "Larger" } }, late)
+  await make("before", [look("two"), ask], { picks: { color: "a" } }, old)
+  await make("unsure", [look("three"), ask], { picks: { color: "a" } }, late)
+  await make("untouched", [look("four"), ask])
+  const left = async () => Object.fromEntries((await get("_home")).rows.map(r => [r.id, r.look])), all = { sheet: 3, said: 1, before: 1, unsure: 1, untouched: 1 }
+  assert.deepEqual(await left(), all)
+  const files = async () => JSON.stringify(await Promise.all(Object.keys(all).map(n => fs.readFile(path.join(root, "picks", n, "answers.json"), "utf8").catch(() => null)))), was = await files(), messages = (await told()).length
+  const shown = await run(sandbox.env, root, "clear-looks")
+  assert.match(shown.stdout, /Would clear 3 finished things in 3 topics\./); assert.match(shown.stdout, /4 left to look at in 3 topics\./); assert.match(shown.stdout, /1 of those stay because Picks can't tell/)
+  for (const line of [/added: added after the answer/, /Paying: its picture was saved after the answer/, /four: nothing answered/, /three: unsure/]) assert.match(shown.stdout, line)
+  assert.equal(await files(), was, "showing it changes nothing")
+  const wrote = await run(sandbox.env, root, "clear-looks", "--write"), list = /--undo="([^"]+)"/.exec(wrote.stdout)[1]
+  assert.deepEqual(await left(), { sheet: 2, said: 0, before: 0, unsure: 1, untouched: 1 })
+  const { rows } = await get("_looked"), one = rows.find(r => r.question === "one"), cart = await looks()
+  assert.deepEqual([rows.map(r => r.how), one.words, cart.cart.looked.how, cart.cart.telling], [["cleared", "cleared", "cleared"], ["Larger"], "cleared", null])
+  assert.ok(Date.now() - Date.parse(one.at) < 60_000, "with the date it was cleared")
+  await beat(); assert.equal((await told()).length, messages, "nobody was told")
+  const record = await run(mine, root, "record", "sheet", "--seq=10", "--no-log")
+  assert.equal(record.code, 0, record.stderr); assert.doesNotMatch(record.stdout + await fs.readFile(path.join(topic, "picks.md"), "utf8"), /looks good/i)
+  // One put back by hand, and one really liked since, are both left alone by the undo.
+  assert.equal((await tap("cart", "back")).data.sent, false); assert.equal((await left()).sheet, 3)
+  await tap("cart"); await beat(); assert.equal((await told()).length, messages + 1)
+  const undone = await run(sandbox.env, root, "clear-looks", "--undo=" + list)
+  assert.match(undone.stdout, /Put back 2\. Nobody was told/)
+  assert.deepEqual(await left(), { ...all, sheet: 2 }); assert.equal((await looks()).cart.looked.how, "good")
+  assert.match((await run(mine, root, "record", "sheet", "--seq=10", "--no-log")).stdout, /Looks good, which is a look and never a go: The cart/)
+  assert.match(await fs.readFile(path.join(topic, "picks.md"), "utf8"), /The cart:\*\* looks good/)
+  // Replaced since, so it isn't what they liked any more.
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green"))
+  const later = await run(mine, root, "record", "sheet", "--seq=10", "--no-log")
+  assert.equal(later.code, 0, later.stderr); assert.doesNotMatch(later.stdout + await fs.readFile(path.join(topic, "picks.md"), "utf8"), /looks good/i)
+})
+
+test("PL-10 answering a question marks nothing beside it", async () => {
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" } })
+  await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  assert.equal((await row()).look, 2); assert.deepEqual((await get("_looked")).rows, [])
+})
+
+test("PL-11 news that still waits is replaced, so what they said last is what arrives last", async () => {
+  // A conversation in the middle of something, so messages wait for it.
+  await live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  const waiting = () => fs.readdir(path.join(sandbox.env.PICKS_HOME, "inbox")).then(all => all.length, () => 0), soon = async () => { await wait(300); await server.pages.teller.beat() }
+  await tap("cart"); await tap("pay"); await soon()
+  assert.deepEqual([await waiting(), (await looks()).cart.telling], [1, "waiting"])
+  await tap("cart", "back"); await soon()
+  assert.equal(await waiting(), 1, "one message, with what holds now")
+  await live(); await beat()
+  const all = await told()
+  assert.equal(all.length, 1); assert.match(all[0].message, /Looks good: "Paying"\./); assert.doesNotMatch(all[0].message, /The cart/)
+  // Everything taken back before it went: nobody hears of it.
+  await live({ claude: [{ sessionId: ME, name: "shop", status: "busy", pid: 1 }] })
+  await tap("cart"); await soon(); assert.equal(await waiting(), 1)
+  await tap("cart", "back"); await soon(); assert.equal(await waiting(), 0)
+  await open(); await live(); await beat()
+  assert.equal((await told()).length, 1, "also after a restart")
+})
+
+test("PL-12 looking again for a message repeats only what still holds, and one that could not be handed over is tried again", async () => {
+  await live({ mute: true })
+  await tap("cart"); await tap("pay"); await wait(300); await server.pages.teller.beat()
+  assert.equal((await looks()).pay.telling, "unconfirmed")
+  await live(); await tap("cart", "back"); await wait(300); await server.pages.teller.beat()
+  const before = await told(); assert.match(before.at(-1).message, /Open again.*The cart/)
+  assert.equal((await looks()).pay.telling, "unconfirmed")
+  assert.equal((await tap("pay", "again")).data.telling, "sent")
+  const after = await told()
+  assert.equal(after.length, before.length + 1); assert.match(after.at(-1).message, /Looks good: "Paying"\./); assert.doesNotMatch(after.at(-1).message, /The cart/)
+  await beat(); assert.equal((await told()).length, after.length, "the old one is never sent again")
+  // The folder can't be written for a moment.
+  await tap("cart"); await wait(300)
+  const real = fs.writeFile; let failed = 0
+  fs.writeFile = async (to, ...rest) => { if (String(to).endsWith(".pending") && !failed++) throw Object.assign(Error("No space"), { code: "ENOSPC" }); return real(to, ...rest) }
+  syncBuiltinESMExports()
+  try { await server.pages.teller.beat() } finally { fs.writeFile = real; syncBuiltinESMExports() }
+  assert.deepEqual([failed, (await told()).length], [1, after.length])
+  await server.pages.teller.beat(Date.now() + 10_000)
+  await beat(); assert.match((await told()).at(-1).message, /Looks good: "The cart"\./)
+})
+
+test("PL-13 a comment on an older picture clears nothing, and undoing the clearing brings an older mark back", async () => {
+  const old = new Date(Date.now() - 3600_000)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" }, notes: { cart: "Wider" } })
+  await tap("pay"); const mark = (await read("answers")).looked.pay
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green")); await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await fs.utimes(path.join(topic, "img/pay.svg"), old, old)
+  await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  const { stdout } = await run(sandbox.env, root, "clear-looks", "--write"), list = /--undo="([^"]+)"/.exec(stdout)[1]
+  assert.match(stdout, /The cart: changed since their comment/)
+  assert.deepEqual([(await looks()).cart.looked, (await looks()).pay.looked.how], [null, "cleared"])
+  await run(sandbox.env, root, "clear-looks", "--undo=" + list)
+  assert.deepEqual((await read("answers")).looked.pay, mark)
+  assert.equal((await looks()).pay.before.how, "good")
+  // Replaced while they wrote, so the new picture is older than the answer and still not the one they meant.
+  const { print } = (await looks()).cart, rounds = (await read("answers")).rounds
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("gold")); await fs.utimes(path.join(topic, "img/cart.svg"), old, old)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: rounds[1].seq, seq: 20, picks: { color: "a" }, notes: { cart: "Wider still" }, prints: { cart: print } })
+  await post(port, "/picks/sheet/send", { round: 1, seq: 20, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  assert.match((await run(sandbox.env, root, "clear-looks")).stdout, /The cart: changed since their comment/)
+})
+
+test("PL-14 a picture replaced before the message goes is never told as liked", async () => {
+  await tap("cart"); await tap("pay")
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green")); await beat()
+  const all = await told()
+  assert.equal(all.length, 1); assert.match(all[0].message, /Looks good: "Paying"\. That is about what the page showed at .+ \d+:\d+ [AP]M\./); assert.doesNotMatch(all[0].message, /The cart/)
+  assert.deepEqual([(await row()).look, (await looks()).cart.looked, (await looks()).cart.telling], [1, null, null])
+  await tap("cart"); await beat()
+  assert.match((await told()).at(-1).message, /Looks good: "The cart"\./)
+  // The same when the only thing tapped was replaced: nobody hears anything.
+  await tap("pay", "back"); await beat(); const before = (await told()).length
+  await tap("pay"); await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await beat()
+  assert.equal((await told()).length, before)
+})
+
+test("PL-15 a picture that can't be read never stands for every later one, and a clearing never reads as taking something back", async () => {
+  const cart = path.join(topic, "img/cart.svg"), away = cart + ".away", { print } = (await looks()).cart
+  await fs.rename(cart, away)
+  assert.equal((await tap("cart", "good", { print: "1.?" })).status, 409, "nobody saw it")
+  assert.equal((await tap("cart", "good", { print })).status, 200)
+  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" }, notes: { cart: "Wider" } })
+  assert.deepEqual([(await read("answers")).looked.cart.print, (await get("sheet/data")).answers.rounds[1].prints], [print, undefined])
+  assert.match((await run(sandbox.env, root, "clear-looks")).stdout, /Would clear 0/)
+  await fs.rename(away, cart); assert.equal((await row()).look, 1)
+  await beat(); const before = (await told()).length
+  await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 2)
+  // Liked before, replaced, then cleared. Another tap in the topic goes out, and says nothing about the cleared one.
+  const data = await read("answers"); data.looked.cart = { print: (await looks()).cart.print, at: new Date().toISOString(), how: "cleared" }; await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(data))
+  await tap("pay"); await beat()
+  const all = await told()
+  assert.equal(all.length, before + 1); assert.match(all.at(-1).message, /Paying/); assert.doesNotMatch(all.at(-1).message, /The cart|Open again/)
+  assert.equal((await looks()).cart.telling, null)
+})

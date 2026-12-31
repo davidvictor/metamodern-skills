@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, Clock, Link2, LoaderCircle, MessageSquare, PanelLeft, Pause, Search, Send, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, Clock, Link2, LoaderCircle, MessageSquare, Minus, PanelLeft, Pause, Search, Send, Undo2, X } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
 import { ConfirmCancel, RowMenu, putBack } from "./Cancel";
 import type { Canceling } from "./Cancel";
@@ -13,7 +13,7 @@ const I = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 type State = "doing" | "done" | "stuck" | "held";
 type Progress = { at: string; text: string; state: State };
 export type Row = {
-  id: string; title: string; round: number; date: string; open: number; needs: number; done: boolean; parked?: string | null; requester?: string; threadId?: string;
+  id: string; title: string; round: number; date: string; open: number; needs: number; look?: number; done: boolean; parked?: string | null; requester?: string; threadId?: string;
   delivery?: string | null; detail?: string; pending?: boolean; area: string | null; ask: "finished" | "question" | "words" | "told" | null; branch: string | null; builds: string | null;
   question: string | null; exploring: boolean; ideas: number; picture: string | null; progress: Progress | null; yes: string | null; later: string | null;
 };
@@ -24,6 +24,8 @@ type Card = { branch: string; title: string; named: boolean; area: string | null
 type Done = { id: string; title: string; area: string; at: string; tools: boolean; topic?: string; picture?: string; link?: string; commit?: string; shot?: string };
 type Board = { cards: Card[]; finished: Done[]; tools: string[]; at: string | null; stale: boolean; quiet: number };
 type Decision = { id: string; round: number; at: string; title: string; area: string | null; yes: boolean; lines: { title: string; answer: string; words: string[] }[]; picture: string | null; canceled?: boolean };
+/** Something finished that the person looked at, whatever round it was in. */
+type Seen = { id: string; title: string; question: string; name: string; round: number; at: string; how: "good" | "comment" | "cleared"; words?: string[] };
 type Rule = { id: string; text: string; on: boolean; said?: string; at?: string };
 type Ask = { stamp: string; questions: QuestionSet & { ask?: { kind: string; quote?: string; names?: string[] } }; answers: Answers; pictures: Record<string, string>; sizes: Record<string, [number, number]>; recipient: { name: string } | null };
 
@@ -43,6 +45,8 @@ const live = (r: Row) => !r.parked && !r.done;
 const unsent = (r: Row) => live(r) && !!r.pending;
 const needsNow = (r: Row) => live(r) && !unsent(r) && r.needs > 0 && !r.later;
 const canWait = (r: Row) => live(r) && !unsent(r) && r.open > 0 && !needsNow(r);
+/** Finished work to see, with nothing else in it waiting. What was done for the person has its own place below. */
+const toSee = (r: Row) => live(r) && !unsent(r) && !r.open && !!r.look && r.ask !== "told";
 const recent = (at: string) => Date.now() - Date.parse(at) < 4 * 864e5;
 const stuck: Record<string, (who: string) => string> = {
   off: who => `${who} gets your answer when T3 Code is open`,
@@ -56,7 +60,7 @@ function stands(r: Row): { text: string; state: State; at?: string } | null {
   if (r.progress) return { text: r.progress.text, state: r.progress.state, at: r.progress.at };
   return r.ask && r.yes ? { text: r.yes === "notyet" ? `${who(r)} has your answer` : `Sent to ${who(r)}`, state: "doing" } : null;
 }
-const wasDone = (r: Row) => !r.parked && !needsNow(r) && !canWait(r) && !unsent(r) && !!stands(r) && (!stands(r)!.at || recent(stands(r)!.at!) || stands(r)!.state !== "done");
+const wasDone = (r: Row) => !r.parked && !toSee(r) && !needsNow(r) && !canWait(r) && !unsent(r) && !!stands(r) && (!stands(r)!.at || recent(stands(r)!.at!) || stands(r)!.state !== "done");
 
 const stateIcon = (s: State) => s === "done" ? <Check {...I} /> : s === "stuck" ? <CircleAlert {...I} /> : s === "held" ? <Pause {...I} /> : <LoaderCircle {...I} className="spin" />;
 /** A picture that has moved or gone leaves its place to the icon. */
@@ -125,7 +129,7 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     note("Canceled", () => { setToast(null); void putBack(what.id, { at }).then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Try it from Decisions.")); });
   };
   const rows = data?.rows ?? [], held = pending.current?.id;
-  const needs = rows.filter(r => needsNow(r) && r.id !== held), wait = rows.filter(r => canWait(r) && r.id !== held), notSent = rows.filter(r => unsent(r) && r.id !== held);
+  const needs = rows.filter(r => needsNow(r) && r.id !== held), wait = rows.filter(r => canWait(r) && r.id !== held), see = rows.filter(r => toSee(r) && r.id !== held).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)), notSent = rows.filter(r => unsent(r) && r.id !== held);
   const done = rows.filter(r => wasDone(r) || r.id === held).sort((a, b) => Date.parse(stands(b)?.at ?? "") - Date.parse(stands(a)?.at ?? "") || 0);
   const missed = data?.complete === false ? data.missed ?? [] : null;
   const current = open === undefined ? needs.find(r => r.ask)?.id ?? null : open;
@@ -154,6 +158,7 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     {needs.length ? <Group>{needs.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>
       : !missed && <div className="h-group h-calm"><b>You’re done for now</b><span className="muted">Everything below can wait.</span></div>}
     {!!wait.length && <Group title="When you have time">{wait.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>}
+    <ToSee rows={see} />
     {!!notSent.length && <Group title="Answered, but not sent">{notSent.map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: "Cancel these answers…", run: () => setCanceling(letGo(r)) }]}><div className="h-row" data-set={r.id}><Thumb r={r} /><span className="h-main"><a className="h-t" href={url(r.id)}>{r.title}</a><span className="h-m">{[r.area, r.date.replace(/, \d{4}$/, "")].filter(Boolean).join(" · ")}</span></span>
       <Button type="button" size="sm" variant="secondary" onClick={() => void sendDraft(r, note, refresh)}>Send</Button></div></RowMenu>)}</Group>}
     {!!(done.length || data.offers.length) && <section className="h-sec"><h2>Done for you</h2>
@@ -194,6 +199,15 @@ function InboxRow({ r, onOpen, onCancel }: { r: Row; onOpen?: () => void; onCanc
   const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span>{r.delivery === "waiting" && r.detail && <span className="h-st stuck">{stateIcon("stuck")}{stands(r)!.text}</span>}</span></>;
   const row = onOpen ? <button type="button" className="h-row" data-set={r.id} onClick={onOpen}>{inside}<ChevronDown {...I} /></button> : <a className="h-row" data-set={r.id} href={url(r.id)}>{inside}<ChevronRight {...I} /></a>;
   return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: r.open > 1 ? `Cancel ${r.open} questions…` : "Cancel this question…", run: onCancel }]}>{row}</RowMenu>;
+}
+
+/** Finished work to look at when there is time, newest first. */
+function ToSee({ rows }: { rows: Row[] }) {
+  const [all, setAll] = useState(false), most = 6;
+  if (!rows.length) return null;
+  return <Group title="To look at">{(all ? rows : rows.slice(0, most)).map(r => <a className="h-row" key={r.id} data-set={r.id} data-see href={url(r.id)}><Thumb r={r} /><span className="h-main"><span className="h-t">{r.title}</span>
+    <span className="h-m">{[r.area, `${r.look} to look at`, r.requester].filter(Boolean).join(" · ")}</span></span><ChevronRight {...I} /></a>)}
+    {!all && rows.length > most && <button type="button" className="h-row h-all" onClick={() => setAll(true)}><span className="h-main">Show all {rows.length}</span><ChevronDown {...I} /></button>}</Group>;
 }
 
 function Side({ needs, wait, unsent, current, onJump }: { needs: Row[]; wait: Row[]; unsent: Row[]; current: string | null; onJump: (id: string) => void }) {
@@ -279,13 +293,13 @@ function DoneRow({ r, waiting, act }: { r: Row; waiting: boolean; act: (route: s
 
 // ---- Decisions
 function Decisions({ act, archive, turn, onBack }: { turn: number; onBack: (id: string, at: string) => void; act: (route: string, body: unknown, text: string) => Promise<void>; archive: (query: string) => ReactNode }) {
-  const [data, setData] = useState<{ decisions: Decision[]; rules: Rule[] } | null>(null), [by, setBy] = useState<"day" | "topic">("day"), [more, setMore] = useState(40);
+  const [data, setData] = useState<{ decisions: Decision[]; rules: Rule[] } | null>(null), [by, setBy] = useState<"day" | "topic" | "looks">("day"), [more, setMore] = useState(40);
   const read = () => load<{ decisions: Decision[]; rules: Rule[] }>("/picks/_decisions").then(setData, () => {});
   useEffect(() => { void read(); }, [turn]);
   const days: [string, Decision[]][] = [];
   for (const d of (data?.decisions ?? []).slice(0, more)) { const name = day(d.at), last = days.at(-1); if (last?.[0] === name) last[1].push(d); else days.push([name, [d]]); }
-  return <><div className="h-top"><h1>What you’ve decided</h1><div className="h-seg">{(["day", "topic"] as const).map(k => <button type="button" key={k} aria-pressed={by === k} onClick={() => setBy(k)}>By {k}</button>)}</div></div>
-    {by === "topic" ? archive("") : <div className={"h-log" + (data?.rules.length ? " has-rules" : "")}>
+  return <><div className="h-top"><h1>What you’ve decided</h1><div className="h-seg">{([["day", "By day"], ["topic", "By topic"], ["looks", "Finished work"]] as const).map(([k, name]) => <button type="button" key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{name}</button>)}</div></div>
+    {by === "looks" ? <SeenList turn={turn} /> : by === "topic" ? archive("") : <div className={"h-log" + (data?.rules.length ? " has-rules" : "")}>
       <div className="h-stack">{!data ? <p className="muted">Loading</p> : !days.length ? <p className="muted">Nothing yet. Your answers show up here once you send them.</p> : days.map(([name, list]) => <Group key={name} title={name}>{list.map(d => { const row = <a className="h-row" key={d.id + d.at} href={url(d.id)}>
         <span className={"h-tick" + (d.yes ? " yes" : "")}>{d.yes ? <Check {...I} /> : d.lines.some(l => l.answer) ? <X {...I} /> : <MessageSquare {...I} />}</span>
         <span className="h-main"><span className="h-t">{d.title}</span>{d.lines.slice(0, 3).map((l, i) => <span className="h-line" key={i}>{l.answer && <Html as="span" text={d.lines.length > 1 ? `${l.title}${/[?.!:]$/.test(l.title) ? "" : ":"} ${l.answer}` : l.answer} />}{l.words.map(w => <q key={w}>{w}</q>)}</span>)}
@@ -296,6 +310,21 @@ function Decisions({ act, archive, turn, onBack }: { turn: number; onBack: (id: 
       {!!data?.rules.length && <Group title="Rules you’ve set">{data.rules.map(r => <label className="h-rule" key={r.id}><span><b>{r.text}</b>{r.said && <span className="h-m">“{r.said}”</span>}</span>
         <input type="checkbox" role="switch" checked={r.on} onChange={e => { const on = e.target.checked; void act("/picks/_rules", { id: r.id, on }, on ? "On" : "Off. You’ll be asked again").then(read); }} /></label>)}</Group>}
     </div>}</>;
+}
+
+/** Everything looked at, newest first, so something that has left the list can always be found again. */
+function SeenList({ turn }: { turn: number }) {
+  const [rows, setRows] = useState<Seen[] | null>(null), [next, setNext] = useState<string | null>(null), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false);
+  const read = (before: string | null) => { setBusy(true); return load<{ rows: Seen[]; next: string | null }>("/picks/_looked?limit=60" + (before ? "&before=" + encodeURIComponent(before) : "")).then(d => { setRows(was => [...(before ? was ?? [] : []), ...d.rows]); setNext(d.next); setFailed(false); }, () => setFailed(true)).finally(() => setBusy(false)); };
+  useEffect(() => { void read(null); }, [turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const days: [string, Seen[]][] = [], how = { good: "Looks good", comment: "Commented", cleared: "Cleared" };
+  for (const s of rows ?? []) { const name = day(s.at), last = days.at(-1); if (last?.[0] === name) last[1].push(s); else days.push([name, [s]]); }
+  return <div className="h-stack">{failed && <p className="h-bad" role="status">Couldn’t load it. Try again in a moment.</p>}
+    {!rows ? !failed && <p className="muted">Loading</p> : !rows.length ? <p className="muted">Nothing yet. Finished work shows up here once it’s off your list.</p>
+      : days.map(([name, list]) => <Group key={name} title={name}>{list.map(s => <a className="h-row" key={s.id + s.question} data-seen={s.question} href={url(s.id)}>
+        <span className={"h-tick" + (s.how === "good" ? " yes" : "")}>{s.how === "good" ? <Check {...I} /> : s.how === "comment" ? <MessageSquare {...I} /> : <Minus {...I} />}</span>
+        <span className="h-main"><Html as="span" className="h-t" text={s.name} />{s.words?.map(w => <span className="h-line" key={w}><q>{w}</q></span>)}<span className="h-m">{[how[s.how], s.title, `Round ${s.round}`, time(s.at)].join(" · ")}</span></span></a>)}</Group>)}
+    {next && <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void read(next)}>Show earlier</Button>}</div>;
 }
 
 // ---- The board. It is only for looking: every line comes from Git or from an open topic.

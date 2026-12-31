@@ -52,6 +52,7 @@ export function checkFile({ home, dir }, { exploreFirst = false } = {}) {
       if (q.options) bad(`${where}: a look has no options.`);
       if (!q.pictures?.length && !q.items?.length) bad(`${where}: a look needs pictures or items to look at.`);
     }
+    if (q.changed !== undefined && (q.kind !== 'look' || !filled(q.changed) || q.changed.length > 160)) bad(`${where}: "changed" says what is new in a look, in up to 160 characters.`);
     if (q.kind === 'go') {
       if (q.options && !q.options.every(o => ['go', 'notyet'].includes(o.v))) bad(`${where}: a go has only the options go and notyet.`);
       if ((q.round ?? 1) === R && !q.replacedBy && !filled(q.for)) bad(`${where}: a go names the one step it allows in "for", such as "publish the homepage".`);

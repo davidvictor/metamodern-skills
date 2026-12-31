@@ -95,6 +95,7 @@ test("PS-08 the phone page takes one login on one address, and shares the saves"
   try {
     assert.equal(await ask("/picks/homepage-hero/data"), 200)
     assert.equal(await ask("/picks/homepage-hero/files/img/hero-a.svg"), 200)
+    assert.equal(await ask("/picks/homepage-hero/files/img/hero-a.svg?v=12%3A34"), 200, "with the stamp the page adds")
     assert.equal(await ask("/picks", { host: good.host }), 403)
     assert.equal(await ask("/picks", { ...good, "tailscale-user-login": "alex@example.com" }), 403)
     assert.equal(await ask("/picks", { ...good, host: "mac.tail1.ts.net" }), 403)
