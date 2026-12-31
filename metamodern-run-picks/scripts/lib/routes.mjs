@@ -204,7 +204,7 @@ export function site(project, onPhone = phonePictures()) {
    * changed since stays, and is named. Nobody is told: it is no liking, and what they liked before stays said. */
   async function lookAway({ id, home, dir }, { to, round, prints, ...body }, stamp) {
     return enqueue(id, dir, async () => {
-      const set = await readJSON(path.join(dir, 'questions.json')), kept = await savedAnswers(dir), now = set.round ?? 1, here = new Map(looksNow(set).map(q => [q.id, q]));
+      const set = await readJSON(path.join(dir, 'questions.json')), kept = await savedAnswers(dir), said = await delivery.withDraft(id, set, kept), now = set.round ?? 1, here = new Map(looksNow(set).map(q => [q.id, q]));
       const refuse = message => ({ saved: false, round: now, stamp: stamp(), canceled: canceledStamp(kept), message });
       if (round !== now) return refuse('This page is on an older round.');
       if (set.done || set.parked) return refuse('This topic is closed or parked.');
@@ -214,7 +214,8 @@ export function site(project, onPhone = phonePictures()) {
         const q = here.get(key), print = q && await printOf(home, q), was = kept.looked?.[key], meant = nameless(print) ? seen : print;
         // One the page couldn't show was not seen, also when it can be read by now.
         if (!q || !samePrint(seen, print) || nameless(meant) || (to === 'removed' && seen !== meant)) { changed.push(key); continue; }
-        if (to === 'removed' ? lookedAt(q, kept, print) : was?.how !== 'removed') continue;
+        // A comment they wrote meanwhile already took it off, also while it isn't sent.
+        if (to === 'removed' ? lookedAt(q, said, print) : was?.how !== 'removed') continue;
         const older = own(was);
         looked[key] = { print: meant, at, how: to === 'removed' ? 'removed' : 'open', ...(older && { was: older }) }; done.push(key);
       }

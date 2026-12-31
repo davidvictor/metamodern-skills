@@ -10,6 +10,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { launch, launchSafari } from './browser.mjs';
+import { readQuestions } from './history.mjs';
 import { MOST, hashText } from './play.mjs';
 import { SKILL } from './project.mjs';
 import { PLAY } from './rules.mjs';
@@ -41,7 +42,8 @@ export async function pack(folder) {
   if (Buffer.byteLength(html) > MOST) throw Error(`The prototype is ${kb(Buffer.byteLength(html))}. 3 MB is the most.`);
   const page = kit('stand.html').replace('/*PLAY*/null', () => inside(play)).replace('/*HTML*/null', () => inside(html));
   // A picture that came in another way than through `picture` has no source anybody knows.
-  const raster = [...html.matchAll(/data:image\/(?!svg)[\w.+-]+;base64,([\w+/=]+)/g)].map(m => m[1]), known = raster.every(data => pictures.has(data));
+  // Anything written another way than `picture` writes it counts as such a one, also inside an SVG.
+  const all = html.match(/data(:|%3a)(?!font\/|text\/|image\/svg\+xml)[a-z;,]/gi) ?? [], ours = [...html.matchAll(/data:image\/webp;base64,([\w+/=]+)/g)].filter(m => pictures.has(m[1])), known = all.length === ours.length;
   const sources = known ? [...pictures].filter(([data]) => html.includes(data)) : null;
   mkdirSync(out, { recursive: true });
   const question = { options: choices.map(({ v, name, try: t }) => ({ v, name, ...(t && { try: t }) })), play: { format: PLAY, file: `play/${name}.html`, hash: hashText(html), devices: play.devices, looks: play.looks, knobs: play.knobs } };
@@ -53,7 +55,8 @@ export async function pack(folder) {
  * project is not copied: it stays what it was, and the prototype then opens only on the Mac. */
 export function place(project, { home, dir }, { name, html, question, sources }) {
   const to = path.join(dir, 'play'), file = path.join(to, name + '.html'), rel = f => path.relative(home, f).split(path.sep).join('/'), root = realpathSync(project.root);
-  const set = existsSync(path.join(dir, 'questions.json')) ? JSON.parse(readFileSync(path.join(dir, 'questions.json'), 'utf8')) : {};
+  // Also the settled rounds that wait in the topic's history.
+  const set = existsSync(path.join(dir, 'questions.json')) ? readQuestions(dir) : {};
   if (set.questions?.some(q => q.play?.file === rel(file) && q.play.hash !== question.play.hash)) throw Error(`A question already shows ${rel(file)}, and this one is different. Give the folder a new name, such as the next round's.`);
   mkdirSync(to, { recursive: true });
   const pictures = sources?.flatMap(([data, source]) => {
@@ -95,8 +98,8 @@ export async function tryOut({ name, out, page, play }, root) {
           }
           await frame.evaluate(e => e.contentWindow.postMessage({ type: 'reset' }, '*')); await p.waitForTimeout(100);
           if (await size() !== before) no('it changed its own size');
-          // One that breaks when it is touched opens just fine. So every version is tapped all over, once, on the first device.
-          if (first === engines.length - 1 && device === play.devices[0] && look === play.looks[0]) for (const [i, { v }] of play.choices.entries()) {
+          // One that breaks when it is touched opens just fine. So every version is tapped all over, in both looks, on the first device and in one engine.
+          if (first === engines.length - 1 && device === play.devices[0]) for (const [i, { v }] of play.choices.entries()) {
             tapped = v; await p.evaluate(key => dispatchEvent(new KeyboardEvent('keydown', { key })), String(i + 1));
             const box = await p.locator('iframe').boundingBox();
             for (const y of [0.15, 0.3, 0.45, 0.6, 0.75, 0.92]) for (const x of [0.2, 0.5, 0.8]) { await p.touchscreen.tap(box.x + box.width * x, box.y + box.height * y); await p.waitForTimeout(40); }

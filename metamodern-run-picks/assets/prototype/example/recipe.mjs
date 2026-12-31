@@ -1,7 +1,8 @@
 // A made-up question, to show every part: how should a plant's card open?
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const here = (f) => new URL(f, import.meta.url), read = (f) => readFileSync(here(f), 'utf8'), design = here('design/watering.elyx').pathname
+const here = (f) => new URL(f, import.meta.url), read = (f) => readFileSync(here(f), 'utf8'), design = fileURLToPath(here('design/watering.elyx'))
 
 /** Gets what it needs from Picks: `screen` turns an Elyx screen into HTML, `font` trims one to the letters used, `picture` makes one small, and `kit` is the motion kit. */
 export default function recipe({ screen, kit }) {

@@ -72,12 +72,12 @@ const KNOBS = {
   switch: (k, v) => typeof v === 'boolean',
 };
 /** Whether a setting can have this value. */
-export const fitsKnob = (k, v) => !!KNOBS[k?.kind]?.(k, v);
+export const fitsKnob = (k, v) => Object.hasOwn(KNOBS, k?.kind) && !!KNOBS[k.kind](k, v);
 /** One setting in the words the question gives it: "with bounce at 0.35", or "Day: Busy" when it gives none. */
 function knobText(k, v) {
   if (k.kind === 'range') return typeof k.says === 'string' ? k.says.replaceAll('{value}', String(v)) : `${k.name}: ${v}`;
   const key = k.kind === 'switch' ? (v ? 'on' : 'off') : v;
-  return k.says?.[key] ?? `${k.name}: ${k.kind === 'switch' ? key : k.options.find(([id]) => id === v)?.[1] ?? v}`;
+  return (k.says && Object.hasOwn(k.says, key) && k.says[key]) || `${k.name}: ${k.kind === 'switch' ? key : k.options.find(([id]) => id === v)?.[1] ?? v}`;
 }
 /** Whether they picked an option, kept it going or wrote about it. Settings go only with such a one. */
 const spokeOf = (q, rd, v) => [].concat(rd.picks?.[q.id] ?? [], rd.more?.[q.id] ?? []).includes(v) || !!String(rd.notes?.[noteKey(q, v)] ?? '').trim() || marksOf(rd, q.id).some(m => m.option === v);
@@ -217,15 +217,15 @@ export function clean(set, body) {
   for (const [id, it] of Object.entries(object(body.tried))) {
     const q = byId.get(id);
     if (!choosy(q) || !/^sha256-[0-9a-f]{64}$/.test(it?.hash)) continue;
-    const same = playable(q) && it.hash === q.play.hash, byKnob = new Map((q.play?.knobs ?? []).map(k => [k.id, k])), choices = {};
+    const same = playable(q) && it.hash === q.play.hash, byKnob = new Map((q.play?.knobs ?? []).map(k => [k.id, k])), choices = [];
     for (const v of values(q)) {
       const sent = Object.entries(object(object(object(it.choices)[v]).knobs)).slice(0, 20);
       // An earlier version may have had other settings, so those stay as they were sent.
       const knobs = Object.fromEntries(sent.filter(([key, value]) => (same ? byKnob.has(key) && fitsKnob(byKnob.get(key), value) && value !== byKnob.get(key).value
         : /^[\w-]{1,60}$/.test(key) && key !== '__proto__' && (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 120)))));
-      if (spokeOf(q, { picks, more, notes, marks }, v) && Object.keys(knobs).length) choices[v] = { knobs };
+      if (spokeOf(q, { picks, more, notes, marks }, v) && Object.keys(knobs).length) choices.push([v, { knobs }]);
     }
-    if (Object.keys(choices).length) tried[id] = { hash: it.hash, choices };
+    if (choices.length) tried[id] = { hash: it.hash, choices: Object.fromEntries(choices) };
   }
   const heard = new Set((Array.isArray(set.heard) ? set.heard : []).map(h => h?.id).filter(Boolean));
   return {

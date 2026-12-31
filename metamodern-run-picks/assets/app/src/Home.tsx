@@ -133,7 +133,7 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
   const send = async (what: Canceling) => { if (!what.look) return cancelIt(what); gone.current = await removeLooks(what); return { at: "" }; };
   const canceled = async (what: Canceling, at: string) => {
     setCanceling(null); setTurn(n => n + 1); await refresh();
-    if (what.look) { const { stayed, undo } = gone.current!; return note(stayed ? `Removed. ${stayed} stayed, because it changed or can’t be opened.` : "Removed", () => { setToast(null); void undo().then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Open it to see it as it is now.")); }); }
+    if (what.look) { const { went, stayed, undo } = gone.current!; if (!went) return note("It was already off the list."); return note(stayed ? `Removed. ${stayed} stayed, because it changed or can’t be opened.` : "Removed", () => { setToast(null); void undo().then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Open it to see it as it is now.")); }); }
     note("Removed", () => { setToast(null); void putBack(what.id, { at }).then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Try it from Decisions.")); });
   };
   const rows = data?.rows ?? [], held = pending.current?.id;

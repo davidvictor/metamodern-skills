@@ -38,7 +38,9 @@ const kit = (() => {
       move(p(e))
     })
     const up = (e) => { if (e.pointerId !== d?.id) return; if (d.on) { eat = performance.now() + 350; end(p(e)) } d = null }
-    addEventListener('pointerup', up); addEventListener('pointercancel', up)
+    addEventListener('pointerup', up)
+    // Taken over by something else, such as a second finger. It ends where it was, and is never a throw.
+    addEventListener('pointercancel', (e) => { if (e.pointerId !== d?.id) return; const l = d.pts.at(-1); if (d.on) end({ dx: l ? l.x - d.x : 0, dy: l ? l.y - d.y : 0, vx: 0, vy: 0 }); d = null })
     el.addEventListener('click', (e) => { if (performance.now() < eat) { e.stopImmediatePropagation(); e.preventDefault() } }, true)
   }
   let first = true

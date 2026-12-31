@@ -36,7 +36,7 @@ export async function toRemove(id: string, look: boolean): Promise<Canceling | n
 export async function removeLooks({ id, round, shown }: Canceling) {
   const { done, changed } = await post(id, "looked", { to: "removed", round, stamp: shown!.stamp, prints: shown!.prints }) as { done: string[]; changed: string[] };
   const prints = Object.fromEntries(done.map(q => [q, shown!.prints![q]]));
-  return { stayed: changed.length, undo: () => post(id, "looked", { to: "back", round, prints }) as Promise<unknown> };
+  return { went: done.length, stayed: changed.length, undo: () => post(id, "looked", { to: "back", round, prints }) as Promise<unknown> };
 }
 /** The last thing in a menu, apart from the rest. */
 export const remove = (run: () => void, name = "Remove…") => ({ name, run, danger: true });

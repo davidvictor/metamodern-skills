@@ -280,10 +280,11 @@ export function setNotWhatIMeant(id: string, on: boolean) {
 /** Looks good, taking that back, or looking again for a message nobody could confirm. It is saved apart from the round, so it never sends an
  * answer that isn't finished. */
 let lookTurn = 0;
-export async function tapLook(id: string, to: "good" | "back" | "again" | "removed") {
+export async function tapLook(id: string, to: "good" | "back" | "again" | "removed"): Promise<boolean> {
   const it = S.looks[id];
-  if (!it || S.looking) return;
+  if (!it || S.looking) return false;
   const round = S.R;
+  let done = false;
   S.looking = id; S.lookError = null; lookTurn++; emit();
   try {
     await flight; // An answer on its way lands first.
@@ -293,8 +294,9 @@ export async function tapLook(id: string, to: "good" | "back" | "again" | "remov
     const now = r.ok || r.headers.get("content-type")?.includes("json") ? await r.json() : null;
     lookTurn++;
     // The page moved to a new round meanwhile. This reply is about the one before.
-    if (S.R !== round) { S.looking = null; emit(); return; }
+    if (S.R !== round) { S.looking = null; emit(); return false; }
     if (now?.saved) {
+      done = true;
       if (to !== "again") S.tapped.add(id);
       // A picture may have been replaced meanwhile, also the tapped one. This reply brings no pictures, so what the page still shows keeps its own
       // print, and the page loads the new picture with the new one.
@@ -310,6 +312,7 @@ export async function tapLook(id: string, to: "good" | "back" | "again" | "remov
     }
   } catch { S.lookError = { id, text: "Couldn’t save it. Try again." }; }
   S.looking = null; emit();
+  return done;
 }
 export function change(id: string) { S.reopened[id] = true; S.jump = id; emit(); }
 export function keep(id: string) {

@@ -4,7 +4,7 @@
 
 - `metamodern-run-picks` 0.13.0: prototypes to play with, and a way to take anything off the list.
   - **Prototypes.** `references/prototypes.md` says when to make one, how, and how to show it. "Make this a prototype" is enough to ask. `picks prototype <folder>` packs an HTML prototype into one sealed file, tries it on every device in Chrome's and Safari's engines, taps every version all over, and puts it into a topic. `assets/prototype` has the motion kit, a plain player and an example.
-  - **In a question.** `play` (`play/1`) and `try` on an option. `picks check` refuses them until the project has `"play": true`. `/<topic>/play/<question>` gives out the exact file as a download, also by the phone's rule. `/data` has `plays` and `keepsTried`. Tests: PY-04, PY-05, PY-07, PY-08.
+  - **In a question.** `play` (`play/1`) and `try` on an option. `picks check` refuses them until the project has `"play": true`. `/<topic>/play/<question>` gives out the exact file as a download, also by the phone's rule. `/data` has `plays` and `keepsTried`. Tests: PY-04, PY-05, PY-07 to PY-09.
   - **The settings go with the answer,** in `tried`, for the options they picked, kept going or wrote about, and the record says them in words. A changed prototype never costs an answer. Picks' own page shows them and can leave them out. Tests: PY-01 to PY-03.
   - **Finished work can be removed.** `/looked` takes `to: "removed"` with `prints`, for one thing or several. It is a mark of its own, never a liking, nobody is told, and a new version comes up again. Test: PL-19.
   - **`/cancel` refuses when something changed since,** with `expectedSeq`, `stamp` and `expectedCanceled`. Finished work beside a canceled answer stays on the list. Test: PL-20.

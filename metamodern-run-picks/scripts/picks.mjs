@@ -56,12 +56,12 @@ const { values: flags, positionals } = parseArgs({ allowPositionals: true, optio
   help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
 const [command, id, ...rest] = positionals;
 
-function topicIn(project) {
-  if (!id) throw Error(`Name the topic: picks.mjs ${command} <topic>`);
-  const { topics, clashes } = findTopics(project), topic = topics.get(id);
-  const twin = clashes.find(c => path.basename(c) === id);
-  if (twin) throw Error(`Two topics are named ${id}: ${path.relative(project.root, topic.home)} and ${twin}. Rename one.`);
-  if (!topic) throw Error(`No topic named ${id}. ${topics.size ? 'Topics: ' + [...topics.keys()].join(', ') : 'Make one with: picks.mjs new ' + id}`);
+function topicIn(project, name = id) {
+  if (!name) throw Error(`Name the topic: picks.mjs ${command} <topic>`);
+  const { topics, clashes } = findTopics(project), topic = topics.get(name);
+  const twin = clashes.find(c => path.basename(c) === name);
+  if (twin) throw Error(`Two topics are named ${name}: ${path.relative(project.root, topic.home)} and ${twin}. Rename one.`);
+  if (!topic) throw Error(`No topic named ${name}. ${topics.size ? 'Topics: ' + [...topics.keys()].join(', ') : 'Make one with: picks.mjs new ' + id}`);
   return topic;
 }
 const show = ({ notes, problems }) => {
@@ -201,8 +201,7 @@ const commands = {
   },
   async prototype() {
     if (!id) throw Error('Name the prototype\'s folder: picks.mjs prototype <folder> [--topic <topic>]');
-    const { findRoot } = await import('./lib/project.mjs'), project = findRoot(process.cwd()) || flags.topic ? loadProject() : null, topic = flags.topic && findTopics(project).topics.get(flags.topic), { prototype } = await import('./lib/pack.mjs');
-    if (flags.topic && !topic) throw Error(`There is no topic named ${flags.topic}.`);
+    const { findRoot } = await import('./lib/project.mjs'), project = findRoot(process.cwd()) || flags.topic ? loadProject() : null, topic = flags.topic && topicIn(project, flags.topic), { prototype } = await import('./lib/pack.mjs');
     if (!await prototype(project, path.resolve(id), topic)) process.exitCode = 1;
   },
   async record() {

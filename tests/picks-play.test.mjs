@@ -110,6 +110,7 @@ test("PY-05 the check refuses a prototype until the project takes them, and says
   const knob = k => question({}, { knobs: [{ ...KNOBS[0], ...k }] })
   await wrong(question({}, { format: "play/2" }), /format must be/); await wrong(question({}, { states: [] }), /there is no "states"/); await wrong(question({}, { hash: hash("x") }), /isn't the file/)
   await wrong(question({}, { file: "../x.html" }), /inside the topic's folder/); await wrong(question({}, { devices: ["watch"] }), /devices is a list/); await wrong(question({}, { knobs: [1, 2, 3, 4, 5].map(n => ({ ...KNOBS[2], id: "k" + n })) }), /four settings at most/)
+  for (const kind of ["constructor", "__proto__", "dial"]) await wrong(knob({ kind }), /value is one it can have/)
   await wrong(knob({ value: 5 }), /value is one it can have/); await wrong(knob({ says: "bouncy" }), /\{value\}/); await wrong(question({}, { knobs: [{ ...KNOBS[1], says: { night: "x" } }] }), /one text for each value/)
   await wrong(question({ options: [{ v: "a", name: "A", img: "img/a.svg" }, { v: "b", name: "B" }] }), /needs a still picture/); await wrong({ ...question(), play: undefined }, /what to try in a prototype/)
   await fs.writeFile(path.join(topic, "play/big.html"), "x".repeat(3_000_001)); await wrong(question({}, { file: "play/big.html" }), /3 MB is the most/)
@@ -143,10 +144,17 @@ kit.play({ set(s) { document.body.dataset.v = s.choice }, reset() {} })</script>
   const q = question(); await write([{ ...q, options: q.options.map((o, i) => ({ ...o, ...part.options[i] })), play: part.play }]); assert.deepEqual(check(), { ...check(), problems: [], notes: [] }); assert.equal((await ask("moves/play/sheet?for=phone")).status, 200)
   // Shown already, so another one needs another name.
   await recipe(page("Different")); assert.match((await pack("--topic", "moves")).stderr, /new name/); assert.equal(await fs.readFile(path.join(topic, "play/r2-sheet.html"), "utf8"), html)
+  // The same when that question has moved into the topic's history, where it can still be opened.
+  const now = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")); await fs.mkdir(path.join(topic, "history/1"), { recursive: true })
+  await fs.writeFile(path.join(topic, "history/1/questions.json"), JSON.stringify({ questions: now.questions, positions: [0] })); await write([], { round: 2, questionHistory: [{ round: 1 }] })
+  assert.equal((await ask("moves/play/sheet")).status, 200); assert.match((await pack("--topic", "moves")).stderr, /new name/); assert.equal((await ask("moves/play/sheet")).status, 200)
+  await fs.rm(path.join(topic, "history"), { recursive: true }); await write(now.questions)
   for (const [body, words] of [['<img src="https://example.com/a.png">', /points outside/], ["<style>a{background:url(b.png)}</style>", /points outside/]]) { await recipe(page(body)); assert.match((await pack()).stderr, words) }
   await recipe(page("x"), ', choices: [{ v: "rises", name: "A" }, { v: "b", name: "B" }]'); assert.match((await pack()).stderr, /single letter/)
   // A picture that came in some other way has no source, so there is no list.
   await write([]); await recipe(page('<img src="data:image/png;base64,AAAA">')); await pack("--topic", "moves"); assert.equal(JSON.parse(await fs.readFile(path.join(folder, "out/r2-sheet.play.json"), "utf8")).play.pictures, undefined)
+  for (const odd of ["DATA:IMAGE/PNG;BASE64,AAAA", "data:image/png,%89PNG", "data:image/webp;x=1;base64,AAAA", "data:;base64,AAAA", "data:image/svg+xml,%3Csvg%3E%3Cimage href='data%3Aimage/png;base64,AAAA'/%3E"]) { await recipe(page(`<img src="${odd}">`)); await pack("--topic", "moves"); assert.equal(JSON.parse(await fs.readFile(path.join(folder, "out/r2-sheet.play.json"), "utf8")).play.pictures, undefined, odd) }
+  await recipe(page(`<img src="data:image/svg+xml,%3Csvg/%3E">`)); await pack("--topic", "moves"); assert.deepEqual(JSON.parse(await fs.readFile(path.join(folder, "out/r2-sheet.play.json"), "utf8")).play.pictures, [])
   // One of the project's own is copied small. One that is only linked in is not, so the phone's rule still refuses it.
   const own = path.join(root, "design/photo.png"), away = path.join(sandbox.home, "private.png"), linked = path.join(root, "design/linked.png"); await fs.mkdir(path.dirname(own)); await fs.writeFile(own, "x"); await fs.writeFile(away, "y"); await fs.symlink(away, linked)
   const put = sources => place(loadProject(root), { id: "moves", home: topic, dir: topic }, { name: "r3", html: PAGE, question: { options: [], play: { hash: hash(PAGE) } }, sources }).question.play.pictures
@@ -162,4 +170,13 @@ test("PY-08 one that breaks only when it is touched, or asks for something, neve
   const start = "let now; kit.play({ set(s) { now = s.choice }, reset() {} });"
   const [good, late, wide, calls, silent] = await Promise.all([["r1-good", start], ["r1-late", start + "addEventListener('click', () => { if (now === 'b') nobody() })"], ["r1-wide", start + "document.body.style.width = '2000px'"], ["r1-calls", start + "fetch('https://example.com/x').catch(() => {})"], ["r1-silent", ""]].map(([n, c]) => make(n, c)))
   assert.deepEqual(good.wrong, []); assert.ok(late.wrong.length && late.wrong.every(w => /when b is tapped: .*nobody/.test(w)), late.wrong.join()); assert.match(wide.wrong.join(), /wider than the screen/); assert.match(calls.wrong.join(), /example\.com/); assert.match(silent.wrong.join(), /never said it was ready/)
+})
+
+test("PY-09 names that JavaScript uses itself are only names", async () => {
+  const day = { id: "day", name: "Day", kind: "choice", value: "usual", options: [["usual", "Usual"], ["constructor", "Building day"]], says: { usual: "x" } }, words = ["__proto__", "constructor", "usual"]
+  await write([question({ kind: "several", options: words.map(v => ({ v, name: "The " + v, img: "img/a.svg" })) }, { knobs: [day] })])
+  const body = JSON.stringify({ round: 1, expectedSeq: 0, seq: 10, picks: { sheet: words } }).slice(0, -1) + `,"tried":{"sheet":{"hash":"${hash(PAGE)}","choices":{"__proto__":{"knobs":{"day":"constructor"}},"constructor":{"knobs":{"day":"constructor"}}}}}}`
+  assert.equal((await fetch(`http://localhost:${port}/picks/moves/answers`, { method: "POST", headers: { "content-type": "application/json", origin: `http://localhost:${port}` }, body })).status, 200)
+  assert.deepEqual(Object.keys((await kept()).sheet.choices), ["__proto__", "constructor"]); await post(port, "/picks/moves/send", { round: 1, seq: 10, stamp: (await get("moves/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
+  assert.match((await get("_decisions")).decisions[0].lines[0].answer, /The __proto__ Day: Building day; The constructor Day: Building day$/)
 })
