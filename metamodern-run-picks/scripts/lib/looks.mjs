@@ -24,7 +24,8 @@ export function within(ms, work, instead) {
 }
 export async function hashOf(file) {
   try {
-    const { size, mtimeMs } = await stat(file), key = `${size}:${mtimeMs}`, was = hashes.get(file);
+    // A link can lead to another file of the same size and time.
+    const { dev, ino, size, mtimeMs, ctimeMs } = await stat(file), key = [dev, ino, size, mtimeMs, ctimeMs].join(':'), was = hashes.get(file);
     if (was?.key === key) return was.hash;
     const hash = sha(await readFile(file));
     hashes.set(file, { key, hash });

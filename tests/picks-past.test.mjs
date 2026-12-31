@@ -7,6 +7,7 @@ import test, { afterEach, beforeEach } from "node:test"
 import { deflateSync, crc32 } from "node:zlib"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
+import { pictureShape } from "../metamodern-run-picks/scripts/lib/shape.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic, saved
@@ -207,4 +208,17 @@ test("PT-10 a list and a file say what the phone address would, checked when the
     // When the questions can't be read, nothing is known to be allowed.
     await fs.writeFile(path.join(topic, "questions.json"), "{"); assert.deepEqual(await file("dark.svg"), [403, undefined])
   } finally { phone.close(); phone.closeAllConnections() }
+})
+
+test("PT-12 a link that leads elsewhere is a new picture, also at the same size and time, and an animation goes out whole", async () => {
+  const when = new Date(Date.now() - 60_000), out = path.join(sandbox.home, "out"), link = path.join(topic, "img/a.svg"); await fs.mkdir(out)
+  for (const color of ["red", "tan"]) { await fs.writeFile(path.join(out, color + ".svg"), svg(color)); await fs.utimes(path.join(out, color + ".svg"), when, when) }
+  await fs.rm(link); await fs.symlink(path.join(out, "red.svg"), link); await answer(10, 0, { color: "a" }); await sendIt(10)
+  assert.equal((await get("sheet/round/1?seq=10")).pictures["img/a.svg"].since, "same")
+  await fs.rm(link); await fs.symlink(path.join(out, "tan.svg"), link); assert.equal((await get("sheet/round/1?seq=10")).pictures["img/a.svg"].since, "changed")
+  const still = png(1000, 333), start = still.indexOf("IDAT") - 4, part = Buffer.concat([Buffer.from([0, 0, 0, 8]), Buffer.from("acTL"), Buffer.from([0, 0, 0, 2, 0, 0, 0, 0]), Buffer.alloc(4)]), moving = Buffer.concat([still.subarray(0, start), part, still.subarray(start)])
+  await fs.writeFile(path.join(topic, "img/moving.png"), moving); const r = await fetch(`http://localhost:${port}/picks/sheet/files/img/moving.png?w=320`)
+  assert.deepEqual([r.headers.get("content-type"), r.headers.get("x-picture-width"), (await r.arrayBuffer()).byteLength], ["image/png", "1000", moving.length])
+  const webp = flags => Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBPVP8X"), Buffer.from([10, 0, 0, 0, flags, 0, 0, 0, 99, 0, 0, 49, 0, 0])]), shape = async (name, data) => { const f = path.join(out, name); await fs.writeFile(f, data); return pictureShape(f) }
+  assert.deepEqual([(await shape("a.png", still)).moves, (await shape("b.webp", webp(2))).moves, await shape("c.webp", webp(16))], [false, true, { size: [100, 50], turn: 1, moves: false }])
 })

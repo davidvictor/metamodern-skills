@@ -1,5 +1,5 @@
 /** How large a picture is as it is shown, from the start of its file, and how its pixels are stored: `turn` is a photo's own note (1 to 8, as in EXIF)
- * that it has to be turned or mirrored first. Null for what can't be read. */
+ * that it has to be turned or mirrored first. `moves` is an animation. Null for what can't be read. */
 import { open } from 'node:fs/promises';
 
 export async function pictureShape(file) {
@@ -17,13 +17,23 @@ export async function pictureShape(file) {
     if (b.toString('ascii', 0, 3) === 'GIF') return { size: [b.readUInt16LE(6), b.readUInt16LE(8)], turn: 1 };
     if (b[0] === 0xff && b[1] === 0xd8) return await jpeg(at);
     if (b.length < 30) return null;
-    if (b.toString('ascii', 1, 4) === 'PNG') return { size: [b.readUInt32BE(16), b.readUInt32BE(20)], turn: 1 };
-    if (b.toString('ascii', 4, 8) === 'ftyp') return avif(await at(0, 65_536));
+    if (b.toString('ascii', 1, 4) === 'PNG') return { size: [b.readUInt32BE(16), b.readUInt32BE(20)], turn: 1, moves: await animated(at) };
+    if (b.toString('ascii', 4, 8) === 'ftyp') return { ...avif(await at(0, 65_536)), moves: b.toString('ascii', 8, 12) === 'avis' };
     if (b.toString('ascii', 8, 12) !== 'WEBP') return null;
     const size = { 'VP8 ': () => [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff], VP8X: () => [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)],
       VP8L: () => [1 + (b.readUInt16LE(21) & 0x3fff), 1 + ((b.readUInt32LE(21) >>> 14) & 0x3fff)] }[b.toString('ascii', 12, 16)]?.();
-    return size ? { size, turn: 1 } : null;
+    return size ? { size, turn: 1, moves: b.toString('ascii', 12, 16) === 'VP8X' && !!(b[20] & 2) } : null;
   } finally { await handle.close(); }
+}
+/** An animated PNG says so in a part before its first picture. */
+async function animated(at) {
+  for (let from = 8, steps = 0; steps < 200; steps++) {
+    const head = await at(from, 8), kind = head.toString('ascii', 4, 8);
+    if (head.length < 8 || kind === 'IDAT') return false;
+    if (kind === 'acTL') return true;
+    from += 12 + head.readUInt32BE(0);
+  }
+  return false;
 }
 /** Goes from segment to segment: the turn comes in an early one, the size in a later one, and a long color profile can sit between them. */
 async function jpeg(at) {

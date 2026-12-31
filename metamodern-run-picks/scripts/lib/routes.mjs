@@ -311,11 +311,12 @@ export function site(project, onPhone = phonePictures()) {
   /** A picture's stamp and size, read again only when the file changes. */
   const measured = new Map();
   async function measure(file) {
-    const now = pictureStamp(file);
+    const now = pictureStamp(file), key = now && now + ':' + statSync(file, { throwIfNoEntry: false })?.ino;
     if (!now) return { stamp: '', width: null, height: null, turn: 1 };
-    if (measured.get(file)?.stamp !== now) {
+    // A link can lead to another file of the same size and time.
+    if (measured.get(file)?.key !== key) {
       const shape = await pictureShape(file).catch(() => null), good = shape?.size.every(n => n > 0 && n <= 20000);
-      measured.set(file, { stamp: now, width: good ? shape.size[0] : null, height: good ? shape.size[1] : null, turn: shape?.turn ?? 1 });
+      measured.set(file, { key, moves: !!shape?.moves, stamp: now, width: good ? shape.size[0] : null, height: good ? shape.size[1] : null, turn: shape?.turn ?? 1 });
     }
     return measured.get(file);
   }
@@ -466,7 +467,7 @@ export function site(project, onPhone = phonePictures()) {
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
         const wide = Number(ask.get('w'));
         if (wide && !/svg$/i.test(picture)) {
-          const { stamp: from, width, height, turn } = await measure(picture), less = width && await small(picture, from, [width, height], wide, turn);
+          const { key, moves, width, height, turn } = await measure(picture), less = width && !moves && await small(picture, key, [width, height], wide, turn);
           if (width) res.setHeader('X-Picture-Width', less ? wide : width);
           if (less) return give(less, 'image/avif');
         }
