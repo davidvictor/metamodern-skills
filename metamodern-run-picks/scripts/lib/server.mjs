@@ -187,7 +187,7 @@ async function oneAtATime(project, work) {
     try { return await exclusive(dir, () => { mine = true; return work(); }); }
     catch (error) {
       if (mine) throw error;
-      if (tries === 900) throw Error('Another command is still starting or stopping this server. Try again in a moment.');
+      if (tries === 1200) throw Error('Another command is still starting or stopping this server. Try again in a moment.');
       await wait(100);
     }
   }
@@ -215,7 +215,7 @@ async function startIt(project) {
   };
   if (project.start) {
     await ownStart(project, env);
-    const now = await up(Number(process.env.PICKS_START_WAIT) || 20_000);
+    const now = await up(Number(process.env.PICKS_START_WAIT) || 40_000);
     if (now) return now;
     throw Error(`${path.relative(project.root, project.start)} ended, and the page isn't up. Nothing else was started in its place.`);
   }
