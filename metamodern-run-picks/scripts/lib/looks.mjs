@@ -85,12 +85,13 @@ export function lookRows(id, set, answers) {
 
 /** Tells the conversation that asked, once for everything tapped within the hold. It compares what the conversation was told with what is
  * marked now, so an undo in time sends nothing, and a later one says the thing is open again.
- * `inTopic(id, work)` runs work in the topic's own save queue and gives it { set, answers }, or null when the topic has gone. */
+ * `inTopic(id, work)` runs work in the topic's own save queue and gives it { home, set, answers }, or null when the topic has gone. */
 export function tellerFor(project, delivery, inTopic) {
   const requests = path.join(project.state, 'requests'), due = new Map(), owed = new Map();
   const fileOf = (id, round) => path.join(requests, id, String(round), 'looks.json');
   const read = async (id, round) => { try { return JSON.parse(await readFile(fileOf(id, round), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
   const save = async (id, round, data) => { const file = fileOf(id, round); await mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); await rename(file + '.tmp', file); };
+  const clock = () => new Date().toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const liked = (answers, q) => (answers.looked?.[q.id]?.how === 'good' ? answers.looked[q.id].print : null);
   const differs = (kept, answers, q) => (kept?.told?.[q.id] ?? null) !== liked(answers, q);
 
@@ -101,10 +102,12 @@ export function tellerFor(project, delivery, inTopic) {
     await save(id, round, { told: {}, sends: [], ...await read(id, round), due: at });
     due.set(id + '\n' + round, at);
   }
+  /** Whether it still shows what they liked. One replaced since then waits for a new look, and nobody is told it looks good. */
+  const stands = async (it, q) => { const print = liked(it.answers, q); return !print || samePrint(print, await printOf(it.home, q)); };
   function wording(set, good, back) {
     const name = q => `"${String(q.title ?? q.id).replace(/\s+/g, ' ').slice(0, 120)}"`, list = all => all.map(name).join(', ');
     return `${project.person} looked at finished work in "${set.title ?? ''}", in ${project.root}. `
-      + (good.length ? `Looks good: ${list(good)}. ` : '') + (back.length ? `Open again, because ${project.person} took "Looks good" back: ${list(back)}. ` : '')
+      + (good.length ? `Looks good: ${list(good)}. That is about what the page showed at ${clock()}. Anything changed since needs a new look. ` : '') + (back.length ? `Open again, because ${project.person} took "Looks good" back: ${list(back)}. ` : '')
       + 'This is only a look, never a go: it approves no release, publishing, joining or sending, and answers no question. '
       + `There is nothing to record. Go on with what was already agreed. The Picks page sent this and cannot read a reply.`;
   }
@@ -124,7 +127,8 @@ export function tellerFor(project, delivery, inTopic) {
         rest.sends.pop();
         for (const [q, print] of Object.entries(old.was ?? {})) if (print) rest.told[q] = print; else delete rest.told[q];
       }
-      const shown = (it?.set.questions ?? []).filter(q => q.kind === 'look' && (q.round ?? 1) === round && differs(rest, it.answers, q));
+      const shown = [];
+      for (const q of it?.set.questions ?? []) if (q.kind === 'look' && (q.round ?? 1) === round && differs(rest, it.answers, q) && await stands(it, q)) shown.push(q);
       const good = shown.filter(q => liked(it.answers, q)), back = shown.filter(q => !liked(it.answers, q));
       if (!shown.length) { await save(id, round, rest); return null; }
       const told = { ...rest.told };
@@ -178,7 +182,8 @@ export function tellerFor(project, delivery, inTopic) {
       const kept = await read(id, round), about = (s, id) => s.good.includes(id) || s.back.includes(id), newest = one => kept.sends.findLast(s => about(s, one)), last = kept && newest(q.id);
       if (!last || !it) return null;
       const all = [...last.good, ...last.back], asked = one => it.set.questions.find(x => x.id === one);
-      const holds = all.filter(one => asked(one) && newest(one) === last && !differs(kept, it.answers, asked(one)));
+      const holds = [];
+      for (const one of all) if (asked(one) && newest(one) === last && !differs(kept, it.answers, asked(one)) && await stands(it, asked(one))) holds.push(one);
       if (holds.length === all.length) return { ...last, again: true };
       if (!holds.includes(q.id) || (await delivery.where(id, round, last.seq)).delivery !== 'unconfirmed') return null;
       await delivery.withdraw(id, round, last.seq);

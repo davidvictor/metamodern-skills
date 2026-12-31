@@ -168,7 +168,7 @@ export function site(project) {
   /** The topic as it is saved now, for work that has to come after every save before it. */
   const teller = tellerFor(project, delivery, async (id, work) => {
     const found = topic(id);
-    return found ? enqueue(id, found.dir, async () => work({ set: await readJSON(path.join(found.dir, 'questions.json')), answers: await savedAnswers(found.dir) })) : work(null);
+    return found ? enqueue(id, found.dir, async () => work({ home: found.home, set: await readJSON(path.join(found.dir, 'questions.json')), answers: await savedAnswers(found.dir) })) : work(null);
   });
   /** Each finished thing in this round: its print, whether it was looked at, and where the message about it is. */
   async function looksOf(id, home, set, answers) {

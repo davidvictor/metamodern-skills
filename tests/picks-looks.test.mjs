@@ -298,3 +298,17 @@ test("PL-13 a comment on an older picture clears nothing, and undoing the cleari
   await post(port, "/picks/sheet/send", { round: 1, seq: 20, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
   assert.match((await run(sandbox.env, root, "clear-looks")).stdout, /The cart: changed since their comment/)
 })
+
+test("PL-14 a picture replaced before the message goes is never told as liked", async () => {
+  await tap("cart"); await tap("pay")
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green")); await beat()
+  const all = await told()
+  assert.equal(all.length, 1); assert.match(all[0].message, /Looks good: "Paying"\. That is about what the page showed at .+ \d+:\d+ [AP]M\./); assert.doesNotMatch(all[0].message, /The cart/)
+  assert.deepEqual([(await row()).look, (await looks()).cart.looked, (await looks()).cart.telling], [1, null, null])
+  await tap("cart"); await beat()
+  assert.match((await told()).at(-1).message, /Looks good: "The cart"\./)
+  // The same when the only thing tapped was replaced: nobody hears anything.
+  await tap("pay", "back"); await beat(); const before = (await told()).length
+  await tap("pay"); await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await beat()
+  assert.equal((await told()).length, before)
+})
