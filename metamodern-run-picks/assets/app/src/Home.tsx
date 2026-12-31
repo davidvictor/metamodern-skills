@@ -298,7 +298,7 @@ function Decisions({ act, archive, turn, onBack }: { turn: number; onBack: (id: 
   useEffect(() => { void read(); }, [turn]);
   const days: [string, Decision[]][] = [];
   for (const d of (data?.decisions ?? []).slice(0, more)) { const name = day(d.at), last = days.at(-1); if (last?.[0] === name) last[1].push(d); else days.push([name, [d]]); }
-  return <><div className="h-top"><h1>What you’ve decided</h1><div className="h-seg">{([["day", "By day"], ["topic", "By topic"], ["looks", "Looked at"]] as const).map(([k, name]) => <button type="button" key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{name}</button>)}</div></div>
+  return <><div className="h-top"><h1>What you’ve decided</h1><div className="h-seg">{([["day", "By day"], ["topic", "By topic"], ["looks", "Finished work"]] as const).map(([k, name]) => <button type="button" key={k} aria-pressed={by === k} onClick={() => setBy(k)}>{name}</button>)}</div></div>
     {by === "looks" ? <SeenList turn={turn} /> : by === "topic" ? archive("") : <div className={"h-log" + (data?.rules.length ? " has-rules" : "")}>
       <div className="h-stack">{!data ? <p className="muted">Loading</p> : !days.length ? <p className="muted">Nothing yet. Your answers show up here once you send them.</p> : days.map(([name, list]) => <Group key={name} title={name}>{list.map(d => { const row = <a className="h-row" key={d.id + d.at} href={url(d.id)}>
         <span className={"h-tick" + (d.yes ? " yes" : "")}>{d.yes ? <Check {...I} /> : d.lines.some(l => l.answer) ? <X {...I} /> : <MessageSquare {...I} />}</span>
@@ -320,7 +320,7 @@ function SeenList({ turn }: { turn: number }) {
   const days: [string, Seen[]][] = [], how = { good: "Looks good", comment: "Commented", cleared: "Cleared" };
   for (const s of rows ?? []) { const name = day(s.at), last = days.at(-1); if (last?.[0] === name) last[1].push(s); else days.push([name, [s]]); }
   return <div className="h-stack">{failed && <p className="h-bad" role="status">Couldn’t load it. Try again in a moment.</p>}
-    {!rows ? !failed && <p className="muted">Loading</p> : !rows.length ? <p className="muted">Nothing yet. Finished work you’ve looked at shows up here.</p>
+    {!rows ? !failed && <p className="muted">Loading</p> : !rows.length ? <p className="muted">Nothing yet. Finished work shows up here once it’s off your list.</p>
       : days.map(([name, list]) => <Group key={name} title={name}>{list.map(s => <a className="h-row" key={s.id + s.question} data-seen={s.question} href={url(s.id)}>
         <span className={"h-tick" + (s.how === "good" ? " yes" : "")}>{s.how === "good" ? <Check {...I} /> : s.how === "comment" ? <MessageSquare {...I} /> : <Minus {...I} />}</span>
         <span className="h-main"><Html as="span" className="h-t" text={s.name} />{s.words?.map(w => <span className="h-line" key={w}><q>{w}</q></span>)}<span className="h-m">{[how[s.how], s.title, `Round ${s.round}`, time(s.at)].join(" · ")}</span></span></a>)}</Group>)}

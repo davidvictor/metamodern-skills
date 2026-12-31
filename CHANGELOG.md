@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.41.0 — 2026-12-30
+
+- `metamodern-run-picks` 0.10.0 lets finished work leave the list.
+  - **"Looks good"** on each finished thing, with Undo. One tap, or a comment, takes it off the list, and it comes back only for a new round of its own or a changed picture. It is saved apart from the round, so it never sends an unfinished answer. The conversation is told once for everything tapped together, and the message says it is a look, never a go. Answering a question marks nothing beside it. Tests: PL-01 to PL-07, PL-10, PG-11.
+  - **"New version"** on something they saw before, with the agent's own few words in `changed`. Test: PL-08.
+  - **The home page** has "To look at", and Decisions has "Finished work" with everything that has left the list.
+  - **`picks clear-looks`** clears an old backlog once. It shows everything first, writes a list, tells nobody and can be undone. What it clears is marked `cleared`, never as liked. Test: PL-09.
+  - `/_home` rows have `look`, `/data` has `looks`, `GET /_looked` lists everything looked at and `POST /<topic>/looked` marks one thing. What was there before reads the same.
+  - `/_later` refuses "when it's needed" for something that nothing could ever need, or that is needed now. It would have hidden it for good. Test: PH-07.
+
 ## 1.40.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.9.0 lets a project start its page its own way.

@@ -49,6 +49,18 @@ Then:
 2. Run `picks record <topic> --seq=<revision>`. A newer revision, the wrong conversation or a missing delivery stops it. Follow what it says. Do not guess a number.
 3. Act on that revision only. A later edit arrives as its own submission.
 
+### Looks good
+
+A tap on finished work is saved in `answers.json` under `looked`, apart from the round, so it never sends answers the person hasn't finished. Picks waits ten seconds after the last tap in a topic, then tells the conversation once for all of them. An Undo within that time tells nobody. A later one says the thing is open again. The page shows where the message is, and offers Check when nobody can confirm it arrived.
+
+It is a look, never a go. There is no submission to record. `picks record` adds "looks good" to `picks.md` when the round is recorded.
+
+## Clearing an old list, once
+
+A project that ran before Looks good existed can have a long list of finished work the person dealt with long ago. `picks clear-looks` shows what would leave the list and what stays, with the reason for each. Nothing changes until the person agrees and you add `--write`.
+
+It takes what they commented on, and what was already there, with the same pictures, in a round they sent answers for. Anything added or changed since stays, and so does anything Picks can't be sure of. No conversation is told. Each thing is marked `cleared` with the date, which is not a look and not a yes. It writes a list first, and `picks clear-looks --undo=<list>` puts everything on it back. A tap or a comment made since then stays.
+
 ## An unconnected round
 
 Without `connect`, answers save straight to the topic. When the person says they are done, run `picks record <topic>`.

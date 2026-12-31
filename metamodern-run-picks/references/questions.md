@@ -31,13 +31,21 @@ A topic is a folder with `questions.json` and its pictures. `picks new <topic>` 
 | `one` | One choice | At least two options. Each `v` is one letter: `a`, `b`, `c`. |
 | `several` | Any number of choices | At least two options. Each `v` is a short word. |
 | `go` | Permission for one step | `for` names that exact step, starting with a verb: `publish the homepage to the private test address`. The page shows it as "Go means I will ...", and the record keeps it with the answer. No options. `goLabel` and `notYetLabel` change the button words. |
-| `look` | Finished work to see | `pictures` or `items`. No options. |
+| `look` | Finished work to see | `pictures` or `items`. No options. `changed` says what is new since they last saw it, in up to 160 characters. |
 
 Every question has a lasting `id`, its `round`, `kind` and `title`. `why` adds one line of context. `pictures` puts pictures above the options: `{img, caption, alt, maxWidth}`. `calls` lists small things you settled yourself. `layout: "rows"` shows each option as a wide row, which suits wide pictures. `source` works here and on an option too.
 
 An option has `v`, `name`, `img`, `alt`, `words`, and optionally `caption`, `maxWidth`, `source`, `design` and `rec: true` for the one you recommend. A `one` question has at most one recommendation.
 
 Text takes `**bold**` and `[words](https://link)`. Nothing else is read as markup.
+
+## Looks
+
+The person taps Looks good, or writes a comment. Either takes that thing off their list, one thing at a time. Answering a question beside it does not.
+
+It comes back only when there is something new: the same `look` raised to a new `round`, or a picture that shows something else. New words, or the same picture saved again, bring nothing back. So replace a picture only when the work changed, and say what changed in `changed`. The page then shows "New version" with those words. Without them, it only says that it is a new version.
+
+Everything that has left the list stays under Decisions, Finished work.
 
 ## Exploring
 

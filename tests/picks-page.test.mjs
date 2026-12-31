@@ -306,7 +306,7 @@ test("PG-11 finished work looks good in one tap, stays in place with Undo, and c
     await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
     await page.goto(at, { waitUntil: "networkidle" })
     assert.equal(await page.locator("[data-see][data-set=shown]").count(), 0)
-    await page.goto(at + "#decisions", { waitUntil: "networkidle" }); await page.getByRole("button", { name: "Looked at" }).click()
+    await page.goto(at + "#decisions", { waitUntil: "networkidle" }); await page.getByRole("button", { name: "Finished work" }).click()
     await page.locator("[data-seen=cart]").waitFor()
     assert.match(await page.locator("[data-seen=cart]").innerText(), /The cart\s+Looks good/); assert.match(await page.locator("[data-seen=pay]").innerText(), /Larger total/)
     // On the next visit it is under Settled, and a changed picture brings it back with what is new.
