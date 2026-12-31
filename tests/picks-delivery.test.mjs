@@ -580,16 +580,17 @@ test("PD-29 the conversation says at once what it understood, with that exact an
   // A changed answer starts without words. What was said stays with the one before.
   assert.equal((await save(11, 10, { picks: { opening: "b" } })).status, 200)
   assert.deepEqual([(await data()).received, (await rows())[0]], [undefined, said])
-  await send(11); hook(ME)
+  await send(11)
+  assert.deepEqual((await get("/picks/_decisions")).data.decisions.filter(d => d.id === "homepage-hero").map(d => [d.seq, d.delivery, d.received]), [[11, "waiting", undefined]]); hook(ME)
   assert.deepEqual([(await data()).received, (await rows())[0]], [undefined, undefined])
   assert.match((await words("reply homepage-hero", "Got it")).stderr, /Sam sent a newer answer, revision 11/); assert.match((await words("reply homepage-hero --seq=11", "Got it")).stderr, /Revision 11 isn't recorded yet/)
   assert.equal((await words("reply homepage-hero --did", "It is on the test page.")).code, 0)
   assert.equal((await get("/picks/homepage-hero/round/1?seq=10")).data.received.did.text, "It is on the test page.")
   assert.match(last(await words("record homepage-hero --seq=11 --reply", "Got it: B.")), /^Now say the same in this conversation, before you start\.$/)
   assert.equal((await data()).received.reply.text, "Got it: B.")
-  const decided = async () => (await get("/picks/_decisions")).data.decisions.filter(d => d.id === "homepage-hero"), one = (await decided())[0]; assert.deepEqual([one.seq, one.received], [11, (await data()).received])
+  const decided = async () => (await get("/picks/_decisions")).data.decisions.filter(d => d.id === "homepage-hero"), one = (await decided())[0]; assert.deepEqual([one.seq, one.received, one.delivery], [11, (await data()).received, "recorded"])
   const file = path.join(topic, "answers.json"), kept = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...kept, canceled: { "round:1": "2026-12-30T10:00:00.000Z" } }))
-  assert.deepEqual([(await decided()).filter(d => d.canceled).map(d => d.received), (await data()).received, (await rows())[0]], [[undefined], undefined, undefined], "something let go of has none")
+  assert.deepEqual([(await decided()).filter(d => d.canceled).map(d => d.received ?? d.delivery), (await data()).received, (await rows())[0]], [[undefined], undefined, undefined], "something let go of has none")
 })
 
 test("PD-30 recording again keeps the first time and the words, and a topic nobody connected is only reminded", async () => {
