@@ -28,7 +28,7 @@ import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { commentPrints, lookRows, lookedAt, lookedBefore, looksNow, marksFor, printOf, samePrint, tellerFor, toLook, nameless } from './looks.mjs';
+import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -152,7 +152,7 @@ export function site(project) {
   const writeAnswers = (id, dir, change) => enqueue(id, dir, async () => {
     const file = path.join(dir, 'answers.json'), set = await readJSON(path.join(dir, 'questions.json'));
     const was = await delivery.withDraft(id, set, await savedAnswers(dir));
-    const next = await change(was, set, () => saveFile(file, was));
+    const next = await change(was, set, (next = was) => saveFile(file, next));
     if (next === was) return null;
     const round = set.round ?? 1, draft = await delivery.draftFile(id, round);
     // Answering again takes back what was let go. A draft is private, so that part is saved on its own.
@@ -170,6 +170,8 @@ export function site(project) {
     const found = topic(id);
     return found ? enqueue(id, found.dir, async () => work({ home: found.home, set: await readJSON(path.join(found.dir, 'questions.json')), answers: await savedAnswers(found.dir) })) : work(null);
   });
+  /** Changes when a picture of finished work in this round does, so an open page draws it again. */
+  const shownStamp = (home, set) => looksNow(set).flatMap(q => [...picturesOf(q).keys()]).map(img => { const file = pictureFile(home, img); return `${img}=${(file && pictureStamp(file)) ?? ''}`; }).join();
   /** Each finished thing in this round: its print, whether it was looked at, and where the message about it is. */
   async function looksOf(id, home, set, answers) {
     const all = await Promise.all(looksNow(set).map(async q => {
@@ -194,12 +196,11 @@ export function site(project) {
       // What is saved always names one picture. While it can't be read, such as on a drive that isn't here, the one the page showed is meant.
       const good = body.to === 'good', meant = nameless(print) ? body.print : print;
       if (good ? !samePrint(body.print, print) || body.print !== meant || nameless(meant) : !samePrint(body.print, print)) return refuse(good && nameless(print) && nameless(body.print) ? 'Its picture can’t be opened right now.' : 'This changed since. Look at it again first.');
-      const { [q.id]: _, ...others } = kept.looked ?? {};
-      if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was && was.how !== 'comment') {
-        const looked = good ? { ...others, [q.id]: { print: meant, at: new Date().toISOString(), how: 'good' } } : others, { looked: __, ...rest } = kept;
+      if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was && !['comment', 'open'].includes(was.how)) {
+        const at = new Date().toISOString(), older = quietMark(was) ? own(was) : null, looked = { ...kept.looked, [q.id]: good ? { print: meant, at, how: 'good' } : { print: meant, at, how: 'open', ...(older && { was: older }) } };
         // The wish to tell comes first. After a stop between the two it finds nothing new, and nothing is lost.
         if (good || was.how === 'good') await teller.touch(id, round);
-        await saveFile(path.join(dir, 'answers.json'), { ...rest, set: id, rounds: kept.rounds ?? {}, ...(Object.keys(looked).length && { looked }) });
+        await saveFile(path.join(dir, 'answers.json'), { ...kept, set: id, rounds: kept.rounds ?? {}, looked });
       }
       const after = await now(true);
       return { ...after, ...after.looks[q.id], ...(!good && { sent }) };
@@ -249,11 +250,11 @@ export function site(project) {
     if (cached?.key !== key) {
       const [set, answers] = await Promise.all([readJSON(file), savedAnswers(dir)]), round = set.round ?? 1, saved = answers.rounds?.[round];
       cached = { key, seq: saved?.seq, said: !!saved && hasFeedback(saved), canceled: !!canceledAt(answers, roundKey(round)),
-        looks: looksNow(set).map(q => ({ q, marks: marksFor(q, answers) })),
+        looks: looksIn(set, answers),
         row: { id, title: set.title ?? id, round, date: set.date ?? '', open: openQuestions(set, answers).length, done: !!set.done, parked: set.parked ?? null, ...homeRow(set, answers) } };
       rows.set(id, cached);
     }
-    const quiet = cached.row.done || cached.row.parked || cached.canceled, row = { ...cached.row, look: quiet ? 0 : await toLook(home, cached.looks) }, first = await delivery.requestInfo(id, row, cached.seq);
+    const quiet = cached.row.done || cached.row.parked || cached.canceled, row = { ...cached.row, ...(quiet ? { look: 0, lookAgain: 0 } : await toLook(home, cached.looks)) }, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
     // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
     if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: codexLink(first),
@@ -262,7 +263,7 @@ export function site(project) {
     // A canceled draft is not an answer, so nothing here may read as one.
     const answers = canceledAt(kept, roundKey(row.round)) ? kept : await delivery.withDraft(id, set, kept), current = answers.rounds?.[row.round];
     const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
-    return { ...row, ...homeRow(set, answers), look: quiet ? 0 : await toLook(home, looksNow(set).map(q => ({ q, marks: marksFor(q, answers) }))), open: openQuestions(set, answers).length, requester: from?.name, threadId: codexLink(from),
+    return { ...row, ...homeRow(set, answers), ...(quiet ? {} : await toLook(home, looksIn(set, answers))), open: openQuestions(set, answers).length, requester: from?.name, threadId: codexLink(from),
       delivery: from?.delivery, detail: from?.detail, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
   }
 
@@ -412,7 +413,7 @@ export function site(project) {
       if (rest.length) return send(res, 404, 'Not found');
       if (what === 'stamp' && get) {
         const now = stamp(), [set, answers] = await load(), seq = answers.rounds?.[set.round ?? 1]?.seq ?? 0;
-        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), recipient: await delivery.destination(id, set, seq) });
+        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), shown: shownStamp(home, set), recipient: await delivery.destination(id, set, seq) });
       }
       if (['data', 'history'].includes(what) && get) {
         const now = stamp(), [set, answers] = await load(), data = pageData(dir, set, answers, what === 'history');
@@ -427,7 +428,7 @@ export function site(project) {
           if (size?.every(n => n > 0 && n <= 20000)) sizes[img] = size;
         }));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, looks: await looksOf(id, home, set, answers), pictures, sizes, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), pictures, sizes, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
@@ -461,8 +462,12 @@ export function site(project) {
           if (body.round !== (set.round ?? 1) || !saved || !Number.isSafeInteger(body.seq) || saved.seq !== body.seq || body.stamp !== stamp()) return was;
           const recipient = await delivery.destination(id, set, body.seq), source = revisitsHistory(set, saved) ? readQuestions(dir, set) : set;
           if (!recipient || !hasFeedback(saved) || comparisonProblem(source, saved) || canceledAt(was, roundKey(body.round))) return was;
-          if (!recipient.delivery) await publish();
-          delivered = await delivery.deliver(id, source, saved, body.mode);
+          // Finished work that was on the page goes with the first send of an answer, in the same save. When that fails, nothing went, and the next
+          // try does both. A repeat never takes back what they put back since.
+          const marks = recipient.delivery ? {} : await sentWith(home, set, was, saved, body.prints), took = Object.keys(marks).length > 0;
+          if (!recipient.delivery) await publish(took ? { ...was, looked: { ...was.looked, ...marks } } : was);
+          try { delivered = await delivery.deliver(id, source, saved, body.mode); }
+          finally { if (took && !delivered) await publish().catch(() => {}); }
           return was;
         });
         return json(res, delivered ? 200 : 409, { delivery: delivered });

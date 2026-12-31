@@ -98,7 +98,8 @@ What each answer means:
 
 - Only a submission or the person's own words in the conversation are a decision. A saved draft, an open count or your recommendation is not.
 - **Looks good is never a go.** It never publishes, releases, joins or sends anything, and it answers no question. It says one shown thing is fine as it is. A step that needs a yes still needs a `go`. When it comes by itself, there is nothing to record or reply to: go on with what was already agreed. If they take it back, a message says the thing is open again.
-- Something marked **cleared** left the list in a one-time clearing of an old backlog. The person never said it looks good, so never report it as looked at, liked or approved.
+- **Finished work beside a question leaves the list with the answer.** It is marked `answered`, shown as "Sent with your answer". Something marked **cleared** left in a one-time clearing of an old backlog. In both cases the person never said it looks good, so never report it as looked at, liked or approved.
+- Put notes such as what you checked, or what differs from the picture they picked, in the question's own `why` or `items`. They are not finished work to look at.
 - Never edit `answers.json`, `history/` or a submission. Never delete an answered question. Never move a topic back a round.
 - Never connect or record another conversation's round to get its link.
 - Record a decision once. If the person says it in the conversation, write it in the decision log with the date and their words, and close the matching question with a new round.

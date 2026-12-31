@@ -234,10 +234,72 @@ test("PL-09 the one clearing takes only what they dealt with, tells nobody, is n
   assert.equal(later.code, 0, later.stderr); assert.doesNotMatch(later.stdout + await fs.readFile(path.join(topic, "picks.md"), "utf8"), /looks good/i)
 })
 
-test("PL-10 answering a question marks nothing beside it", async () => {
-  await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: 0, seq: 10, picks: { color: "a" } })
-  await post(port, "/picks/sheet/send", { round: 1, seq: 10, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled()
-  assert.equal((await row()).look, 2); assert.deepEqual((await get("_looked")).rows, [])
+const answer = (seq, before, body = { picks: { color: "a" } }) => post(port, "/picks/sheet/answers", { round: 1, expectedSeq: before, seq, ...body })
+const prints = async () => Object.fromEntries(Object.entries(await looks()).map(([id, l]) => [id, l.print]))
+const sendIt = async (seq, more = {}) => { const reply = await post(port, "/picks/sheet/send", { round: 1, seq, stamp: (await get("sheet/data")).stamp, mode: "steer", prints: await prints(), ...more }); await server.pages.delivery.settled(); return reply }
+
+test("PL-10 finished work leaves the list with the answer it was beside, never as liked, and nobody hears more than the answer", async () => {
+  await answer(10, 0); assert.equal((await row()).look, 2, "a saved draft clears nothing")
+  assert.equal((await sendIt(10)).status, 200)
+  const { cart, pay } = await looks(), rows = (await get("_looked")).rows
+  assert.deepEqual([(await row()).look, cart.looked.how, pay.looked.how, cart.telling, cart.before], [0, "answered", "answered", null, null])
+  assert.deepEqual(rows.map(r => r.how), ["answered", "answered"]); assert.ok(Date.now() - Date.parse(cart.looked.at) < 60_000)
+  const sent = (await told()).length; await beat(); assert.equal((await told()).length, sent)
+  const record = await run(mine, root, "record", "sheet", "--seq=10", "--no-log")
+  assert.equal(record.code, 0, record.stderr); assert.doesNotMatch(record.stdout + await fs.readFile(path.join(topic, "picks.md"), "utf8"), /looks good/i)
+  // A new picture brings it back, and it is not called a new version of something they looked at.
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green"))
+  assert.deepEqual([(await row()).look, (await row()).lookAgain, (await looks()).cart.before], [1, 0, null])
+  // Put back by hand, silently. Changing the answer leaves the rest off, and a repeat of the same send takes nothing back.
+  assert.equal((await tap("pay", "back")).data.sent, false); assert.equal((await row()).look, 2)
+  await sendIt(10, { mode: "again" }); assert.equal((await row()).look, 2)
+  // Put back on purpose, so a changed answer doesn't take it again, and neither does the clearing. A new picture starts fresh.
+  await answer(20, 10, { picks: { color: "b" } }); await sendIt(20)
+  assert.deepEqual([(await looks()).cart.looked.how, (await looks()).pay.looked, (await row()).look], ["answered", null, 1])
+  assert.match((await run(sandbox.env, root, "clear-looks")).stdout, /Paying: put back by hand/)
+  await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); await answer(30, 20); await sendIt(30)
+  assert.equal((await looks()).pay.looked.how, "answered")
+  await beat(); assert.equal((await told()).filter(c => /looked at finished/.test(c.message)).length, 0)
+})
+
+test("PL-18 a send whose save fails sends nothing, and the next try does all of it", async () => {
+  await answer(10, 0); const real = fs.rename; let failed = 0
+  fs.rename = async (from, to) => { if (String(to).endsWith("sheet/answers.json") && !failed++) throw Object.assign(Error("No space"), { code: "ENOSPC" }); return real(from, to) }
+  syncBuiltinESMExports()
+  try { assert.equal((await sendIt(10)).status, 500) } finally { fs.rename = real; syncBuiltinESMExports() }
+  assert.deepEqual([failed, (await told()).length, (await row()).look], [1, 0, 2])
+  assert.equal((await sendIt(10)).status, 200)
+  assert.deepEqual([(await told()).length, (await row()).look, (await looks()).pay.looked.how], [1, 0, "answered"])
+})
+
+test("PL-16 only what was on the page goes with an answer, as it was, and only with an answer", async () => {
+  // Only finished work in it was commented on: no question was answered.
+  await answer(10, 0, { notes: { cart: "Wider" } }); await sendIt(10)
+  assert.deepEqual([(await looks()).cart.looked.how, (await looks()).pay.looked], ["comment", null])
+  // A page that doesn't say what it showed marks nothing.
+  await answer(20, 10); await sendIt(20, { prints: undefined }); assert.equal((await looks()).pay.looked, null)
+  // Replaced after the page showed it, and one more added since. An own look stays its own.
+  const { pay } = await prints(), set = await read(); await tap("cart")
+  await write({ ...set, questions: [...set.questions, { id: "more", round: 1, kind: "look", title: "More", items: ["x"] }] }); await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy"))
+  await answer(30, 20, { picks: { color: "b" } }); await sendIt(30, { prints: { cart: (await prints()).cart, pay } })
+  const now = await looks(); assert.deepEqual([now.cart.looked.how, now.pay.looked, now.more.looked], ["good", null, null])
+})
+
+test("PL-17 an answer nobody can confirm still takes them off, an older liking is kept under it, and rows say what was seen before", async () => {
+  await tap("cart"); await beat(); const liked = (await read("answers")).looked.cart
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("green"))
+  assert.deepEqual([(await row()).look, (await row()).lookAgain, (await looks()).cart.before.how], [2, 1, "good"])
+  await live({ mute: true }); await answer(10, 0); await sendIt(10); await live()
+  assert.equal((await get("sheet/data")).recipient.delivery, "unconfirmed")
+  assert.deepEqual([(await row()).look, (await row()).lookAgain, (await looks()).cart.looked.how], [0, 0, "answered"])
+  const before = (await told()).length; await tap("cart", "back"); await tap("pay", "back"); await beat()
+  assert.deepEqual([(await read("answers")).looked.cart.was, (await row()).lookAgain, (await told()).length], [liked, 1, before], "what they liked before is still known, and it is no news")
+  // Liked, told, taken back, and an answer sent before that was told: they hear of it all the same.
+  await tap("pay"); await beat(); await tap("pay", "back"); await answer(20, 10, { picks: { color: "b" } }); await sendIt(20); await beat()
+  assert.match((await told()).map(c => c.message).filter(m => /looked at finished/.test(m)).at(-1), /took "Looks good" back: "Paying"/); assert.equal((await looks()).pay.looked, null, "taken back on purpose, so it stays")
+  // An open page hears of a replaced picture.
+  const { shown } = await get("sheet/stamp"); assert.equal((await get("sheet/data")).shown, shown)
+  await fs.writeFile(path.join(topic, "img/cart.svg"), svg("orange")); assert.notEqual((await get("sheet/stamp")).shown, shown)
 })
 
 test("PL-11 news that still waits is replaced, so what they said last is what arrives last", async () => {
@@ -327,9 +389,19 @@ test("PL-15 a picture that can't be read never stands for every later one, and a
   await beat(); const before = (await told()).length
   await fs.writeFile(cart, svg("green")); assert.equal((await row()).look, 2)
   // Liked before, replaced, then cleared. Another tap in the topic goes out, and says nothing about the cleared one.
-  const data = await read("answers"); data.looked.cart = { print: (await looks()).cart.print, at: new Date().toISOString(), how: "cleared" }; await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(data))
+  // As version 0.10.0 saved it.
+  const data = await read("answers"); data.looked.cart = { print: (await looks()).cart.print, at: new Date().toISOString(), how: "cleared" };
+  await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(data))
   await tap("pay"); await beat()
   const all = await told()
   assert.equal(all.length, before + 1); assert.match(all.at(-1).message, /Paying/); assert.doesNotMatch(all.at(-1).message, /The cart|Open again/)
   assert.equal((await looks()).cart.telling, null)
+  // Covered by an answer, put back, and cleared again: what 0.10.0 didn't write down stays unknown.
+  const news = async () => (await told()).filter(c => /took "Looks good" back/.test(c.message)).length, none = await news()
+  await fs.writeFile(cart, svg("gold")); await answer(20, 10, { picks: { color: "b" } }); await sendIt(20); assert.equal((await looks()).cart.looked.how, "answered")
+  await tap("cart", "back"); assert.equal((await read("answers")).looked.cart.was.how, "unknown")
+  await tap("pay", "back"); await tap("pay"); await beat(); assert.equal(await news(), none)
+  // Taken back just before a clearing of today's version: that is still news.
+  await tap("pay", "back"); const now = await read("answers"); now.looked.pay = { ...now.looked.pay, how: "cleared", was: null }; await fs.writeFile(path.join(topic, "answers.json"), JSON.stringify(now)); await beat()
+  assert.match((await told()).at(-1).message, /took "Looks good" back: "Paying"/)
 })

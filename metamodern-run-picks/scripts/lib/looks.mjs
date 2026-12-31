@@ -1,7 +1,9 @@
 /** Finished work the person was shown: whether they have looked at it, and telling the conversation that they liked it.
  * A comment marks a thing as looked at in the round's own save. "Looks good" is kept beside the rounds, in answers.json under `looked`,
  * so one tap never sends answers the person has not finished. It is never a go for anything.
- * `how` is good, comment, or cleared: the one clearing of an old list (clear.mjs), which is never a sign that the person liked it.
+ * `how` is good, comment, answered (it was on the page when they sent an answer to a question beside it), or cleared (the one clearing of an
+ * old list, clear.mjs). The last two are never a sign that the person liked it. `was` is the older mark such a quiet one took the place of.
+ * `open` was put back by hand. It waits for a look of its own, and no answer or clearing takes it along until its picture or round changes.
  *   answers.json   looked: { <question>: { print, at, how } }     rounds.<n>.prints: { <question>: print }
  *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, was, message }] } */
 import { createHash } from 'node:crypto';
@@ -40,29 +42,51 @@ export function samePrint(a, b) {
 /** The finished work in the round on the page now. */
 export const looksNow = set => (set.questions ?? []).filter(q => q.kind === 'look' && !q.replacedBy && (q.round ?? 1) === (set.round ?? 1));
 /** Everything that says someone looked at it, newest first, with the print it had then. */
+/** A mark nobody made by looking: it takes a thing off the list and says nothing else. */
+export const quiet = mark => ['cleared', 'answered'].includes(mark?.how);
+/** What they last said about it themselves, under a quiet mark or a hand that put it back. Version 0.10.0 cleared without writing that down, so
+ * then it is unknown, and stays so under whatever covers it. */
+export const own = mark => (mark?.how === 'cleared' && !('was' in mark) ? { how: 'unknown', at: mark.at } : quiet(mark) || mark?.how === 'open' ? mark.was ?? null : mark ?? null);
+/** Whether they put this very version back by hand. */
+export const putBack = (mark, print) => mark?.how === 'open' && samePrint(mark.print, print);
 export function marksFor(q, answers) {
   const mark = answers?.looked?.[q.id], said = Object.values(answers?.rounds ?? {}).filter(rd => answered(q, rd) && rd.prints?.[q.id]).map(rd => ({ print: rd.prints[q.id], at: rd.savedAt, how: 'comment' }));
-  return [...(mark ? [mark] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return [...(mark && mark.how !== 'open' ? [mark] : []), ...(mark?.was?.print ? [mark.was] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 export const lookedAt = (q, answers, print) => { const it = marksFor(q, answers).find(m => samePrint(m.print, print)); return it ? { at: it.at, how: it.how } : null; };
-/** The last time the person looked at an earlier version of this, or null. Something cleared was not looked at, but a comment from then was. */
+/** The last time the person looked at an earlier version of this, or null. Something cleared or sent with an answer was not looked at, but a comment from then was. */
 export function lookedBefore(q, set, answers, print) {
-  const rounds = Object.entries(answers?.rounds ?? {}), cleared = answers?.looked?.[q.id]?.how === 'cleared' && !samePrint(answers.looked[q.id].print, print);
-  const was = marksFor(q, answers).filter(m => m.how !== 'cleared' && !samePrint(m.print, print));
+  const rounds = Object.entries(answers?.rounds ?? {}), cleared = quiet(answers?.looked?.[q.id]) && !samePrint(answers.looked[q.id].print, print);
+  const was = marksFor(q, answers).filter(m => !quiet(m) && !samePrint(m.print, print));
   // A comment from before prints were kept was on an earlier version when it's from an earlier round.
   for (const [r, rd] of rounds) if (answered(q, rd) && rd.savedAt && !rd.prints?.[q.id] && (Number(r) < (q.round ?? 1) || cleared)) was.push({ at: rd.savedAt, how: 'comment' });
   // It may have had another id then.
   for (const old of (set.questions ?? []).filter(o => o.kind === 'look' && o.replacedBy === q.id)) {
-    was.push(...marksFor(old, answers).filter(m => m.how !== 'cleared'));
+    was.push(...marksFor(old, answers).filter(m => !quiet(m)));
     for (const [, rd] of rounds) if (answered(old, rd) && rd.savedAt) was.push({ at: rd.savedAt, how: 'comment' });
   }
   const [last] = was.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return last ? { at: last.at, how: last.how } : null;
 }
-/** How many still wait for a look. `looks` is [{ q, marks }], so a list row can keep it without the topic. Pictures are read only where there is a mark. */
+/** How many still wait for a look, and how many of those were looked at in an earlier version. `looks` is [{ q, marks, before }], so a list row can
+ * keep it without the topic. Pictures are read only where there is a mark. */
 export async function toLook(home, looks) {
-  const open = await Promise.all(looks.map(async ({ q, marks }) => { if (!marks.length) return true; const print = await printOf(home, q); return !marks.some(m => samePrint(m.print, print)); }));
-  return open.filter(Boolean).length;
+  const each = await Promise.all(looks.map(async ({ q, marks, before }) => { const print = marks.length ? await printOf(home, q) : undefined; return marks.some(m => samePrint(m.print, print)) ? null : { again: !!before(print) }; }));
+  const open = each.filter(Boolean);
+  return { look: open.length, lookAgain: open.filter(o => o.again).length };
+}
+/** What toLook needs from one topic. */
+export const looksIn = (set, answers) => looksNow(set).map(q => ({ q, marks: marksFor(q, answers), before: print => lookedBefore(q, set, answers, print) }));
+/** The finished work that leaves the list with an answer: what was on the page beside a question they answered, as it still is. `seen` is what
+ * the page showed. Something looked at by itself, changed since, or not shown stays as it is. Nobody is told, and it never says they liked it. */
+export async function sentWith(home, set, answers, saved, seen) {
+  if (!seen || !(set.questions ?? []).some(q => q.kind !== 'look' && answered(q, saved))) return {};
+  const marks = {}, at = new Date().toISOString();
+  for (const q of looksNow(set)) {
+    const print = await printOf(home, q), was = answers.looked?.[q.id], older = own(was);
+    if (!nameless(print) && seen[q.id] === print && !putBack(was, print) && !lookedAt(q, answers, print)) marks[q.id] = { print, at, how: 'answered', ...(older && { was: older }) };
+  }
+  return marks;
 }
 /** The prints a round's comments were made on. One that did not change keeps the print it had. `seen` is what the page showed: a picture can be
  * replaced while someone writes, and then the comment is on the old one, so the thing stays on the list. */
@@ -94,9 +118,9 @@ export function tellerFor(project, delivery, inTopic) {
   const read = async (id, round) => { try { return JSON.parse(await readFile(fileOf(id, round), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
   const save = async (id, round, data) => { const file = fileOf(id, round); await mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); await rename(file + '.tmp', file); };
   const clock = () => new Date().toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const liked = (answers, q) => (answers.looked?.[q.id]?.how === 'good' ? answers.looked[q.id].print : null);
-  // A clearing is no news: they took nothing back.
-  const differs = (kept, answers, q) => answers.looked?.[q.id]?.how !== 'cleared' && (kept?.told?.[q.id] ?? null) !== liked(answers, q);
+  // A quiet mark is no news by itself. What they said before it still is: a liking it covers holds, and one taken back is still told.
+  const liked = (answers, q) => { const mark = own(answers.looked?.[q.id]); return mark?.how === 'good' ? mark.print : null; };
+  const differs = (kept, answers, q) => own(answers.looked?.[q.id])?.how !== 'unknown' && (kept?.told?.[q.id] ?? null) !== liked(answers, q);
 
   /** Something was tapped or undone. Call it in the topic's queue. */
   async function touch(id, round) {
@@ -170,7 +194,7 @@ export function tellerFor(project, delivery, inTopic) {
   /** Where the message about one thing is: soon, sent, waiting, unconfirmed, or null when there is nothing to tell or nobody to tell it to. */
   async function telling(id, round, q, answers, kept) {
     kept ??= await read(id, round);
-    if (!kept || answers.looked?.[q.id]?.how === 'cleared') return null;
+    if (!kept || quiet(answers.looked?.[q.id])) return null;
     if (kept.due && differs(kept, answers, q)) return kept.due + 10_000 > Date.now() ? 'soon' : 'waiting';
     const last = kept.sends.findLast(s => s.good.includes(q.id) || s.back.includes(q.id));
     if (!last) return null;

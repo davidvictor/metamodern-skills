@@ -53,7 +53,7 @@ Then:
 
 A tap on finished work is saved in `answers.json` under `looked`, apart from the round, so it never sends answers the person hasn't finished. Picks waits ten seconds after the last tap in a topic, then tells the conversation once for all of them. An Undo within that time tells nobody. A later one says the thing is open again. The page shows where the message is, and offers Check when nobody can confirm it arrived.
 
-It is a look, never a go. There is no submission to record. `picks record` adds "looks good" to `picks.md` when the round is recorded.
+It is a look, never a go. There is no submission to record. Finished work that left with an answer is marked `answered` and brings no message of its own, because the answer already told the conversation. `picks record` adds "looks good" to `picks.md` when the round is recorded.
 
 ## Clearing an old list, once
 

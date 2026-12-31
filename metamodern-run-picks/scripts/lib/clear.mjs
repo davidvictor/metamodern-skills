@@ -6,7 +6,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promi
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { exclusive } from './history.mjs';
-import { looksNow, lookedAt, printOf, nameless } from './looks.mjs';
+import { looksNow, lookedAt, own, printOf, nameless, putBack } from './looks.mjs';
 import { findTopics } from './project.mjs';
 import { pictureFile } from './routes.mjs';
 import { answered, canceledAt, hasFeedback, picturesOf, roundKey } from './rules.mjs';
@@ -46,7 +46,7 @@ async function plan(project, { id, home, dir }) {
   if (!sent.length && saved?.savedAt && hasFeedback(saved) && (await stat(path.join(dir, 'questions.json'))).mtimeMs <= Date.parse(saved.savedAt)) sent.push({ at: Date.parse(saved.savedAt), questions: set.questions });
   for (const q of looksNow(set)) {
     const print = await printOf(home, q);
-    if (!lookedAt(q, answers, print)) items.push({ question: q.id, title: q.title, print, ...await verdict(home, q, answers, sent, round, print) });
+    if (!lookedAt(q, answers, print)) items.push({ question: q.id, title: q.title, print, ...putBack(answers.looked?.[q.id], print) ? { keep: 'put back by hand' } : await verdict(home, q, answers, sent, round, print) });
   }
   return items.length ? { id, title: set.title ?? id, answers, items } : null;
 }
@@ -76,7 +76,7 @@ export async function clearLooks(project, { write = false, only } = {}) {
     const mark = clear.filter(i => listed.some(l => l.question === i.question && l.print === i.print) && isDeepStrictEqual(now.answers.looked?.[i.question], go.find(t => t.topic === topic).answers.looked?.[i.question]));
     if (!mark.length) return;
     done += mark.length;
-    await save(path.join(topic.dir, 'answers.json'), { ...now.answers, looked: { ...now.answers.looked, ...Object.fromEntries(mark.map(i => [i.question, { print: i.print, at, how: 'cleared' }])) } }, 0o600);
+    await save(path.join(topic.dir, 'answers.json'), { ...now.answers, looked: { ...now.answers.looked, ...Object.fromEntries(mark.map(i => [i.question, { print: i.print, at, how: 'cleared', was: own(now.answers.looked?.[i.question]) }])) } }, 0o600);
   });
   console.log(`\nCleared ${done}. Nobody was told.`);
   return { go, stay, unsure, list };

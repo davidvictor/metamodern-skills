@@ -368,3 +368,35 @@ test("PG-11 finished work looks good in one tap, stays in place with Undo, and c
     assert.equal((await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "shown").look, 2)
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })
+
+test("PG-12 an answer takes the finished work beside it along, each can be put back, and an open page sees a replaced picture", async t => {
+  if (!need(t)) return
+  const topic = path.join(root, "picks/beside"), was = { ...process.env }, pic = color => `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="${color}"/></svg>`
+  await fs.mkdir(path.join(topic, "img"), { recursive: true })
+  for (const name of ["dark", "tablet"]) await fs.writeFile(path.join(topic, `img/${name}.svg`), pic("teal"))
+  const look = (id, title) => ({ id, round: 1, kind: "look", title, pictures: [{ img: `img/${id}.svg`, alt: title }] })
+  await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify({ title: "The cart", round: 1, waiting: [], questions: [{ id: "size", round: 1, kind: "one", title: "Which size?", options: [{ v: "a", name: "Small" }, { v: "b", name: "Large" }] }, look("dark", "In Dark"), look("tablet", "On a tablet")] }))
+  assert.equal((await run({ ...env, CLAUDE_CODE_SESSION_ID: ME }, root, "connect", "beside", "Cart")).code, 0); await run(env, root, "stop")
+  await sandbox.live({ claude: [{ sessionId: ME, name: "shop", status: "idle", pid: 1 }] })
+  Object.assign(process.env, sandbox.env, { HOME: process.env.HOME })
+  const server = await startServer(loadProject(root), { quiet: true, port: 0 }), here = await launch(root), at = `http://localhost:${server.port}/picks`
+  try {
+    const page = await (await here.newContext({ viewport: { width: 390, height: 844 } })).newPage(), dark = page.locator("#q-dark"), left = async () => (await (await fetch(at + "/_home")).json()).rows.find(r => r.id === "beside").look
+    await page.goto(at + "/beside", { waitUntil: "networkidle" })
+    // Replaced while the page is open: it draws the new one by itself.
+    const src = await dark.locator("img").first().getAttribute("src"); await fs.writeFile(path.join(topic, "img/dark.svg"), pic("navy"))
+    await page.waitForFunction(was => document.querySelector("#q-dark img").getAttribute("src") !== was, src)
+    await page.locator('#q-size [data-opt="a"] [data-stance="pick"]').click(); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor(); assert.equal(await left(), 2)
+    await page.locator("[data-send]").first().click(); await dark.getByText("Sent with your answer").waitFor({ timeout: 15_000 })
+    if (process.env.PICKS_SHOTS) await page.screenshot({ path: process.env.PICKS_SHOTS + "/answered-phone.png", fullPage: true })
+    assert.equal(await left(), 0); await dark.locator("[data-look-undo]").click(); await dark.locator("[data-look-good]").waitFor(); assert.equal(await left(), 1)
+    await page.goto(at + "#decisions", { waitUntil: "networkidle" }); await page.getByRole("button", { name: "Finished work" }).click()
+    assert.match(await page.locator("a[data-seen=tablet]", { hasText: "On a tablet" }).innerText(), /Sent with your answer · The cart/)
+    await page.goto(at + "/beside", { waitUntil: "networkidle" }); await page.locator("details.settled summary").click()
+    assert.match(await page.locator("details.settled").innerText(), /On a tablet\s+Sent with your answer\s+Put back/)
+    // A changed answer: what had left stays under Settled, and what was put back by hand stays here.
+    await page.locator('#q-size [data-opt="b"] [data-stance="pick"]').click(); await page.locator("[data-status]", { hasText: /^Saved/ }).waitFor()
+    const sent = page.waitForResponse(r => r.url().endsWith("/send")); await page.locator("[data-send]").first().click(); assert.equal((await sent).status(), 200); await page.waitForTimeout(300)
+    assert.deepEqual([await page.locator("#q-tablet").count(), await dark.locator("[data-look-good]").count(), await left()], [0, 1, 1])
+  } finally { server.close(); await here.close(); for (const key of Object.keys(process.env)) if (!(key in was)) delete process.env[key]; Object.assign(process.env, was) }
+})
