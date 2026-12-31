@@ -3,12 +3,12 @@
 ## 1.44.0 — 2026-12-31
 
 - `metamodern-run-picks` 0.13.0: prototypes to play with, and a way to take anything off the list.
-  - **Prototypes.** `references/prototypes.md` says when to make one, how, and how to show it. "Make this a prototype" is enough to ask. `picks prototype <folder>` packs an HTML prototype into one sealed file, tries it on every device in Chrome's and Safari's engines, and puts it into a topic. `assets/prototype` has the motion kit, a plain player and an example.
-  - **In a question.** `play` (`play/1`) and `try` on an option. `picks check` refuses them until the project has `"play": true`. `/<topic>/play/<question>` gives out the exact file as a download, also by the phone's rule. `/data` has `plays` and `keepsTried`. Tests: PY-04, PY-05.
+  - **Prototypes.** `references/prototypes.md` says when to make one, how, and how to show it. "Make this a prototype" is enough to ask. `picks prototype <folder>` packs an HTML prototype into one sealed file, tries it on every device in Chrome's and Safari's engines, taps every version all over, and puts it into a topic. `assets/prototype` has the motion kit, a plain player and an example.
+  - **In a question.** `play` (`play/1`) and `try` on an option. `picks check` refuses them until the project has `"play": true`. `/<topic>/play/<question>` gives out the exact file as a download, also by the phone's rule. `/data` has `plays` and `keepsTried`. Tests: PY-04, PY-05, PY-07, PY-08.
   - **The settings go with the answer,** in `tried`, for the options they picked, kept going or wrote about, and the record says them in words. A changed prototype never costs an answer. Picks' own page shows them and can leave them out. Tests: PY-01 to PY-03.
   - **Finished work can be removed.** `/looked` takes `to: "removed"` with `prints`, for one thing or several. It is a mark of its own, never a liking, nobody is told, and a new version comes up again. Test: PL-19.
   - **`/cancel` refuses when something changed since,** with `expectedSeq`, `stamp` and `expectedCanceled`. Finished work beside a canceled answer stays on the list. Test: PL-20.
-  - **Remove, on Picks' own page.** It is last in the dots of everything on the list, also finished work, in red, and asks first. It takes the place of Cancel. Tests: PV-10, PV-17.
+  - **Remove, on Picks' own page.** It is last in the dots of everything on the list, also finished work, in red, and asks first. It takes the place of Cancel. The box asks about exactly what is there when it opens, and removes that or nothing. Tests: PV-10, PV-17, PV-18, PG-10.
   - `outside` on a topic says that its folder really lies outside the project, through a link. Test: PY-06.
 
 ## 1.43.1 — 2026-12-30

@@ -19,9 +19,10 @@ Never for layout, color or words. Those are pictures. Never more than one moment
 1. **Settle the moment.** Write the question, the versions, one line on what to try in each, and at most four settings. A setting is only for something nobody is sure of yet, named by what it does: "Bounce", not "Damping".
 2. **Copy the example.** `assets/prototype/example/` in this skill has every part. Name the folder for its round, such as `r2-sheet`. Keep it with your work, not in the topic.
    - `recipe.mjs` gives back `{ play, html }`. It gets `screen(file, name)`, which turns an Elyx screen into HTML in Light and Dark, `font(…)`, which trims a font to the letters used, `picture(file)`, which makes one small, and `kit`. Without Elyx, write the HTML by hand.
+   - `play` in the recipe also holds what the page from a link shows: `title`, `question`, `note`, `version` and `answer`, which says where to answer. Always give `answer`, because that page can't take one itself. `kind` is `one` or `several`. None of these go into the question.
    - `piece.css` has what a drawing can't say: how it fills other sizes, and what lies over what.
-   - `piece.js` has the one moment. This is the real work. The kit brings springs, drags, throws and the messages. Layers keep their Elyx names as `data-name`.
-3. **Pack and try it:** `picks prototype <folder>`. It stops when anything points outside the file. Then it opens the prototype sealed, on every device, in both looks and every version, in Chrome's and Safari's engines: nothing breaks, nothing is asked of the network, nothing is wider than the screen.
+   - `piece.js` has the one moment. This is the real work. The kit brings springs, drags, throws and the messages. Layers keep their Elyx names as `data-name`. The first `set` arrives at the start: show that state without moving to it.
+3. **Pack and try it:** `picks prototype <folder>`. It stops when anything points outside the file. Then it opens the prototype sealed, on every device, in both looks and every version, in Chrome's and Safari's engines: nothing breaks, also when it is tapped all over, nothing is asked of the network, nothing is wider than the screen. Without a browser it only packs and says "Not tried". Such a prototype isn't ready to show.
 4. **Look at the picture it made, then play with it yourself,** with real drags and throws. The check finds nothing wrong with a card that can't be dragged.
 5. **Say what it can't show.** It isn't the real app: dragging can be a little behind the finger, and glass, the keyboard and a tap you can feel are missing. If the question is about how something feels, somebody opens it on a real phone before the person decides.
 
@@ -35,6 +36,7 @@ It needs `elyx` for Elyx screens, `cwebp` for pictures and `pyftsubset` (fonttoo
 
 - Only pages on a fixed list, only for reading, and never public. The person says yes to the address first, and nothing starts by itself at sign-in.
 - Always with this header, which seals the page, also when it is opened directly: `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:`
+- Started so that it doesn't end with the session that started it. A page that went down with its agent looks broken to the person. Open the link again yourself right before you send it.
 - Never from Picks' own address, where its code could read and save answers.
 
 The question on the picks page shows still pictures and has the link in `why`.
@@ -59,7 +61,7 @@ The question on the picks page shows still pictures and has the link in `why`.
 
 - It works on `one`, `several` and exploring questions. The options are the versions, and each still needs its picture, for when the prototype can't open.
 - `says` is how a setting reads in the answer. It is optional.
-- `pictures` lists every picture inside the file. When one of them may open only on the Mac, or the list is missing, so may the whole prototype. The command writes it. Don't add to it by hand.
+- `pictures` lists every picture inside the file. When one of them may open only on the Mac, or the list is missing, so may the whole prototype. The command writes it, and says so when that is the case. Don't add to it by hand.
 - A new version gets a new file name.
 
 ## What comes back
@@ -88,4 +90,4 @@ The settings the person changed come with the options they picked, kept going or
 | The prototype drew a clock under the phone's real one | Leave the status bar out |
 | Someone was playing while the page was replaced with a broken one | Try a new version at another address first |
 
-Tried so far: Safari's and Chrome's engines on a Mac, and real touches in Chrome's. Nobody has tried the kit with VoiceOver, on an older phone, or with sound, a camera, a map or typing.
+Tried so far: Safari's and Chrome's engines on a Mac, and real touches in Chrome's. Nobody has tried one on a real phone yet. Nobody has tried the kit with VoiceOver, on an older phone, or with sound, a camera, a map or typing.

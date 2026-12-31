@@ -2,7 +2,7 @@
 import { answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
-export { answered, canceledAt, canceledStamp, lookedStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, triedOn, whereOf } from "../../../scripts/lib/rules.mjs";
+export { answered, canceledAt, canceledStamp, lookedStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, openQuestions, opts, sourceLink, step, triedOn, whereOf } from "../../../scripts/lib/rules.mjs";
 export type { Answers, Cur, Heard, Mark, Opt, Pic, Design, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
 
 /** Whose picks these are, and the project's colors. The server fills this in from picks.config.json. */
@@ -23,6 +23,8 @@ export const fromRound = (r: Round | undefined): Cur => JSON.parse(JSON.stringif
 export function esc(s: unknown): string {
   return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as Record<string, string>)[c]);
 }
+/** The same text without its markup. */
+export const plain = (t: string) => t.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1");
 /** Plain text with **bold** and [words](https://link). Nothing else is read as markup. */
 /** A list of short sentences as one line. One without an ending gets a semicolon before the next. */
 const ends = (s: string) => /[.!?…:;]["”’)]*$/.test(s.replace(/\*+$/, "").replace(/\[([^\]]+)\]\([^)]*\)$/, "$1").replace(/\*+$/, ""));

@@ -429,6 +429,8 @@ test("PL-19 finished work can be taken off the list for good, one or all, as rem
   // What they liked before stays said under it, and an answer from before still can't read as a liking.
   await fs.writeFile(path.join(topic, "img/pay.svg"), svg("navy")); assert.deepEqual((await away("removed", ["cart", "pay"])).data.done, ["cart", "pay"]); assert.equal((await looks()).pay.before.how, "good")
   for (const bad of [{ prints: {} }, { prints: "x" }, { prints: { cart: 1 } }, { prints: { cart: old }, to: "good" }]) assert.equal((await away("removed", ["cart"], bad)).status, 400, JSON.stringify(bad))
+  // The page couldn't show it, so nobody saw it, also when it can be read by now.
+  await away("back", ["cart"]); const unseen = await away("removed", [], { prints: { cart: (await looks()).cart.print.replace(/\..*/, ".?") } }); assert.deepEqual([unseen.status, unseen.data.changed], [409, ["cart"]]); await away("removed", ["cart"])
   assert.equal((await away("removed", ["cart"], { round: 2 })).status, 409); await beat(); assert.equal((await told()).length, told1, "nobody was told")
   const record = await run(mine, root, "record", "sheet", "--no-log"); assert.doesNotMatch(record.stdout, /looks good/i)
 })

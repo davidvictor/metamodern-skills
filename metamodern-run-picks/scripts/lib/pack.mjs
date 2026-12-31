@@ -65,7 +65,7 @@ export function place(project, { home, dir }, { name, html, question, sources })
     return [rel(copy)];
   });
   writeFileSync(file, html);
-  return { file, question: { ...question, play: { ...question.play, file: rel(file), ...(pictures && { pictures: [...new Set(pictures)] }) } } };
+  return { file, macOnly: !pictures || pictures.some(p => p.startsWith('../')), question: { ...question, play: { ...question.play, file: rel(file), ...(pictures && { pictures: [...new Set(pictures)] }) } } };
 }
 
 /** Opens it as it will be played, sealed, on every device, in both looks and every version. */
@@ -78,7 +78,8 @@ export async function tryOut({ name, out, page, play }, root) {
   try {
     await Promise.all(engines.map(async ([engine, browser], first) => {
       await Promise.all(play.devices.flatMap(device => play.looks.map(async look => {
-        const no = text => wrong.add(`${engine}, ${device}, ${look}: ${text}`), [width, height, w, h] = DEVICES[device] ?? [];
+        let tapped = '';
+        const no = text => wrong.add(`${engine}, ${device}, ${look}${tapped && `, when ${tapped} is tapped`}: ${text}`), [width, height, w, h] = DEVICES[device] ?? [];
         if (!width) return no('there is no such device');
         const context = await browser.newContext({ viewport: { width, height }, screen: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, colorScheme: look }), p = await context.newPage();
         p.setDefaultTimeout(8000); p.on('pageerror', e => no(e.message)); p.on('console', m => ['error', 'warning'].includes(m.type()) && no(m.text())); p.on('request', r => { if (!r.url().startsWith('data:') && r.url() !== address && !r.url().startsWith('about:')) no('asked for ' + r.url()); });
@@ -94,6 +95,12 @@ export async function tryOut({ name, out, page, play }, root) {
           }
           await frame.evaluate(e => e.contentWindow.postMessage({ type: 'reset' }, '*')); await p.waitForTimeout(100);
           if (await size() !== before) no('it changed its own size');
+          // One that breaks when it is touched opens just fine. So every version is tapped all over, once, on the first device.
+          if (first === engines.length - 1 && device === play.devices[0] && look === play.looks[0]) for (const [i, { v }] of play.choices.entries()) {
+            tapped = v; await p.evaluate(key => dispatchEvent(new KeyboardEvent('keydown', { key })), String(i + 1));
+            const box = await p.locator('iframe').boundingBox();
+            for (const y of [0.15, 0.3, 0.45, 0.6, 0.75, 0.92]) for (const x of [0.2, 0.5, 0.8]) { await p.touchscreen.tap(box.x + box.width * x, box.y + box.height * y); await p.waitForTimeout(40); }
+          }
         } catch (error) { no(error.message.split('\n')[0]); }
         await context.close();
       })));
@@ -112,14 +119,14 @@ export async function prototype(project, folder, topic) {
   const made = await pack(folder), show = f => path.relative(process.cwd(), f) || '.';
   console.log(`${made.name}: ${kb(Buffer.byteLength(made.html))}, and ${kb(made.sent)} when sent.${made.sent > 300 * 1024 ? ' The goal is 300 KB.' : ''}`);
   const { engines, wrong, slowest, shot } = await tryOut(made, project?.root);
-  if (!engines.length) console.log('Not tried: there is no browser here. Run: picks install-browser');
+  if (!engines.length) console.log('Not tried, so not ready to show: there is no browser here. Run: picks install-browser');
   else console.log(`Tried in ${engines.join(' and ')}: ${made.play.choices.length} versions on ${made.play.devices.join(', ')}. The slowest switch took ${slowest} ms.${engines.includes('Safari') ? '' : ' Safari\'s engine is not here, and phones use it. Say so when you show this.'}`);
   if (wrong.length) { console.log('Not right:\n' + wrong.map(w => '- ' + w).join('\n')); return false; }
   const done = topic ? place(project, topic, made) : { question: made.question };
   writeFileSync(path.join(made.out, made.name + '.play.json'), JSON.stringify(done.question, null, 2) + '\n');
   if (shot) console.log('Look at ' + show(shot) + ', then play with it yourself: ' + show(path.join(made.out, made.name + '.html')));
   if (topic) {
-    if (!done.question.play.pictures) console.log('Some pictures inside have no known source, so it will open only on the Mac.');
+    if (done.macOnly) console.log('It will open only on the Mac, because of a picture inside: ' + (done.question.play.pictures?.filter(p => p.startsWith('../')).join(', ') ?? 'one that didn\'t come through picture(), so nobody knows where it is from') + '.');
     console.log(`Put in ${show(done.file)}. Add what is in ${show(path.join(made.out, made.name + '.play.json'))} to the question, with a still picture on every option. Then run: picks check ${topic.id}`);
   }
   return true;

@@ -5,11 +5,15 @@ import http from "node:http"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { checkFile } from "../metamodern-run-picks/scripts/lib/check-file.mjs"
-import { place } from "../metamodern-run-picks/scripts/lib/pack.mjs"
+import { launch } from "../metamodern-run-picks/scripts/lib/browser.mjs"
+import { pack, place, tryOut } from "../metamodern-run-picks/scripts/lib/pack.mjs"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
+// Looked for here, because the tests have a home folder of their own.
+const browser = await launch(process.cwd()); await browser?.close()
+const real = process.env.HOME
 let sandbox, root, server, port, topic, saved
 const mine = () => ({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME })
 const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="${color}"/></svg>`
@@ -149,4 +153,13 @@ kit.play({ set(s) { document.body.dataset.v = s.choice }, reset() {} })</script>
   const [copy] = put([["AAAA", own]]); assert.match(copy, /^play\/pictures\/[0-9a-f]{12}\.webp$/); assert.deepEqual(await fs.readFile(path.join(topic, copy)), Buffer.from("AAAA", "base64"))
   assert.deepEqual([put([["AAAA", linked]]), put([["AAAA", away]])].map(l => l[0].startsWith("../")), [true, true])
   await write([question({}, { pictures: put([["AAAA", linked]]) })]); assert.equal((await ask("moves/play/sheet?for=phone")).status, 403)
+})
+
+test("PY-08 one that breaks only when it is touched, or asks for something, never passes", { skip: !browser && process.env.CANVAS_BROWSER_TESTS !== "required" && "no Chromium here" }, async () => {
+  const make = async (name, code) => { const folder = path.join(root, "work", name); await fs.mkdir(folder, { recursive: true })
+    await fs.writeFile(path.join(folder, "recipe.mjs"), `export default ({ kit }) => ({ html: '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>x</title><body style="margin:0;height:100vh"><script>' + kit + ${JSON.stringify(code)} + '</script></body></html>', play: { title: "x", choices: [{ v: "a", name: "A" }, { v: "b", name: "B" }] } })`)
+    process.env.HOME = real; try { return await tryOut(await pack(folder), process.cwd()) } finally { process.env.HOME = sandbox.home } }
+  const start = "let now; kit.play({ set(s) { now = s.choice }, reset() {} });"
+  const [good, late, wide, calls, silent] = await Promise.all([["r1-good", start], ["r1-late", start + "addEventListener('click', () => { if (now === 'b') nobody() })"], ["r1-wide", start + "document.body.style.width = '2000px'"], ["r1-calls", start + "fetch('https://example.com/x').catch(() => {})"], ["r1-silent", ""]].map(([n, c]) => make(n, c)))
+  assert.deepEqual(good.wrong, []); assert.ok(late.wrong.length && late.wrong.every(w => /when b is tapped: .*nobody/.test(w)), late.wrong.join()); assert.match(wide.wrong.join(), /wider than the screen/); assert.match(calls.wrong.join(), /example\.com/); assert.match(silent.wrong.join(), /never said it was ready/)
 })

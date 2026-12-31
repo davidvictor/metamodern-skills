@@ -12,7 +12,7 @@ export default function recipe({ screen, kit }) {
     html: `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Watering</title><style>${css}${read('piece.css')}</style><body>${page.html}<div id="dim"></div>${card.html}<script>${kit}${piece}</script></body></html>`,
     play: {
       kind: 'one', title: 'Watering', question: 'How should a plant’s card open?', devices: ['iphone'],
-      trying: 'This page is only for trying a prototype. The question is made up.',
+      note: 'This question is made up.', answer: 'Answer in the conversation that sent you this link.',
       choices: [
         { v: 'a', name: 'It rises from the bottom', try: 'Tap a plant, then throw the card up, down and halfway.' },
         { v: 'b', name: 'It grows out of its row', try: 'Tap the last plant, then the first. Watch where the card comes from.' },

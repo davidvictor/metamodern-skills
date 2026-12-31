@@ -344,3 +344,30 @@ test("PV-17 finished work is removed after a question, from the list or from its
     await p.locator('[data-looked="one"] [data-look-undo]').click(); await p.locator('[data-looked="one"] [data-look-good]').waitFor(); assert.deepEqual(await how(), [null, null]); assert.deepEqual(p.errors, []); await p.context().close()
   }
 })
+
+test("PV-18 what is asked, answered or finished while the box is open is never removed with the rest", async t => {
+  if (!need(t)) return
+  const look = id => ({ id, round: 1, kind: "look", title: "Card " + id, pictures: [{ img: `img/${id}.svg` }] }), one = id => ({ id, round: 1, kind: "one", title: `Which ${id}?`, options: [{ v: "a", name: "A" }, { v: "b", name: "B" }] })
+  const make = async (id, questions) => { const dir = path.join(root, "picks", id); await fs.mkdir(path.join(dir, "img"), { recursive: true }); for (const q of questions) if (q.pictures) await fs.copyFile(path.join(root, "picks/homepage-hero/img/hero-a.svg"), path.join(dir, q.pictures[0].img)); await fs.writeFile(path.join(dir, "questions.json"), JSON.stringify({ title: "All " + id, date: "December 30, 2026", round: 1, kind: "plan", waiting: [], meanwhile: "x", questions })) }
+  const data = async id => (await fetch(`${at}/${id}/data`)).json(), gone = async id => { const d = await data(id); return [...Object.keys(d.answers.canceled ?? {}), ...Object.entries(d.looks).filter(([, l]) => l.looked).map(([k]) => k)] }
+  const elsewhere = async (id, picks, notes) => assert.equal((await fetch(`${at}/${id}/answers`, { method: "POST", headers: { "content-type": "application/json", origin: new URL(at).origin }, body: JSON.stringify({ round: 1, expectedSeq: 0, seq: Date.now() * 1000, picks, notes }) })).status, 200)
+  const cases = { sheet: [look("one")], swap: [look("one")], quiz: [one("first")], other: [one("first")] }
+  for (const [id, questions] of Object.entries(cases)) for (const where of ["home", "own"]) await make(`${id}-${where}`, questions)
+  const p = await page(), box = p.locator("dialog[data-confirm]")
+  for (const [id, questions] of Object.entries(cases)) for (const where of ["home", "own"]) {
+    const name = `${id}-${where}`, title = questions[0].title
+    // The same change, on this case's own topic.
+    const happen = { sheet: () => make(name, [look("one"), look("two")]), swap: () => fs.writeFile(path.join(root, "picks", name, "img/one.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>'), quiz: () => make(name, [one("first"), one("second")]), other: () => elsewhere(name, { first: "a" }, { first: "Written on the phone" }) }[id]
+    await p.goto(where === "home" ? at : `${at}/${name}`, { waitUntil: "networkidle" })
+    if (where === "home") await p.getByRole("button", { name: "More for All " + name }).click(); else await p.locator(`#q-${questions[0].id} [data-dots]`).click()
+    await p.getByRole("menuitem", { name: /^Remove/ }).last().click(); await box.waitFor(); assert.ok((await box.innerText()).includes(`Remove “${title}”`), name)
+    await happen(); await p.waitForTimeout(where === "own" && id === "quiz" ? 5000 : 200) // Long enough for the page to look again by itself.
+    await p.locator("[data-confirm-yes]").click(); await box.getByRole("alert").waitFor({ timeout: 8000 }); assert.deepEqual(await gone(name), [], name + ": nothing went")
+    await box.getByRole("button", { name: "Keep it" }).click()
+    if (id === "other") assert.equal((await data(name)).answers.rounds[1].notes.first, "Written on the phone")
+    if (id === "quiz" && where === "own") await p.locator("#q-second").waitFor()
+  }
+  // Without anything new, exactly what the box asked about goes, and it says how many.
+  await make("sheet-home", [look("one"), look("two")]); await p.goto(at, { waitUntil: "networkidle" }); await p.getByRole("button", { name: "More for All sheet-home" }).click(); await p.getByRole("menuitem", { name: /^Remove/ }).click(); await box.waitFor(); assert.match(await box.innerText(), /These 2 finished things/)
+  await p.locator("[data-confirm-yes]").click(); await box.waitFor({ state: "detached" }); assert.deepEqual(await gone("sheet-home"), ["one", "two"]); assert.deepEqual([p.errors.length, p.errors.filter(e => !/status of 409/.test(e))], [8, []], "each was refused once"); await p.context().close()
+})

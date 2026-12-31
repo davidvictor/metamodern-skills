@@ -65,7 +65,10 @@ async function holding<T extends { at?: string; stands?: string }>(work: () => P
   try { await flight; const done = await work(); canceledNow = seen(done.stands, done.at); return done; }
   finally { held--; if (!held && dirty && !writing) { dirty = false; save(); } }
 }
-export const cancelHere = (what: Canceling) => holding(() => cancelIt(what));
+/** While the box asks, this page stands still, so what it says it saw is what the person saw. Its own save may still land first. */
+export const cancelHere = (what: Canceling) => holding(() => cancelIt({ ...what, shown: { stamp: S.STAMP, expectedSeq: savedSeq, expectedCanceled: canceledNow } }));
+/** Closes the box, and shows the topic as it is now. */
+export function closeCancel() { askCancel(null); void load(false).catch(() => {}); }
 export async function bringBack(what: { at: string } | { questions: string[] }) {
   S.parkError = "";
   try { await holding(() => putBack(SET!, what)); S.justCanceled = null; await load(false).catch(() => {}); } catch { S.parkError = "Couldn’t put it back. Reload the page and try again."; }
@@ -402,7 +405,7 @@ export async function loadHistory() {
 }
 function editing() {
   return S.sending || S.conflict || S.stale || writing || lastSeq !== savedSeq ||
-    document.activeElement?.matches("textarea, input, [contenteditable]") || document.querySelector("[data-viewer], dialog[data-explore-dialog][open]");
+    !!S.canceling || document.activeElement?.matches("textarea, input, [contenteditable]") || document.querySelector("[data-viewer], dialog[data-explore-dialog][open]");
 }
 export function load(first: boolean): Promise<void> {
   const startedAt = lastSeq, round = S.R, looked = lookTurn;

@@ -5,9 +5,9 @@ import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { ConfirmCancel, RowMenu, remove } from "./Cancel";
 import type { Canceling } from "./Cancel";
-import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, tapLook, useStore, view } from "./store";
+import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, closeCancel, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, tapLook, useStore, view } from "./store";
 import type { SetEntry } from "./store";
-import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours } from "./logic";
+import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours, plain } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
 import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, Telling, fileSrc, openIn } from "./Question";
 import { Home } from "./Home";
@@ -16,7 +16,6 @@ import { setTabIcon } from "./tabIcon";
 import type { Gallery } from "./Viewer";
 
 /** A title as plain words, for places a link can't go (the bar, the side list). */
-const plain = (t: string) => t.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1");
 export const I = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 export const glyphIcon = (g: Glyph) =>
   g === "picked" ? <Check {...I} /> : g === "note" ? <MessageSquare {...I} /> : g === "none" ? <CircleSlash {...I} /> :
@@ -304,7 +303,7 @@ function SetPage() {
     {S.stale > 0 && <div className="banner" data-stale role="alert"><p>This page moved to round {S.stale}. Your edits here weren’t saved. Copy them before you reload.</p><Button size="sm" variant="primary" className="accentBtn" onClick={() => location.reload()}>Show the new round</Button></div>}
     {(v.roundCanceled || S.justCanceled) && <div className="banner quiet" data-canceled role="status"><p>{v.roundCanceled ? `You removed these answers on ${new Date(v.roundCanceled).toLocaleDateString("en-US", { month: "long", day: "numeric" })}. They weren’t sent.` : S.justCanceled!.text}</p>
       <Button size="sm" variant="secondary" onClick={() => void bringBack({ at: v.roundCanceled ?? S.justCanceled!.at })}>{v.roundCanceled ? "Put them back" : "Undo"}</Button></div>}
-    {S.canceling && <ConfirmCancel what={S.canceling} send={what => (what.look ? tapLook(what.questions![0], "removed").then(() => ({ at: "" })) : cancelHere(what))} onClose={() => askCancel(null)} onDone={at => (S.canceling!.look ? askCancel(null) : void canceled(at, S.canceling!.count > 1 ? "Removed. They’re under Settled." : "Removed. It’s under Settled."))} />}
+    {S.canceling && <ConfirmCancel what={S.canceling} send={what => (what.look ? tapLook(what.questions![0], "removed").then(() => { if (S.lookError) throw Error(S.lookError.text); return { at: "" }; }) : cancelHere(what))} onClose={closeCancel} onDone={at => (S.canceling!.look ? askCancel(null) : void canceled(at, S.canceling!.count > 1 ? "Removed. They’re under Settled." : "Removed. It’s under Settled."))} />}
     {S.parkError && <div className="banner" role="alert"><p>{S.parkError}</p></div>}
     {!!S.meta?.parked && <div className="banner quiet" data-parked><p>Parked on {new Date(S.meta.parked + "T12:00").toLocaleDateString("en-US", { month: "long", day: "numeric" })}. Its questions don’t count as yours, and your taps still save.</p>{S.meta.canPark && <Button size="sm" variant="secondary" onClick={() => standPicks("back")} data-unpark-banner>Put it back</Button>}</div>}
     <div className="cols">

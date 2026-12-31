@@ -212,7 +212,8 @@ export function site(project, onPhone = phonePictures()) {
       const looked = { ...kept.looked }, at = new Date().toISOString(), done = [], changed = [];
       for (const [key, seen] of Object.entries(prints)) {
         const q = here.get(key), print = q && await printOf(home, q), was = kept.looked?.[key], meant = nameless(print) ? seen : print;
-        if (!q || !samePrint(seen, print) || nameless(meant)) { changed.push(key); continue; }
+        // One the page couldn't show was not seen, also when it can be read by now.
+        if (!q || !samePrint(seen, print) || nameless(meant) || (to === 'removed' && seen !== meant)) { changed.push(key); continue; }
         if (to === 'removed' ? lookedAt(q, kept, print) : was?.how !== 'removed') continue;
         const older = own(was);
         looked[key] = { print: meant, at, how: to === 'removed' ? 'removed' : 'open', ...(older && { was: older }) }; done.push(key);

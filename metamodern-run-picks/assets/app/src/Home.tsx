@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, Clock, Link2, LoaderCircle, MessageSquare, Minus, PanelLeft, Pause, Search, Send, Undo2, X } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
-import { ConfirmCancel, RowMenu, cancelIt, putBack, remove, removeLooks } from "./Cancel";
+import { ConfirmCancel, RowMenu, cancelIt, putBack, remove, removeLooks, toRemove } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { Html } from "./Question";
 import { setTabIcon } from "./tabIcon";
@@ -80,7 +80,6 @@ function missedText(missed: { title: string }[]) {
 type Pending = { id: string; text: string; undo: () => Promise<void>; send: (last?: boolean) => Promise<void> };
 
 type Listed = (query: string, onCancel: (what: Canceling) => void, turn: number) => ReactNode;
-const letGo = (r: Row): Canceling => ({ id: r.id, round: r.round, title: r.ask ? r.title : r.question && r.open === 1 ? r.question : r.title, count: r.open, unsent: r.pending, who: r.requester ?? null, waiting: r.needs > 0 });
 
 export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) {
   const [canceling, setCanceling] = useState<Canceling | null>(null), [turn, setTurn] = useState(0);
@@ -124,11 +123,17 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     note(r?.ok ? text : "That didn’t work. Nothing changed."); await refresh();
   };
 
-  const undoLooks = useRef<(() => Promise<void>) | null>(null);
-  const send = async (what: Canceling) => { if (!what.look) return cancelIt(what); undoLooks.current = await removeLooks(what.id); return { at: "" }; };
+  /** Reads the topic first, so the box asks about what is there now, not what this list showed a moment ago. */
+  const ask = async (id: string, look = false) => {
+    const what = await toRemove(id, look).catch(() => undefined);
+    if (what) return setCanceling(what);
+    note(what === null ? "There’s nothing left to remove." : "Couldn’t open it. Try again."); await refresh();
+  };
+  const gone = useRef<Awaited<ReturnType<typeof removeLooks>> | null>(null);
+  const send = async (what: Canceling) => { if (!what.look) return cancelIt(what); gone.current = await removeLooks(what); return { at: "" }; };
   const canceled = async (what: Canceling, at: string) => {
     setCanceling(null); setTurn(n => n + 1); await refresh();
-    if (what.look) { const back = undoLooks.current; return note("Removed", back ? () => { setToast(null); void back().then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Open it to see it as it is now.")); } : undefined); }
+    if (what.look) { const { stayed, undo } = gone.current!; return note(stayed ? `Removed. ${stayed} stayed, because it changed or can’t be opened.` : "Removed", () => { setToast(null); void undo().then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Open it to see it as it is now.")); }); }
     note("Removed", () => { setToast(null); void putBack(what.id, { at }).then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Try it from Decisions.")); });
   };
   const rows = data?.rows ?? [], held = pending.current?.id;
@@ -158,11 +163,11 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     <h1>{missed && !needs.length ? "Something may need you" : (COUNT[needs.length] ?? `${needs.length} things need`) + " you"}</h1>
     {missed && <p className="h-bad" role="status">{missedText(missed)}</p>}
     {failed && <p className="h-bad" role="status">Couldn’t reach Picks. This is what it said last.</p>}
-    {needs.length ? <Group>{needs.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>
+    {needs.length ? <Group>{needs.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => void ask(r.id)} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => void ask(r.id)} />)}</Group>
       : !missed && <div className="h-group h-calm"><b>You’re done for now</b><span className="muted">Everything below can wait.</span></div>}
-    {!!wait.length && <Group title="When you have time">{wait.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => setCanceling(letGo(r))} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => setCanceling(letGo(r))} />)}</Group>}
-    <ToSee rows={see} onRemove={r => setCanceling({ id: r.id, round: r.round, title: r.title, count: r.look ?? 1, look: true })} />
-    {!!notSent.length && <Group title="Answered, but not sent">{notSent.map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(() => setCanceling(letGo(r)))]}><div className="h-row" data-set={r.id}><Thumb r={r} /><span className="h-main"><a className="h-t" href={url(r.id)}>{r.title}</a><span className="h-m">{[r.area, r.date.replace(/, \d{4}$/, "")].filter(Boolean).join(" · ")}</span></span>
+    {!!wait.length && <Group title="When you have time">{wait.map(r => r.ask && current === r.id ? <AskItem key={r.id} r={r} hold={hold} act={act} note={note} onCancel={() => void ask(r.id)} /> : <InboxRow key={r.id} r={r} onOpen={r.ask ? () => setOpen(r.id) : undefined} onCancel={() => void ask(r.id)} />)}</Group>}
+    <ToSee rows={see} onRemove={r => void ask(r.id, true)} />
+    {!!notSent.length && <Group title="Answered, but not sent">{notSent.map(r => <RowMenu key={r.id} label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(() => void ask(r.id))]}><div className="h-row" data-set={r.id}><Thumb r={r} /><span className="h-main"><a className="h-t" href={url(r.id)}>{r.title}</a><span className="h-m">{[r.area, r.date.replace(/, \d{4}$/, "")].filter(Boolean).join(" · ")}</span></span>
       <Button type="button" size="sm" variant="secondary" onClick={() => void sendDraft(r, note, refresh)}>Send</Button></div></RowMenu>)}</Group>}
     {!!(done.length || data.offers.length) && <section className="h-sec"><h2>Done for you</h2>
       {data.offers.map(o => <div className="h-offer" key={o.id}><b>Stop asking about this?</b><span>{o.text}. You’ve said yes {o.count} times in a row, and you’d still see each one here.</span>
@@ -180,10 +185,10 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     <div className="h-shell">
       {tab === "inbox" && side && !searching && <Side needs={needs} wait={wait} unsent={notSent} current={current} onJump={jump} />}
       <main className={"main solo" + (tab === "board" ? " h-wide" : "")}>
-        {searching ? archive(find, setCanceling, turn) : tab === "board" && data?.board ? <BoardTab rows={rows} /> : tab === "decisions" ? <Decisions act={act} archive={by => archive(by, setCanceling, turn)} turn={turn} onBack={(id, at) => void putBack(id, { at }).then(() => { note("It’s back"); setTurn(n => n + 1); return refresh(); }, () => note("That didn’t work. Nothing changed."))} /> : inbox}
+        {searching ? archive(find, what => void ask(what.id), turn) : tab === "board" && data?.board ? <BoardTab rows={rows} /> : tab === "decisions" ? <Decisions act={act} archive={by => archive(by, what => void ask(what.id), turn)} turn={turn} onBack={(id, at) => void putBack(id, { at }).then(() => { note("It’s back"); setTurn(n => n + 1); return refresh(); }, () => note("That didn’t work. Nothing changed."))} /> : inbox}
       </main>
     </div>
-    {canceling && <ConfirmCancel what={canceling} send={send} onClose={() => setCanceling(null)} onDone={at => void canceled(canceling, at)} />}
+    {canceling && <ConfirmCancel what={canceling} send={send} onClose={() => { setCanceling(null); void refresh(); }} onDone={at => void canceled(canceling, at)} />}
     {toast && <div className="h-toast" role="status">{toast.text}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}</div>}
   </div>;
 }

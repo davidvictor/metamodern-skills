@@ -54,6 +54,7 @@ const kit = (() => {
         if (data?.type === 'reset') { reset(); tell({ type: 'state', changed: false }) }
       })
       addEventListener('error', (e) => tell({ type: 'problem', text: String(e.message).slice(0, 200) }))
+      addEventListener('unhandledrejection', (e) => tell({ type: 'problem', text: String(e.reason?.message ?? e.reason).slice(0, 200) }))
       document.fonts.ready.then(() => tell({ type: 'ready', format: 'play/1' }))
     },
   }
