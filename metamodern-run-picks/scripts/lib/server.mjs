@@ -168,12 +168,12 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
           const topic = pages.topic(id);
           if (!topic) return deny();
           if (action === 'files') { if (!await named(topic, rest.join('/'))) return deny(); }
-          else if (rest.length || (action && !['data', 'stamp', 'history'].includes(action))) return deny();
+          else if (action === 'round' ? rest.length !== 1 : rest.length || (action && !['data', 'stamp', 'history'].includes(action))) return deny();
         }
       } else if (req.method !== 'POST' || req.headers.origin !== origin) return deny(403);
       else if (['_later', '_rules'].includes(id)) { if (action) return deny(403); }
       else if (!['answers', 'send', 'change', 'cancel', 'looked'].includes(action) || rest.length || !pages.topic(id)) return deny(403);
-      await pages.handle(req, res, parts, { phone: true });
+      await pages.handle(req, res, parts, { phone: true, serves: file => named(pages.topic(id), file) });
     } catch { if (!res.headersSent) deny(); else res.destroy(); }
   };
 }

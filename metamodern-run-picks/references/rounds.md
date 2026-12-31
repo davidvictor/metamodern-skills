@@ -61,6 +61,10 @@ A project that ran before Looks good existed can have a long list of finished wo
 
 It takes what they commented on, and what was already there, with the same pictures, in a round they sent answers for. Anything added or changed since stays, and so does anything Picks can't be sure of. No conversation is told. Each thing is marked `cleared` with the date, which is not a look and not a yes. It writes a list first, and `picks clear-looks --undo=<list>` puts everything on it back. A tap or a comment made since then stays.
 
+## An answer from before
+
+`/picks/<topic>/round/<round>?seq=<revision>` returns one saved answer as it was: the questions from Picks' own copy when it kept one (`asked` is `sent`), or as they are today (`now`), what the person sent, where it was delivered, and for each picture whether it still shows the same (`since`). A canceled one opens by the time it was canceled, `?canceled=<at>`. It only reads.
+
 ## An unconnected round
 
 Without `connect`, answers save straight to the topic. When the person says they are done, run `picks record <topic>`.

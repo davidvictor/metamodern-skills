@@ -16,7 +16,7 @@ const sha = data => createHash('sha256').update(data).digest('hex').slice(0, 16)
 /** How long a tap waits, so an undo right after it means nobody was told. */
 const HOLD = () => Number(process.env.PICKS_LOOK_HOLD) || 10_000;
 const hashes = new Map();
-async function hashOf(file) {
+export async function hashOf(file) {
   try {
     const { size, mtimeMs } = await stat(file), key = `${size}:${mtimeMs}`, was = hashes.get(file);
     if (was?.key === key) return was.hash;
@@ -103,9 +103,9 @@ const wordsOn = (q, answers) => Object.keys(answers.rounds ?? {}).sort((a, b) =>
 /** Every thing someone looked at in one topic, one row each, with what they wrote. A comment from before prints were kept counts too. */
 export function lookRows(id, set, answers) {
   return (set.questions ?? []).filter(q => q.kind === 'look').flatMap(q => {
-    const old = Object.values(answers.rounds ?? {}).filter(rd => answered(q, rd) && rd.savedAt).map(rd => ({ at: rd.savedAt, how: 'comment' }));
-    const [last] = [...marksFor(q, answers), ...old].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    return last ? [{ id, title: set.title ?? id, question: q.id, name: q.title, round: q.round ?? 1, at: last.at, how: last.how, words: wordsOn(q, answers) }] : [];
+    const old = Object.entries(answers.rounds ?? {}).filter(([, rd]) => answered(q, rd) && rd.savedAt).map(([r, rd]) => ({ at: rd.savedAt, how: 'comment', print: rd.prints?.[q.id], saved: { round: Number(r), seq: rd.seq } }));
+    const [last] = [...marksFor(q, answers).filter(m => m.how !== 'comment'), ...old].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    return last ? [{ id, title: set.title ?? id, question: q.id, name: q.title, round: q.round ?? 1, at: last.at, how: last.how, words: wordsOn(q, answers), ...(last.print && !nameless(last.print) && { print: last.print }), ...(last.saved && { saved: last.saved }) }] : [];
   });
 }
 

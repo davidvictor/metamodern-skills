@@ -151,7 +151,7 @@ export function deliveryFor(project) {
       + `Then tell ${project.person} in this conversation what you received, with the number of notes and picture comments. The Picks page sent this and cannot read a reply.`;
   }
 
-  async function deliver(id, set, saved, mode) {
+  async function deliver(id, set, saved, mode, pictures) {
     const round = set.round ?? 1, { seq } = saved;
     const recipient = await destination(id, set, seq);
     if (!recipient || !['steer', 'queue', 'again'].includes(mode)) throw Error('Invalid delivery');
@@ -163,7 +163,7 @@ export function deliveryFor(project) {
       if (!await claim(again ? files.unsure : files.signal, pending)) return (await destination(id, set, seq)).delivery;
     } else {
       const touched = item => ['picks', 'explore', 'more', 'no', 'marks', 'notes'].some(k => saved[k]?.[item.id]) || saved.none?.includes(item.id) || optionNotes(item, saved).length > 0;
-      const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard, ask: set.ask, branch: set.branch };
+      const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard, ask: set.ask, branch: set.branch, pictures };
       const note = { at: new Date(), message: messageFor(id, round, seq), from: await historyLength(app, threadId) };
       await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
       try { await writeFile(stem + '.json', JSON.stringify(snapshot, null, 2), { mode: 0o600 }); }
@@ -205,6 +205,17 @@ export function deliveryFor(project) {
     if (await stat(pending).catch(() => null)) return false;
     const note = await read(unsure);
     return note && !note.retried ? last(note, unsure) : null;
+  }
+  /** Where one answer stands, from what is written down, and nothing else: it never looks again, moves a file or sends. */
+  async function peek(id, round, seq) {
+    const owner = await ownerOf(id, round);
+    if (!owner) return { delivery: null };
+    const { stem, pending, unsure, signal } = places(owner.thread, id, round, seq), kept = await read(signal);
+    if (kept) return { delivery: 'waiting', detail: WHY.find(why => kept[why]) };
+    for (const delivery of ['recorded', 'steered', 'sent', 'queued']) if (await read(`${stem}.${delivery}.json`)) return { delivery };
+    const claimed = await stat(pending).catch(() => null);
+    if (claimed) return { delivery: Date.now() - claimed.mtimeMs <= STALE ? 'waiting' : 'unconfirmed' };
+    return { delivery: await read(unsure) ? 'unconfirmed' : null };
   }
   const owned = async (id, round) => !!await ownerOf(id, round);
   const where = async (id, round, seq) => { const owner = await ownerOf(id, round); return owner ? stateOf(owner, id, round, seq) : {}; };
@@ -325,7 +336,7 @@ export function deliveryFor(project) {
     await claim(signal, stem + '.steered.json');
   }
 
-  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, owned, where, sweep, settled, markRecorded };
+  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, peek, owned, where, sweep, settled, markRecorded };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */

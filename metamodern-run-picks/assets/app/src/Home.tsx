@@ -66,7 +66,7 @@ const stateIcon = (s: State) => s === "done" ? <Check {...I} /> : s === "stuck" 
 /** A picture that has moved or gone leaves its place to the icon. */
 function Thumb({ r }: { r: Row }) {
   const [gone, setGone] = useState(false);
-  return <span className="h-thumb">{r.picture && !gone ? <img src={file(r.id, r.picture)} alt="" loading="lazy" onError={() => setGone(true)} /> : r.ask === "words" ? <Send {...I} /> : <MessageSquare {...I} />}</span>;
+  return <span className="h-thumb">{r.picture && !gone ? <img src={file(r.id, r.picture) + "?w=320"} alt="" loading="lazy" onError={() => setGone(true)} /> : r.ask === "words" ? <Send {...I} /> : <MessageSquare {...I} />}</span>;
 }
 const Group = ({ title, children }: { title?: string; children: ReactNode }) => <section className="h-sec">{title && <h2>{title}</h2>}<div className="h-group">{children}</div></section>;
 
@@ -304,7 +304,7 @@ function Decisions({ act, archive, turn, onBack }: { turn: number; onBack: (id: 
         <span className={"h-tick" + (d.yes ? " yes" : "")}>{d.yes ? <Check {...I} /> : d.lines.some(l => l.answer) ? <X {...I} /> : <MessageSquare {...I} />}</span>
         <span className="h-main"><span className="h-t">{d.title}</span>{d.lines.slice(0, 3).map((l, i) => <span className="h-line" key={i}>{l.answer && <Html as="span" text={d.lines.length > 1 ? `${l.title}${/[?.!:]$/.test(l.title) ? "" : ":"} ${l.answer}` : l.answer} />}{l.words.map(w => <q key={w}>{w}</q>)}</span>)}
           {d.lines.length > 3 && <span className="h-m">and {d.lines.length - 3} more</span>}<span className="h-m">{[d.area, `Round ${d.round}`, time(d.at)].filter(Boolean).join(" · ")}</span></span>
-        {d.picture && !d.canceled && <span className="h-thumb"><img src={file(d.id, d.picture)} alt="" loading="lazy" onError={e => { e.currentTarget.parentElement!.hidden = true; }} /></span>}</a>;
+        {d.picture && !d.canceled && <span className="h-thumb"><img src={file(d.id, d.picture) + "?w=320"} alt="" loading="lazy" onError={e => { e.currentTarget.parentElement!.hidden = true; }} /></span>}</a>;
         return d.canceled ? <div className="h-rw" key={d.id + d.at}>{row}<Button type="button" size="sm" variant="secondary" onClick={() => onBack(d.id, d.at)}>Put back</Button></div> : row; })}</Group>)}
         {!!data && data.decisions.length > more && <Button type="button" variant="secondary" size="sm" onClick={() => setMore(more + 60)}>Show earlier</Button>}</div>
       {!!data?.rules.length && <Group title="Rules you’ve set">{data.rules.map(r => <label className="h-rule" key={r.id}><span><b>{r.text}</b>{r.said && <span className="h-m">“{r.said}”</span>}</span>

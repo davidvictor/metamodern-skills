@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.43.0 — 2026-12-30
+
+- `metamodern-run-picks` 0.12.0 opens answers from before, and sends smaller pictures.
+  - **One saved answer:** `GET /<topic>/round/<round>?seq=` returns it as it was: the questions from Picks' own copy when it kept one, what the person sent, where it was delivered, and the pictures, with whether each has changed since. The private draft is never in it. A canceled one opens with `?canceled=`. It only reads. Tests: PT-01 to PT-03.
+  - **Lists know more.** `/_decisions` rows have `seq`, `questions` and `image`. `/_looked` rows have `print`, `opens`, `picture`, `questions` and, for a comment, `saved`. Test: PT-04.
+  - **Small pictures:** `?w=320` and `?w=1280` on a picture's address, with `X-Picture-Width`. Made once by macOS as AVIF and kept with Picks' private files. The original goes when there is no smaller one. The home page uses them. Test: PT-05.
+  - **A picture's address no longer follows every link.** It gives out what is in the topic's folder, and a picture a question names through a link. Test: PT-06.
+  - Picks notes what every picture looked like when an answer is sent, so a later reader can tell whether one has changed.
+  - The settled list on a topic's page is called "Settled".
+
 ## 1.42.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.11.0 lets an answer take the finished work beside it off the list.
