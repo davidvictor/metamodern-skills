@@ -1,21 +1,26 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import fs from "node:fs/promises"
 import http from "node:http"
 import { syncBuiltinESMExports } from "node:module"
 import path from "node:path"
-import test, { afterEach, beforeEach } from "node:test"
+import test, { after, afterEach, beforeEach } from "node:test"
 import { deflateSync, crc32 } from "node:zlib"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
 import { phonePage, startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
+import { launch } from "../metamodern-run-picks/scripts/lib/browser.mjs"
 import { pictureShape } from "../metamodern-run-picks/scripts/lib/shape.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
 let sandbox, root, server, port, topic, saved
 // Said up front: on Node 22 a test that skips itself halfway never runs afterEach, so its server would keep the whole run open.
 const mac = { skip: process.platform !== "darwin" && "only macOS makes them" }
+// Opened here, because the tests have a home folder of their own, with no browser in it.
+const browser = mac.skip ? null : await launch(process.cwd())
+after(() => browser?.close())
 const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="${color}"/></svg>`
 /** A plain PNG of any size. */
-const png = (w, h, shade = 120) => { const part = (type, data) => { const head = Buffer.alloc(4), end = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type), data]); head.writeUInt32BE(data.length); end.writeUInt32BE(crc32(body)); return Buffer.concat([head, body, end]) }, size = Buffer.alloc(13); size.writeUInt32BE(w); size.writeUInt32BE(h, 4); size.set([8, 0, 0, 0, 0], 8); return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), part("IHDR", size), part("IDAT", deflateSync(Buffer.alloc((w + 1) * h, shade))), part("IEND", Buffer.alloc(0))]) }
+const png = (w, h, shade = 120) => { const part = (type, data) => { const head = Buffer.alloc(4), end = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type), data]); head.writeUInt32BE(data.length); end.writeUInt32BE(crc32(body)); return Buffer.concat([head, body, end]) }, size = Buffer.alloc(13); size.writeUInt32BE(w); size.writeUInt32BE(h, 4); size.set([8, 0, 0, 0, 0], 8); return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), part("IHDR", size), part("IDAT", deflateSync(Buffer.alloc((w + 1) * h, shade).map((v, i) => (i % (w + 1) ? v : 0)))), part("IEND", Buffer.alloc(0))]) }
 beforeEach(async () => {
   sandbox = await makeHome(); saved = { ...process.env }
   root = path.join(sandbox.home, "shop"); topic = path.join(root, "picks/sheet")
@@ -106,7 +111,7 @@ test("PT-05 a small picture is exactly as wide as asked and made once", mac, asy
   await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 333)); const raw = async w => fetch(`http://localhost:${port}/picks/sheet/files/img/${w}`), state = path.join(loadProject(root).state, "small")
   const some = await Promise.all([1, 2, 3].map(() => raw("big.png?w=320"))); for (const r of some) assert.deepEqual([r.headers.get("x-picture-width"), r.headers.get("content-type")], ["320", "image/avif"])
   const made = async () => (await fs.readdir(state, { recursive: true })).filter(f => /[^.]\S*\.avif$/.test(f)), [name] = await made(); assert.equal((await made()).length, 1)
-  const { execFileSync } = await import("node:child_process"); assert.match(execFileSync("/usr/bin/sips", ["-g", "pixelWidth", "-g", "pixelHeight", path.join(state, name)], { encoding: "utf8" }), /pixelWidth: 320\s+pixelHeight: 107/)
+  const { execFileSync } = await import("node:child_process"); assert.match(execFileSync("/usr/bin/sips", ["-g", "pixelWidth", "-g", "pixelHeight", path.join(state, name)], { encoding: "utf8" }), /pixelWidth: 320\s+pixelHeight: 106/)
   await fs.writeFile(path.join(topic, "img/big.png"), png(1000, 500, 9)); assert.equal((await raw("big.png?w=320")).headers.get("x-picture-width"), "320")
   assert.equal((await made()).length, 1, "the one from before is gone"); assert.notEqual((await made())[0], name)
   // One that takes long goes out whole, and is there the next time.
@@ -165,7 +170,7 @@ test("PT-09 a photo's size and its small version are as it is shown, however it 
     assert.equal(r.headers.get("x-picture-width"), "320", name); if (!turn) continue
     const small = Buffer.from(await r.arrayBuffer()), out = path.join(sandbox.home, "x.avif"); await fs.writeFile(out, small); sips("-s", "format", "bmp", out, "--out", out + ".bmp")
     const b = await fs.readFile(out + ".bmp"), W = b.readInt32LE(18), H = Math.abs(b.readInt32LE(22)), up = b.readInt32LE(22) > 0, deep = b.readUInt16LE(28) / 8, row = Math.ceil(W * deep / 4) * 4, dark = (x, y) => b[b.readUInt32LE(10) + (up ? H - 1 - y : y) * row + x * deep] < 100
-    assert.deepEqual([W, H], [320, side ? 480 : 213], name); assert.deepEqual({ TL: dark(9, 9), TR: dark(W - 9, 9), BL: dark(9, H - 9), BR: dark(W - 9, H - 9) }, { TL: false, TR: false, BL: false, BR: false, [corner[turn]]: true }, name)
+    assert.deepEqual([W, H], [320, side ? 480 : 214], name); assert.deepEqual({ TL: dark(9, 9), TR: dark(W - 9, 9), BL: dark(9, H - 9), BR: dark(W - 9, H - 9) }, { TL: false, TR: false, BL: false, BR: false, [corner[turn]]: true }, name)
     for (const tag of ["011200030000000100", "12010300010000000"]) { const i = small.indexOf(Buffer.from(tag.slice(0, 16), "hex")); if (i > 0) assert.ok([small.readUInt16BE(i + 8), small.readUInt16LE(i + 8)].includes(1), name + " would be turned twice") }
   }
 })
@@ -221,4 +226,42 @@ test("PT-12 a link that leads elsewhere is a new picture, also at the same size 
   assert.deepEqual([r.headers.get("content-type"), r.headers.get("x-picture-width"), (await r.arrayBuffer()).byteLength], ["image/png", "1000", moving.length])
   const webp = flags => Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBPVP8X"), Buffer.from([10, 0, 0, 0, flags, 0, 0, 0, 99, 0, 0, 49, 0, 0])]), shape = async (name, data) => { const f = path.join(out, name); await fs.writeFile(f, data); return pictureShape(f) }
   assert.deepEqual([(await shape("a.png", still)).moves, (await shape("b.webp", webp(2))).moves, await shape("c.webp", webp(16))], [false, true, { size: [100, 50], turn: 1, moves: false }])
+})
+
+test("PT-13 a small picture really shows in a browser, whatever its height, its turn or its transparency", { skip: mac.skip || (!browser && process.env.CANVAS_BROWSER_TESTS !== "required" && "no Chromium here") }, async () => {
+  const names = [], put = async (name, data) => { names.push(name); await fs.writeFile(path.join(topic, "img", name), data) }, at = name => path.join(sandbox.home, name)
+  // At 1280 wide these come out at odd heights when nobody rounds them: 719, 721 and 1519. Large ones are stored in tiles.
+  for (const h of [719, 720, 721, 1519]) await put(`h${h}.png`, png(1400, Math.round(h * 1400 / 1280)))
+  await put("tall.png", png(400, 1900)); await put("low.png", png(1400, 9))
+  // These are all black and white, which browsers refuse with its own color profile. This one is also half see-through.
+  const w = 1400, h = 787, rows = Buffer.alloc((w * 2 + 1) * h, 128), plain = png(w, h), part = (type, data) => { const len = Buffer.alloc(4), sum = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type), data]); len.writeUInt32BE(data.length); sum.writeUInt32BE(crc32(body)); return Buffer.concat([len, body, sum]) }
+  for (let y = 0; y < h; y++) rows[y * (w * 2 + 1)] = 0
+  const head = Buffer.from(plain.subarray(16, 29)); head[9] = 4; await put("clear.png", Buffer.concat([plain.subarray(0, 8), part("IHDR", head), part("IDAT", deflateSync(rows)), part("IEND", Buffer.alloc(0))]))
+  // One in color and one for print.
+  const color = Buffer.alloc((w * 3 + 1) * h, 90), rgb = Buffer.from(plain.subarray(16, 29)); rgb[9] = 2; for (let y = 0; y < h; y++) color[y * (w * 3 + 1)] = 0
+  await put("color.png", Buffer.concat([plain.subarray(0, 8), part("IHDR", rgb), part("IDAT", deflateSync(color)), part("IEND", Buffer.alloc(0))]))
+  names.push("print.jpg"); execFileSync("/usr/bin/sips", ["-m", "/System/Library/ColorSync/Profiles/Generic CMYK Profile.icc", "-s", "format", "jpeg", path.join(topic, "img/color.png"), "--out", path.join(topic, "img/print.jpg")], { stdio: "ignore" })
+  // Photos stored on their side, whose sides change places.
+  await fs.writeFile(at("p.png"), png(2001, 1401)); execFileSync("/usr/bin/sips", ["-s", "format", "jpeg", at("p.png"), "--out", at("p.jpg")], { stdio: "ignore" }); const jpg = await fs.readFile(at("p.jpg"))
+  for (const turn of [1, 3, 5, 6, 7, 8]) { const exif = Buffer.concat([Buffer.from("Exif\0\0"), Buffer.from("4d4d002a00000008" + "0001" + "0112000300000001" + `000${turn}0000` + "00000000", "hex")]), long = Buffer.alloc(2); long.writeUInt16BE(exif.length + 2); await put(`t${turn}.jpg`, Buffer.concat([jpg.subarray(0, 2), Buffer.from("ffe1", "hex"), long, exif, jpg.subarray(2)])) }
+  assert.ok(browser, "no Chromium"); const page = await browser.newPage()
+  try {
+    await page.goto(`http://localhost:${port}/picks/sheet`)
+    const seen = async route => page.evaluate(async route => {
+      const r = await fetch(route), blob = await r.blob(), img = new Image(); img.src = URL.createObjectURL(blob); try { await img.decode() } catch { throw Error(`${route} is no picture: ${r.status} ${r.headers.get("content-type")}`) }
+      const c = document.createElement("canvas"); c.width = c.height = 4; const x = c.getContext("2d"); x.drawImage(img, 0, 0, 4, 4); const d = [...x.getImageData(0, 0, 4, 4).data]
+      return { type: r.headers.get("content-type"), wide: Number(r.headers.get("x-picture-width")), size: [img.naturalWidth, img.naturalHeight], gray: d.filter((_, i) => i % 4 === 0), alpha: d.filter((_, i) => i % 4 === 3) }
+    }, route)
+    const asIs = []; process.env.PICKS_SMALL_WAIT = "20000"
+    for (const name of names) for (const width of [320, 1280]) {
+      const route = `/picks/sheet/files/img/${name}`, small = await seen(`${route}?w=${width}`), whole = await seen(route), where = `${name} at ${width}`
+      assert.equal(small.size[0], small.wide, where); if (small.type !== "image/avif") asIs.push(where); else assert.deepEqual([small.wide, small.size[1] % 2], [width, 0], where)
+      for (const part of ["alpha", "gray"]) small[part].forEach((v, i) => assert.ok(Math.abs(v - whole[part][i]) < 14, `${where}: ${part} ${v}, and ${whole[part][i]} in the original`))
+    }
+    assert.deepEqual(asIs, ["tall.png at 1280"], "only the narrow one goes out as it is")
+  } finally { await page.close(); delete process.env.PICKS_SMALL_WAIT }
+  // One an earlier version made is never used again, and goes when the new one is made.
+  const state = path.join(loadProject(root).state, "small"), [folder] = (await Promise.all((await fs.readdir(state)).map(async d => (await fs.readFile(path.join(state, d, "from"), "utf8")).endsWith("/h719.png") && d))).filter(Boolean), kept = path.join(state, folder), [name] = (await fs.readdir(kept)).filter(f => /-1280-/.test(f))
+  const old = name.replace(/-\d+\.avif$/, ".avif"); await fs.rename(path.join(kept, name), path.join(kept, old)); await fs.writeFile(path.join(kept, old), "from before")
+  assert.notEqual((await ask("sheet/files/img/h719.png?w=1280")).text, "from before"); assert.ok(!(await fs.readdir(kept)).includes(old))
 })

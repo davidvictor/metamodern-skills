@@ -33,7 +33,7 @@ async function animated(at) {
     if (kind === 'acTL') return true;
     from += 12 + head.readUInt32BE(0);
   }
-  return false;
+  return true; // Too many parts to tell, so it goes out whole.
 }
 /** Goes from segment to segment: the turn comes in an early one, the size in a later one, and a long color profile can sit between them. */
 async function jpeg(at) {

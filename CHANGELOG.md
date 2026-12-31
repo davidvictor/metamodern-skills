@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.43.1 — 2026-12-30
+
+- `metamodern-run-picks` 0.12.1: no smaller picture stays empty in Chrome. macOS stores one with a side from about 1,024 px in tiles, and Chrome draws nothing, without an error, when its height is odd. The height is always even now. A black-and-white picture, or one in print colors, kept a color profile that browsers refuse in an AVIF, so it is made in ordinary color. One that comes out otherwise than asked isn't used, and the original goes. Those made by 0.12.0 are made again. Test: PT-13, which reads the pixels in a browser.
+
 ## 1.43.0 — 2026-12-30
 
 - `metamodern-run-picks` 0.12.0 opens answers from before, and sends smaller pictures.

@@ -311,7 +311,7 @@ export function site(project, onPhone = phonePictures()) {
   /** A picture's stamp and size, read again only when the file changes. */
   const measured = new Map();
   async function measure(file) {
-    const now = pictureStamp(file), key = now && now + ':' + statSync(file, { throwIfNoEntry: false })?.ino;
+    const now = pictureStamp(file), it = now && statSync(file, { throwIfNoEntry: false }), key = now && [now, it?.dev, it?.ino].join(':');
     if (!now) return { stamp: '', width: null, height: null, turn: 1 };
     // A link can lead to another file of the same size and time.
     if (measured.get(file)?.key !== key) {
