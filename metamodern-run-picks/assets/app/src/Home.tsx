@@ -129,7 +129,7 @@ export function Home({ archive, theme }: { archive: Listed; theme: ReactNode }) 
     note("Canceled", () => { setToast(null); void putBack(what.id, { at }).then(() => { setTurn(n => n + 1); return refresh(); }, () => note("Couldn’t put it back. Try it from Decisions.")); });
   };
   const rows = data?.rows ?? [], held = pending.current?.id;
-  const needs = rows.filter(r => needsNow(r) && r.id !== held), wait = rows.filter(r => canWait(r) && r.id !== held), see = rows.filter(r => toSee(r) && r.id !== held), notSent = rows.filter(r => unsent(r) && r.id !== held);
+  const needs = rows.filter(r => needsNow(r) && r.id !== held), wait = rows.filter(r => canWait(r) && r.id !== held), see = rows.filter(r => toSee(r) && r.id !== held).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)), notSent = rows.filter(r => unsent(r) && r.id !== held);
   const done = rows.filter(r => wasDone(r) || r.id === held).sort((a, b) => Date.parse(stands(b)?.at ?? "") - Date.parse(stands(a)?.at ?? "") || 0);
   const missed = data?.complete === false ? data.missed ?? [] : null;
   const current = open === undefined ? needs.find(r => r.ask)?.id ?? null : open;
@@ -201,7 +201,7 @@ function InboxRow({ r, onOpen, onCancel }: { r: Row; onOpen?: () => void; onCanc
   return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, { name: r.open > 1 ? `Cancel ${r.open} questions…` : "Cancel this question…", run: onCancel }]}>{row}</RowMenu>;
 }
 
-/** Finished work to look at when there is time. */
+/** Finished work to look at when there is time, newest first. */
 function ToSee({ rows }: { rows: Row[] }) {
   const [all, setAll] = useState(false), most = 6;
   if (!rows.length) return null;

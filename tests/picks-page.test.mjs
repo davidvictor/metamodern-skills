@@ -294,6 +294,12 @@ test("PG-11 finished work looks good in one tap, stays in place with Undo, and c
     const page = await (await here.newContext({ viewport: { width: 390, height: 844 } })).newPage(), cart = page.locator("#q-cart"), pay = page.locator("#q-pay")
     await page.goto(at, { waitUntil: "networkidle" })
     assert.match(await page.locator("[data-see][data-set=shown]").innerText(), /What is finished\s+2 to look at/)
+    // The newest is first, and one without a date is last.
+    for (const [name, date] of [["older", "November 3, 2026"], ["newer", "December 3, 2026"]]) {
+      await fs.mkdir(path.join(root, "picks", name)); await fs.writeFile(path.join(root, "picks", name, "questions.json"), JSON.stringify({ title: name, date, round: 1, waiting: [], questions: [{ id: "one", round: 1, kind: "look", title: "One", items: ["Done"] }] }))
+    }
+    await page.reload({ waitUntil: "networkidle" })
+    assert.deepEqual((await page.locator("[data-see]").evaluateAll(all => all.map(a => a.dataset.set))).filter(id => ["shown", "older", "newer"].includes(id)), ["newer", "older", "shown"])
     await page.goto(at + "/shown", { waitUntil: "networkidle" })
     assert.match(await page.locator("[data-yours]").innerText(), /2 to look at/)
     await cart.locator("[data-look-good]").click()
