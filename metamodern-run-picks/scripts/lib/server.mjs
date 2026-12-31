@@ -1,7 +1,7 @@
 /** Runs one project's pages on this computer, and the restricted phone page beside it when it is set up.
  * Both use the same save queue, so only one process ever writes. */
-import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { realpath, readFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import path from 'node:path';
@@ -231,15 +231,35 @@ async function startIt(project) {
   throw Error('The server did not start. Read ' + path.join(project.state, 'server.log') + '.');
 }
 
+/** The last thing a program said. Only the end of its file is read, however long it is. */
+function lastLine(file) {
+  const fd = openSync(file, 'r');
+  try {
+    const { size } = fstatSync(fd), end = Buffer.alloc(Math.min(size, 4096));
+    readSync(fd, end, 0, end.length, size - end.length);
+    return end.toString('utf8').trim().split('\n').at(-1).slice(0, 300);
+  } finally { closeSync(fd); }
+}
+
 /** The project's own command. It ends with 0 once its page is starting or up. A plain page never opens in its place, because it would lack whatever else that command serves. */
 function ownStart(project, env) {
   const name = path.relative(project.root, project.start);
   if (!existsSync(project.start)) throw Error(`${name} isn't there. picks.config.json names it as start.`);
-  return new Promise((done, fail) => execFile(project.start, [], { cwd: project.root, env, timeout: 60_000 }, (error, stdout, stderr) => {
-    if (!error) return done();
-    const why = error.killed ? 'It took over a minute' : error.code === 'EACCES' ? 'It needs permission to run: chmod +x' : (stderr + '\n' + stdout).trim().split('\n').at(-1).slice(0, 300) || 'It gave no reason';
-    fail(Error(`${name} didn't start the page. ${why}`));
-  }));
+  // What it says goes to a file, because a server it leaves running can hold on to a pipe, and this would wait for that.
+  const file = path.join(project.state, 'start.log'), log = openSync(file, 'w', 0o600);
+  return new Promise((done, fail) => {
+    const child = spawn(project.start, [], { cwd: project.root, env, stdio: ['ignore', log, log] });
+    closeSync(log);
+    let late = false;
+    const timer = setTimeout(() => { late = true; child.kill('SIGKILL'); }, Number(process.env.PICKS_START_LIMIT) || 60_000);
+    const end = (ok, why) => {
+      clearTimeout(timer);
+      if (ok) return done();
+      fail(Error(`${name} didn't start the page. ${why ?? (lastLine(file) || 'It gave no reason')}`));
+    };
+    child.once('error', error => end(false, error.code === 'EACCES' ? 'It needs permission to run: chmod +x' : error.message));
+    child.once('exit', code => end(code === 0 && !late, late ? 'It took too long, so it was ended' : undefined));
+  });
 }
 
 /** Stops only this project's own server, after it has said who it is. */

@@ -327,11 +327,21 @@ test("PS-16 a project's own start command opens its page, and nothing plain ever
   assert.match((await run(env, root, "start")).stdout, /^Already running/)
   assert.equal((await lines()).length, 1)
   assert.match((await run(env, root, "stop")).stdout, /^Stopped/)
+  // The simplest script leaves its server in the background, still holding the script's output.
+  await script(`"${process.execPath}" "${CLI}" serve &`)
+  const began = Date.now()
+  assert.match((await run(env, root, "start")).stdout, /^Started/)
+  assert.ok(Date.now() - began < 20000, "it doesn't wait for the server to end")
+  assert.match((await run(env, root, "stop")).stdout, /^Stopped/)
   // One that fails says why, and no plain page opens in its place.
   await script('echo "The other page has its port"; exit 3')
   const failed = await run(env, root, "start")
   assert.notEqual(failed.code, 0); assert.match(failed.stderr, /tools\/open picks\.sh.*The other page has its port/s)
   assert.match((await run(env, root, "status")).stdout, /Server: {2}stopped/)
+  // One that never ends, and won't be told to, is ended. However much it said, only its last line matters.
+  await script(`trap "" TERM; head -c 3000000 /dev/zero | tr "\\0" x; while :; do sleep 0.2; done`)
+  const stuck = await run({ ...env, PICKS_START_LIMIT: "1500" }, root, "start")
+  assert.match(stuck.stderr, /took too long/); assert.ok(stuck.stderr.length < 2000)
   await script("exit 0")
   assert.match((await run({ ...env, PICKS_START_WAIT: "600" }, root, "start")).stderr, /ended, and the page isn't up/)
   assert.match((await run(env, root, "status")).stdout, /Server: {2}stopped/)

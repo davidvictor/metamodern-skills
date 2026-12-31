@@ -146,7 +146,7 @@ export function findTopics(project) {
     const id = path.basename(home);
     if (!TOPIC_ID.test(id)) return;
     // The same folder, reached through two of the listed ones, is one topic.
-    if (topics.has(id)) { if (realpathSync(topics.get(id).dir) !== realpathSync(dir)) twins.set(realpathSync(dir), path.relative(project.root, home)); }
+    if (topics.has(id)) { if (realpathSync(topics.get(id).dir) !== realpathSync(dir)) twins.set(id + ' ' + realpathSync(dir), path.relative(project.root, home)); }
     else topics.set(id, { id, home, dir });
   };
   const walk = (folder, depth) => {

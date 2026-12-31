@@ -162,3 +162,10 @@ test("PP-11 only one writer gets in after another was cut off, however many come
     }
   } finally { await fs.rm(dir, { recursive: true, force: true }) }
 })
+
+test("PP-12 one folder that clashes under two names is listed under both", async () => {
+  const { findTopics } = await import("../metamodern-run-picks/scripts/lib/project.mjs"), at = await fs.realpath(root)
+  for (const topic of ["a/x", "a/picks", "b/x/picks"]) { await fs.mkdir(path.join(at, topic), { recursive: true }); await fs.writeFile(path.join(at, topic, "questions.json"), "{}") }
+  const { topics, clashes } = findTopics({ root: at, topics: ["a", "b", "b/x", "b/x"].map(f => path.join(at, f)) })
+  assert.deepEqual([[...topics.keys()].sort(), clashes.sort()], [["picks", "x"], ["b/x", "b/x/picks"]])
+})
