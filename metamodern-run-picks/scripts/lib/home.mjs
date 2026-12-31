@@ -76,6 +76,19 @@ function answersIn(id, set, answers) {
   });
 }
 
+/** What an answer's row can show, in question order, from the copy saved with that answer: the options they picked, or the ones that go further while exploring, and the first picture of a yes or no and of finished work.
+ * A question they let go of, or picked nothing in, shows nothing. */
+export function chosenPictures({ questions, answers: rd }) {
+  const words = (p, name) => ({ img: p.img, alt: p.alt || name || '', ...(p.caption && { caption: p.caption }) });
+  return (questions ?? []).filter(q => answered(q, rd) && !rd.none?.includes(q.id)).flatMap(q => {
+    // A note on a yes or no is no answer to it yet.
+    if (q.kind === 'go' && !rd.picks?.[q.id]) return [];
+    if (q.kind === 'go' || q.kind === 'look') { const own = (q.pictures ?? []).find(p => p?.img); return own ? [words(own, q.title)] : []; }
+    const picks = [].concat(rd.picks?.[q.id] ?? []);
+    return (q.options ?? []).filter(o => o.img && picks.includes(o.v)).map(o => words(o, o.name));
+  });
+}
+
 /** Later is the person's own, so it stays on this computer. Putting something off never answers it. */
 export function laterFor(project) {
   const file = path.join(project.state, 'later.json');

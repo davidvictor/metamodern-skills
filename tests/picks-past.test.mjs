@@ -265,3 +265,32 @@ test("PT-13 a small picture really shows in a browser, whatever its height, its 
   const old = name.replace(/-\d+\.avif$/, ".avif"); await fs.rename(path.join(kept, name), path.join(kept, old)); await fs.writeFile(path.join(kept, old), "from before")
   assert.notEqual((await ask("sheet/files/img/h719.png?w=1280")).text, "from before"); assert.ok(!(await fs.readdir(kept)).includes(old))
 })
+
+test("PT-14 a decision's row shows what they chose, only while it's the picture they saw", async () => {
+  const chosen = async () => { const { chosen: c, picture } = (await get("_decisions")).decisions[0]; return [c && [c.file, c.alt, c.caption, c.since, c.phone, c.width], picture] }
+  const base = await read(), color = base.questions[0], dark = base.questions[1], image = (img, more) => ({ img, ...more })
+  await answer(10, 0, { color: "b" }); await sendIt(10)
+  assert.deepEqual((await chosen())[0], ["img/b.svg", "Blue", undefined, "same", true, 40], "the option they picked, by its name")
+  // The first question has no picture of what they picked, so the next one that has takes its turn, in question order.
+  await write({ ...base, waiting: ["plain", "ok"], questions: [{ id: "plain", round: 1, kind: "one", title: "Plain", options: [{ v: "x", name: "X" }, { v: "y", name: "Y", img: "img/a.svg" }] }, { id: "ok", round: 1, kind: "go", for: "publish", title: "Publish it?", pictures: [image("img/dark.svg", { caption: "At night" }), image("img/b.svg")] }, color] })
+  await answer(20, 10, { plain: "x", ok: "go", color: "b" }); await sendIt(20)
+  const [own, any] = await chosen()
+  assert.deepEqual(own, ["img/dark.svg", "Publish it?", "At night", "same", true, 40], "a yes or no has its own first picture")
+  assert.ok(any, "the row's other picture stays as it was")
+  await fs.writeFile(path.join(topic, "img/dark.svg"), svg("navy"))
+  assert.deepEqual((await chosen())[0]?.slice(0, 2), ["img/b.svg", "Blue"], "one that changed since gives its turn away")
+  await fs.writeFile(path.join(topic, "img/b.svg"), svg("navy"))
+  assert.equal((await chosen())[0], undefined, "and with nothing left there is none, never another picture")
+  // While exploring, the first that goes further in the order it was shown. "None" and a mere note choose nothing.
+  for (const name of ["a", "b"]) await fs.writeFile(path.join(topic, `img/${name}.svg`), svg("red"))
+  await write({ ...base, questions: [{ ...color, kind: "several", exploring: true }] })
+  await answer(30, 20, { color: ["b", "a"] }); await sendIt(30)
+  assert.equal((await chosen())[0]?.[0], "img/a.svg")
+  // One of several without a picture leaves the turn to the next one that has one, and only a note on a yes or no chooses nothing.
+  await write({ ...base, waiting: ["ok"], questions: [{ id: "ok", round: 1, kind: "go", for: "publish", title: "Publish it?", pictures: [image("img/a.svg")] }, { ...color, kind: "several", options: [{ v: "p", name: "Plain" }, ...color.options] }] })
+  await answer(35, 30, { color: ["p", "b"] }, { notes: { ok: "Not yet" } }); await sendIt(35)
+  assert.deepEqual((await chosen())[0]?.slice(0, 2), ["img/b.svg", "Blue"])
+  await write({ ...base, questions: [{ ...color, kind: "several", exploring: true }] })
+  await answer(40, 35, {}, { none: ["color"] }); await sendIt(40); assert.equal((await chosen())[0], undefined)
+  await answer(50, 40, {}, { notes: { color: "Hm" } }); await sendIt(50); assert.equal((await chosen())[0], undefined)
+})
