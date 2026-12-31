@@ -419,6 +419,9 @@ test("PG-13 the page shows what the conversation said about an answer, by itself
     await page.goto(at, { waitUntil: "networkidle" }); await page.locator(".feedback-receipt", { hasText: "Recorded" }).waitFor(); assert.equal(await words.count(), 0)
     for (const [how, text] of [["", "Got it: the first. <b>It starts now.</b>"], [" --did", "It is up."]]) execFileSync("/bin/bash", ["-c", `node ${CLI} reply said${how} <<'EOF'\n${text}\nEOF`], { cwd: root, env: mine })
     await words.waitFor(); assert.equal(await words.textContent(), "Got it: the first. <b>It starts now.</b>"); assert.equal(await page.locator("[data-did]").textContent(), "Done: It is up.")
+    // They are what to read first: in the color of the title, and clear of it.
+    const [said, done, title] = await Promise.all([words, page.locator("[data-did]"), page.locator("h1")].map(l => l.evaluate(el => { const b = el.getBoundingClientRect(); return { color: getComputedStyle(el).color, top: b.top, bottom: b.bottom } })))
+    assert.deepEqual([said.color, done.color], [title.color, title.color]); assert.ok(title.top - done.bottom >= 16, String(title.top - done.bottom))
     assert.equal((await save(6, 5, "b")).status, 200); await words.waitFor({ state: "detached" })
   } finally { server.close(); await here.close(); if (PICKS_HOME === undefined) delete process.env.PICKS_HOME; else process.env.PICKS_HOME = PICKS_HOME }
 })
