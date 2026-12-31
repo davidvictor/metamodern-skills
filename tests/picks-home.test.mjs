@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import plain from "node:fs"
 import fs from "node:fs/promises"
+import { syncBuiltinESMExports } from "node:module"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { boardFor } from "../metamodern-run-picks/scripts/lib/board.mjs"
@@ -479,4 +481,18 @@ test("PH-23 a save made before a cancel cannot take it back", async () => {
   assert.deepEqual([again.status, again.data.canceled, await canceled()], [200, "", false])
   assert.equal((await save({ expectedSeq: 10, seq: 20, stamp: "1:1" })).status, 409, "questions that changed since are refused too")
   assert.equal((await save({ expectedSeq: 10, seq: 20 })).status, 200, "a page that sends neither saves as before")
+})
+
+test("PH-25 one reading of the home page looks at each folder and each file once, and still sees what is new", async () => {
+  const add = async (name, folder = name) => { const dir = path.join(root, "picks", folder); await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, "questions.json"), JSON.stringify({ title: name, round: 1, questions: [{ id: "q", round: 1, kind: "one", title: "Which?", options: [{ v: "a", name: "A" }, { v: "b", name: "B" }] }] })) }
+  for (let i = 0; i < 20; i++) { await add("topic-" + i); await fs.mkdir(path.join(root, "picks/pictures", "set-" + i, "more"), { recursive: true }) }
+  const home = async () => (await request(port, "/picks/_home")).data; assert.equal((await home()).rows.length, 20)
+  // What one reading asks of the drive, by path. Two lists are made from it, and a project can have hundreds of topics.
+  const asked = new Map(), were = { readdirSync: plain.readdirSync, stat: plain.promises.stat }, note = (kind, at) => asked.set(kind + " " + at, (asked.get(kind + " " + at) ?? 0) + 1)
+  plain.readdirSync = (at, ...more) => { note("list", at); return were.readdirSync(at, ...more) }; plain.promises.stat = (at, ...more) => { note("stat", at); return were.stat(at, ...more) }; syncBuiltinESMExports()
+  try { assert.equal((await home()).rows.length, 20) } finally { plain.readdirSync = were.readdirSync; plain.promises.stat = were.stat; syncBuiltinESMExports() }
+  assert.ok(asked.size >= 60, "it was watched"); assert.deepEqual([...asked].filter(([, times]) => times > 1), [])
+  // The next reading sees a new topic, one deeper down, a changed one and one that has gone.
+  await add("late"); await add("deep", "pictures/set-3/more/deep"); await fs.rm(path.join(root, "picks/topic-4"), { recursive: true }); await add("Renamed", "topic-5")
+  const rows = (await home()).rows; assert.equal(rows.length, 21); assert.deepEqual(["late", "deep", "topic-4", "topic-5"].map(id => rows.find(r => r.id === id)?.title), ["late", "deep", undefined, "Renamed"])
 })

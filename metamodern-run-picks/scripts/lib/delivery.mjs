@@ -359,9 +359,10 @@ export function deliveryFor(project) {
   }
 
   /** That the conversation has this exact answer, since when, and what it said about it. Undefined until it is recorded.
-   * It stands apart from the answer: no stamp or check that an answer depends on may ever read it. A file that can't be read says nothing. */
-  async function receivedOf(id, round, seq) {
-    if (!Number.isSafeInteger(seq) || seq < 1 || !await ownerOf(id, round).catch(() => null)) return undefined;
+   * It stands apart from the answer: no stamp or check that an answer depends on may ever read it. A file that can't be read says nothing.
+   * `asked` says that the caller just read who asked. */
+  async function receivedOf(id, round, seq, asked = false) {
+    if (!Number.isSafeInteger(seq) || seq < 1 || (!asked && !await ownerOf(id, round).catch(() => null))) return undefined;
     const stem = path.join(folder(id, round), String(seq)), [recorded, said] = await Promise.all(['recorded', 'reply'].map(kind => read(`${stem}.${kind}.json`).catch(() => null)));
     return recorded?.at ? { seq, at: recorded.at, ...(said?.reply && { reply: said.reply }), ...(said?.did && { did: said.did }) } : undefined;
   }

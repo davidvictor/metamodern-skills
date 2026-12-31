@@ -130,8 +130,8 @@ export function site(project, onPhone = phonePictures()) {
   };
 
   /** Whether a topic really lies outside the project's own folder, through a link. When that can't be read, it counts as outside. */
-  async function outside({ home, dir }) {
-    try { const root = await realpath(project.root) + path.sep; return !(await Promise.all([home, path.join(dir, 'questions.json')].map(p => realpath(p)))).every(p => p.startsWith(root)); } catch { return true; }
+  async function outside({ home, dir }, base = realpath(project.root)) {
+    try { const root = await base + path.sep; return !(await Promise.all([home, path.join(dir, 'questions.json')].map(p => realpath(p)))).every(p => p.startsWith(root)); } catch { return true; }
   }
   // One write at a time per topic, always from what is in the file now, through a temporary file.
   const queues = new Map();
@@ -271,9 +271,9 @@ export function site(project, onPhone = phonePictures()) {
   const receivedNow = async (id, set, answers) => { const round = set.round ?? 1; return canceledAt(answers, roundKey(round)) ? undefined : delivery.receivedOf(id, round, answers.rounds?.[round]?.seq); };
   /** Changes whenever that does, so an open page notices. */
   const receivedStamp = r => (r ? [r.seq, r.at, r.reply?.at ?? '', r.did?.at ?? ''].join(' ') : '');
-  async function listRow(id, dir, home) {
+  async function listRow(id, dir, home, once, base) {
     const file = path.join(dir, 'questions.json');
-    const [q, a] = await Promise.all([stat(file), stat(path.join(dir, 'answers.json')).catch(error => { if (error.code !== 'ENOENT') throw error; })]);
+    const [q, a] = await Promise.all([once(file), once(path.join(dir, 'answers.json')).catch(error => { if (error.code !== 'ENOENT') throw error; })]);
     const key = [dir, q.ino, q.mtimeMs, q.size, a?.ino, a?.mtimeMs, a?.size].join(':');
     let cached = rows.get(id);
     if (cached?.key !== key) {
@@ -283,10 +283,10 @@ export function site(project, onPhone = phonePictures()) {
         row: { id, title: set.title ?? id, round, date: set.date ?? '', open: openQuestions(set, answers).length, done: !!set.done, parked: set.parked ?? null, ...homeRow(set, answers) } };
       rows.set(id, cached);
     }
-    const quiet = cached.row.done || cached.row.parked || cached.hushed, row = { ...cached.row, ...(quiet ? { look: 0, lookAgain: 0 } : await toLook(home, cached.looks)), outside: await outside({ home, dir }) }, first = await delivery.requestInfo(id, row, cached.seq);
+    const quiet = cached.row.done || cached.row.parked || cached.hushed, row = { ...cached.row, ...(quiet ? { look: 0, lookAgain: 0 } : await toLook(home, cached.looks)), outside: await outside({ home, dir }, base) }, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
     // What the conversation said about the last answer it got. One they let go of says nothing.
-    const received = cached.canceled ? undefined : await delivery.receivedOf(id, row.round, cached.seq);
+    const received = cached.canceled ? undefined : await delivery.receivedOf(id, row.round, cached.seq, true);
     // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
     if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: codexLink(first),
       delivery: first.delivery, detail: first.detail, received, pending: !row.done && !row.parked && cached.said && !first.delivery };
@@ -299,8 +299,8 @@ export function site(project, onPhone = phonePictures()) {
   }
 
   /** A row, or what is missing. An agent may be writing the file just now, so a half-written one is read again before anybody hears of it. */
-  async function rowOr({ id, dir, home }, missed) {
-    for (let tries = 0; ; tries++) try { return await listRow(id, dir, home); } catch (error) {
+  async function rowOr({ id, dir, home }, missed, once, base) {
+    for (let tries = 0; ; tries++) try { return await listRow(id, dir, home, tries ? stat : once, base); } catch (error) {
       if (error instanceof SyntaxError && tries < 3) { await new Promise(done => setTimeout(done, 120)); continue; }
       // It has gone since the folder was read.
       if (error.code === 'ENOENT' && !existsSync(dir)) return null;
@@ -309,22 +309,25 @@ export function site(project, onPhone = phonePictures()) {
       return null;
     }
   }
+  /** What a file looks like, asked once for one reading of the lists. A new reading asks again. */
+  const stats = () => { const seen = new Map(); return file => { if (!seen.has(file)) seen.set(file, stat(file)); return seen.get(file); }; };
   /** Every topic's row. One that cannot be read is left out and named in `missed`, with the folders that did not open and any second topic of the same name, and the rest still show. */
-  async function listAll() {
-    const all = [...find().values()], list = [], missed = [...unread, ...clashes.map(folder => folder + ' (another topic has this name)')].map(title => ({ title }));
+  async function listAll(all = [...find().values()], once = stats()) {
+    const base = realpath(project.root), list = [], missed = [...unread, ...clashes.map(folder => folder + ' (another topic has this name)')].map(title => ({ title }));
+    base.catch(() => {});
     // A topic in a folder that did not open is still remembered by name.
     for (const known of rows.keys()) if (!topics.has(known) && !unread.length) rows.delete(known);
     for (let i = 0; i < all.length; i += 12) {
-      list.push(...await Promise.all(all.slice(i, i + 12).map(t => rowOr(t, missed))));
+      list.push(...await Promise.all(all.slice(i, i + 12).map(t => rowOr(t, missed, once, base))));
     }
     return { list: list.filter(Boolean), missed };
   }
   /** Answers already read, by file, so only a changed topic is read again. */
   const read = new Map();
-  async function decided(what = it => it.rows.map(row => ({ ...row, habit: it.habit }))) {
-    const all = [...find().values()], out = [];
+  async function decided(what = it => it.rows.map(row => ({ ...row, habit: it.habit })), all = [...find().values()], once = stat) {
+    const out = [];
     for (let i = 0; i < all.length; i += 12) out.push(...await Promise.all(all.slice(i, i + 12).map(async ({ id, dir }) => {
-      const files = await Promise.all(['questions.json', 'answers.json'].map(name => stat(path.join(dir, name)).catch(() => null)));
+      const files = await Promise.all(['questions.json', 'answers.json'].map(name => once(path.join(dir, name)).catch(() => null)));
       if (!files[1]) return [];
       const key = files.map(f => `${f?.mtimeMs}:${f?.size}`).join();
       if (read.get(id)?.key !== key) {
@@ -393,7 +396,9 @@ export function site(project, onPhone = phonePictures()) {
   const heldBranches = async () => new Set((await board.board()).cards.flatMap(c => c.inside ? [...c.waits, c.branch] : c.waits));
   /** One reading at a time. Whoever asks during one shares the next, so nobody is shown what was true before they asked. */
   const homeData = oneAtATime(async () => {
-    const [{ list, missed }, off, set, all, opens] = await Promise.all([listAll(), later.read(), rules.read(), decided(), inboxOpens()]);
+    // One search of the folders and one look at each file for both lists. A project can have hundreds of topics, and this is asked all the time.
+    const found = [...find().values()], once = stats();
+    const [{ list, missed }, off, set, all, opens] = await Promise.all([listAll(found, once), later.read(), rules.read(), decided(undefined, found, once), inboxOpens()]);
     if (!opens) missed.push({ title: 'answers on their way to a conversation' });
     const held = board && list.some(row => off[row.id]?.until === 'needed') ? await heldBranches() : new Set();
     const asks = all.filter(d => d.habit).map(d => ({ habit: d.habit, at: d.at, yes: d.went }));
