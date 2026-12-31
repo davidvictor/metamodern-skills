@@ -1,6 +1,7 @@
 // Install and update tests (no browser): installing into an empty folder at a pinned Git ref, the lock file's hashes,
 // an update that leaves project-owned files alone, refusing an edited installed file, --keep and --replace, files
 // added inside the installed copy, verify, and the package's hygiene (no home paths, no node_modules, no denied words).
+import './own-temp.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
