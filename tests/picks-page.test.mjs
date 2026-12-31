@@ -322,6 +322,19 @@ test("PG-11 finished work looks good in one tap, stays in place with Undo, and c
     await page.goto(at + "/shown", { waitUntil: "networkidle" })
     assert.match(await cart.locator("[data-changed]").innerText(), /New version\s*Now in navy/)
     if (process.env.PICKS_SHOTS) await page.screenshot({ path: process.env.PICKS_SHOTS + "/look-phone.png", fullPage: true })
+    // The same topic on another device. A tap and an Undo there show here by themselves.
+    const phone = await (await here.newContext()).newPage(); await phone.goto(at + "/shown", { waitUntil: "networkidle" })
+    await phone.locator("#q-cart [data-look-good]").click(); await phone.locator("#q-cart [data-look-undo]").waitFor()
+    await cart.waitFor({ state: "detached" })
+    await phone.locator("#q-cart [data-look-undo]").click(); await cart.locator("[data-look-good]").waitFor(); await phone.close()
+    // Check, for something replaced meanwhile. The page may not take the new print while it shows the old picture.
+    const three = path.join(root, "picks/three"); await fs.cp(topic, three, { recursive: true }); await fs.rm(path.join(three, "answers.json"))
+    await page.route("**/stamp", r => r.abort()); await page.route("**/three/data", async r => { const reply = await r.fetch(), d = await reply.json(); d.recipient ??= { name: "Sheet", app: "claude" }; for (const l of Object.values(d.looks)) if (l.looked) l.telling = "unconfirmed"; await r.fulfill({ response: reply, json: d }) })
+    await fetch(at + "/three/looked", { method: "POST", headers: { "content-type": "application/json", origin: new URL(at).origin }, body: JSON.stringify({ question: "cart", to: "good", round: 1, print: (await (await fetch(at + "/three/data")).json()).looks.cart.print }) })
+    await page.goto(at + "/three", { waitUntil: "networkidle" }); await page.locator("details.settled summary").click(); await page.locator("details.settled [data-look-again]").waitFor()
+    await fs.writeFile(path.join(three, "img/cart.svg"), pic("indigo")); await page.locator("details.settled [data-look-again]").click(); await cart.locator("[data-look-good]").waitFor()
+    assert.equal(await cart.locator("img").first().evaluate(async i => { const c = document.createElement("canvas"); await i.decode(); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).join() }), "75,0,130")
+    await page.unroute("**/stamp"); await page.unroute("**/three/data"); await page.goto(at + "/shown", { waitUntil: "networkidle" })
     // Another thing changes, and a tap here brings back news of both. The one still on the screen in its old form is not marked by a tap.
     const drawn = () => pay.locator("img").first().evaluate(async i => { const c = document.createElement("canvas"); await i.decode(); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).join() })
     const two = path.join(root, "picks/two"); await fs.cp(topic, two, { recursive: true }); await fs.rm(path.join(two, "answers.json"))

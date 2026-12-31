@@ -2,7 +2,7 @@
 import { answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
-export { answered, canceledAt, canceledStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
+export { answered, canceledAt, canceledStamp, lookedStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, opts, sourceLink, step, whereOf } from "../../../scripts/lib/rules.mjs";
 export type { Answers, Cur, Heard, Mark, Opt, Pic, Design, Question, QuestionSet, Round, Source } from "../../../scripts/lib/rules.mjs";
 
 /** Whose picks these are, and the project's colors. The server fills this in from picks.config.json. */

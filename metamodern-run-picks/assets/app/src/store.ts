@@ -3,7 +3,7 @@
 import { cancelIt, putBack } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { useSyncExternalStore } from "react";
-import { SetView, answered, canceledStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
+import { SetView, answered, canceledStamp, lookedStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
 import type { Answers, Cur, Looks, Mark, Question, QuestionSet, Round, Stance } from "./logic";
 
 type SendMode = "steer" | "queue" | "again";
@@ -291,7 +291,8 @@ export async function tapLook(id: string, to: "good" | "back" | "again") {
     if (now?.saved) {
       if (to !== "again") S.tapped.add(id);
       // Another thing's picture may have been replaced meanwhile. This reply brings no pictures, so what the page still shows keeps its own print.
-      if (now.looks) S.looks = Object.fromEntries(Object.entries(now.looks as Looks).map(([other, l]) => [other, other !== id && S.looks[other] && S.looks[other].print !== l.print ? S.looks[other] : l])); else S.looks = { ...S.looks, [id]: { print: now.print, looked: now.looked, before: now.before, telling: now.telling } };
+      if (now.looks) S.looks = Object.fromEntries(Object.entries(now.looks as Looks).map(([other, l]) => [other, other !== id && S.looks[other] && S.looks[other].print !== l.print ? S.looks[other] : l])); else if (now.print === it.print) S.looks = { ...S.looks, [id]: { print: now.print, looked: now.looked, before: now.before, telling: now.telling } };
+      else if (!editing()) await load(false).catch(() => {}); // Its picture was replaced. The new print comes only with the new picture.
     } else {
       // Show what is there now, unless that would take away something being written.
       if (!editing()) await load(false).catch(() => {});
@@ -447,8 +448,8 @@ function poll() {
   const telling = Object.values(S.looks).map(l => l.telling), due = telling.includes("soon") || (telling.includes("waiting") && ++polls % 8 === 0);
   if (document.hidden || !S.Q || polling || editing()) return;
   polling = true;
-  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; recipient?: Recipient | null }) => {
-    if ((due || d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
+  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; looked?: string; recipient?: Recipient | null }) => {
+    if ((due || (d.looked !== undefined && d.looked !== lookedStamp(S.A)) || d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
   }).catch(() => {}).finally(() => { polling = false; });
 }
 export function start() {

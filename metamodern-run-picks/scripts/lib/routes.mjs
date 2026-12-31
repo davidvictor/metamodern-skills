@@ -29,7 +29,7 @@ import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } fro
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
 import { commentPrints, lookRows, lookedAt, lookedBefore, looksNow, marksFor, printOf, samePrint, tellerFor, toLook } from './looks.mjs';
-import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf, roundKey } from './rules.mjs';
+import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -405,7 +405,7 @@ export function site(project) {
       if (rest.length) return send(res, 404, 'Not found');
       if (what === 'stamp' && get) {
         const now = stamp(), [set, answers] = await load(), seq = answers.rounds?.[set.round ?? 1]?.seq ?? 0;
-        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), recipient: await delivery.destination(id, set, seq) });
+        return json(res, 200, { stamp: now, seq, canceled: canceledStamp(answers), looked: lookedStamp(answers), recipient: await delivery.destination(id, set, seq) });
       }
       if (['data', 'history'].includes(what) && get) {
         const now = stamp(), [set, answers] = await load(), data = pageData(dir, set, answers, what === 'history');

@@ -67,6 +67,7 @@ export function step(q: Question): string;
 export function describe(q: Question, rd: Round | Cur): string;
 export function roundKey(round: number): string;
 export function canceledStamp(answers: Answers | undefined): string;
+export function lookedStamp(answers: Answers | undefined): string;
 export function canceledAt(answers: Answers | undefined, id: string): string | null;
 export function openQuestions(set: QuestionSet, answers: Answers | undefined): Question[];
 export function picturesOf(q: Question): Map<string, string | null>;
