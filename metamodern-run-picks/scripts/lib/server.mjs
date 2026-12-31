@@ -128,7 +128,7 @@ export async function startServer(project, { quiet = false, port: wanted } = {})
     writeFileSync(serverFile(project), JSON.stringify({ port: actual, pid: process.pid, version: VERSION }), { mode: 0o600 });
   }
   // Only the project's own server delivers. The page check starts a short-lived one beside it.
-  const beat = wanted === undefined && setInterval(() => pages.delivery.sweep().catch(error => console.error(new Date().toISOString(), 'delivery', error.message)), 1500);
+  const beat = wanted === undefined && setInterval(() => { for (const [name, work] of [['delivery', pages.delivery.sweep], ['looks', pages.teller.beat]]) work().catch(error => console.error(new Date().toISOString(), name, error.message)); }, 1500);
   const { size } = pages.topics();
   if (!quiet) console.log(`Picks for ${project.name}: http://localhost:${actual}/picks (${size} topic${size === 1 ? '' : 's'})`);
   return { port: actual, pages, close: () => { clearInterval(beat); for (const s of [server, ...others]) { s.close(); s.closeAllConnections?.(); } } };
@@ -163,7 +163,7 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
       if (isGet) {
         if (id === '_app') { if (action !== 'assets' || rest.length !== 1) return deny(); }
         else if (id === '_fonts' || id === '_finished') { if (!action || rest.length) return deny(); }
-        else if (!id || ['_list', '_home', '_decisions', '_board', '_theme.js', '_brand.css', '_icon.png', '_share.png', '_manifest.json'].includes(id)) { if (action) return deny(); }
+        else if (!id || ['_list', '_home', '_decisions', '_looked', '_board', '_theme.js', '_brand.css', '_icon.png', '_share.png', '_manifest.json'].includes(id)) { if (action) return deny(); }
         else {
           const topic = pages.topic(id);
           if (!topic) return deny();
@@ -172,7 +172,7 @@ export function phonePage({ host: name, login, https, pictures }, pages, folders
         }
       } else if (req.method !== 'POST' || req.headers.origin !== origin) return deny(403);
       else if (['_later', '_rules'].includes(id)) { if (action) return deny(403); }
-      else if (!['answers', 'send', 'change', 'cancel'].includes(action) || rest.length || !pages.topic(id)) return deny(403);
+      else if (!['answers', 'send', 'change', 'cancel', 'looked'].includes(action) || rest.length || !pages.topic(id)) return deny(403);
       await pages.handle(req, res, parts, { phone: true });
     } catch { if (!res.headersSent) deny(); else res.destroy(); }
   };

@@ -12,6 +12,7 @@
  *         POST <topic>/answers        saves a draft. Refused with 409 if the round or its saved answers changed. A page can also send
  *                                     `expectedCanceled` and `stamp`, as it got them, to be refused when something was canceled or asked anew since
  *         POST <topic>/send           submits one saved revision to the conversation that asked
+ *         POST <topic>/looked         finished work looks good, or not after all (looks.mjs). GET _looked lists everything looked at
  *         POST <topic>/cancel         lets go of questions or unsent answers, or takes that back
  *         POST <topic>/park           pauses or restores a topic, on this computer only
  *         POST <topic>/change         holds, goes on with or puts back something done. It asks the conversation, and touches no branch
@@ -27,6 +28,7 @@ import { boardFor } from './board.mjs';
 import { CHANGES, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
+import { commentPrints, lookRows, lookedAt, looksNow, marksFor, printOf, samePrint, tellerFor, toLook } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, openQuestions, picturesOf, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -163,6 +165,38 @@ export function site(project) {
     }
     return { canceled };
   });
+  /** The topic as it is saved now, for work that has to come after every save before it. */
+  const teller = tellerFor(project, delivery, async (id, work) => {
+    const found = topic(id);
+    return found ? enqueue(id, found.dir, async () => work({ set: await readJSON(path.join(found.dir, 'questions.json')), answers: await savedAnswers(found.dir) })) : work(null);
+  });
+  /** Each finished thing in this round: its print, whether it was looked at, and where the message about it is. */
+  async function looksOf(id, home, set, answers) {
+    const all = await Promise.all(looksNow(set).map(async q => { const print = await printOf(home, q); return [q.id, { print, looked: lookedAt(q, answers, print), telling: await teller.telling(id, set.round ?? 1, q, answers) }]; }));
+    return Object.fromEntries(all);
+  }
+  /** Looks good, or taking it back. The same tap twice counts once. It is refused like an answer when what the page showed has changed. */
+  async function look({ id, home, dir }, body, stamp) {
+    return enqueue(id, dir, async () => {
+      const set = await readJSON(path.join(dir, 'questions.json')), kept = await savedAnswers(dir), round = set.round ?? 1, q = looksNow(set).find(item => item.id === body.question);
+      const now = async (saved, more) => { const answers = await delivery.withDraft(id, set, await savedAnswers(dir)); return { saved, round, stamp: stamp(), canceled: canceledStamp(answers), looks: await looksOf(id, home, set, answers), ...more }; };
+      const refuse = message => now(false, { message });
+      if (!q || body.round !== round) return refuse('This page is on an older round.');
+      if (set.done || set.parked) return refuse('This topic is closed or parked.');
+      if (body.stamp !== undefined && body.stamp !== stamp()) return refuse('The questions changed since.');
+      if (body.expectedCanceled !== undefined && body.expectedCanceled !== canceledStamp(kept)) return refuse('Something here was canceled or brought back since.');
+      const print = await printOf(home, q), was = kept.looked?.[q.id], sent = await teller.told(id, round, q);
+      if (!samePrint(body.print, print)) return refuse('This changed since. Look at it again first.');
+      const good = body.to === 'good', { [q.id]: _, ...others } = kept.looked ?? {};
+      if (good ? !(was?.how === 'good' && samePrint(was.print, print)) : !!was) {
+        const looked = good ? { ...others, [q.id]: { print, at: new Date().toISOString(), how: 'good' } } : others, { looked: __, ...rest } = kept;
+        await saveFile(path.join(dir, 'answers.json'), { ...rest, set: id, rounds: kept.rounds ?? {}, ...(Object.keys(looked).length && { looked }) });
+        if (good || was.how === 'good') await teller.touch(id, round);
+      }
+      const after = await now(true);
+      return { ...after, ...after.looks[q.id], ...(!good && { sent }) };
+    });
+  }
   const withCanceled = ({ canceled: _, ...answers }, canceled) => (Object.keys(canceled).length ? { ...answers, canceled } : answers);
 
   /** The person moved on from questions, or from answers they never sent. Nothing is answered, sent or deleted, and nobody is told. */
@@ -199,7 +233,7 @@ export function site(project) {
   const codexLink = from => (from?.app === 'codex' && !from.t3 ? from.threadId : undefined);
   // Keep only list rows, never a draft or a full topic. A changed file refreshes its row. Delivery is always read live.
   const rows = new Map();
-  async function listRow(id, dir) {
+  async function listRow(id, dir, home) {
     const file = path.join(dir, 'questions.json');
     const [q, a] = await Promise.all([stat(file), stat(path.join(dir, 'answers.json')).catch(error => { if (error.code !== 'ENOENT') throw error; })]);
     const key = [dir, q.ino, q.mtimeMs, q.size, a?.ino, a?.mtimeMs, a?.size].join(':');
@@ -207,10 +241,11 @@ export function site(project) {
     if (cached?.key !== key) {
       const [set, answers] = await Promise.all([readJSON(file), savedAnswers(dir)]), round = set.round ?? 1, saved = answers.rounds?.[round];
       cached = { key, seq: saved?.seq, said: !!saved && hasFeedback(saved), canceled: !!canceledAt(answers, roundKey(round)),
+        looks: looksNow(set).map(q => ({ q, marks: marksFor(q, answers) })),
         row: { id, title: set.title ?? id, round, date: set.date ?? '', open: openQuestions(set, answers).length, done: !!set.done, parked: set.parked ?? null, ...homeRow(set, answers) } };
       rows.set(id, cached);
     }
-    const { row } = cached, first = await delivery.requestInfo(id, row, cached.seq);
+    const quiet = cached.row.done || cached.row.parked || cached.canceled, row = { ...cached.row, look: quiet ? 0 : await toLook(home, cached.looks) }, first = await delivery.requestInfo(id, row, cached.seq);
     if (!first) return row;
     // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
     if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: codexLink(first),
@@ -219,13 +254,13 @@ export function site(project) {
     // A canceled draft is not an answer, so nothing here may read as one.
     const answers = canceledAt(kept, roundKey(row.round)) ? kept : await delivery.withDraft(id, set, kept), current = answers.rounds?.[row.round];
     const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
-    return { ...row, ...homeRow(set, answers), open: openQuestions(set, answers).length, requester: from?.name, threadId: codexLink(from),
+    return { ...row, ...homeRow(set, answers), look: quiet ? 0 : await toLook(home, looksNow(set).map(q => ({ q, marks: marksFor(q, answers) }))), open: openQuestions(set, answers).length, requester: from?.name, threadId: codexLink(from),
       delivery: from?.delivery, detail: from?.detail, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
   }
 
   /** A row, or what is missing. An agent may be writing the file just now, so a half-written one is read again before anybody hears of it. */
-  async function rowOr({ id, dir }, missed) {
-    for (let tries = 0; ; tries++) try { return await listRow(id, dir); } catch (error) {
+  async function rowOr({ id, dir, home }, missed) {
+    for (let tries = 0; ; tries++) try { return await listRow(id, dir, home); } catch (error) {
       if (error instanceof SyntaxError && tries < 3) { await new Promise(done => setTimeout(done, 120)); continue; }
       // It has gone since the folder was read.
       if (error.code === 'ENOENT' && !existsSync(dir)) return null;
@@ -246,7 +281,7 @@ export function site(project) {
   }
   /** Answers already read, by file, so only a changed topic is read again. */
   const read = new Map();
-  async function decided() {
+  async function decided(what = it => it.rows.map(row => ({ ...row, habit: it.habit }))) {
     const all = [...find().values()], out = [];
     for (let i = 0; i < all.length; i += 12) out.push(...await Promise.all(all.slice(i, i + 12).map(async ({ id, dir }) => {
       const files = await Promise.all(['questions.json', 'answers.json'].map(name => stat(path.join(dir, name)).catch(() => null)));
@@ -259,9 +294,9 @@ export function site(project) {
           const all = [set.questionHistory?.length ? readQuestions(dir, set) : set, answers.answerHistory ? readAnswers(dir, answers) : answers];
           [set, answers] = all;
         } catch (error) { console.warn('Could not read the history of', id, error.message); }
-        read.set(id, { key, rows: decisionsIn(id, set, answers), habit: set.ask?.habit });
+        read.set(id, { key, rows: decisionsIn(id, set, answers), looked: lookRows(id, set, answers), habit: set.ask?.habit });
       }
-      return read.get(id).rows.map(row => ({ ...row, habit: read.get(id).habit }));
+      return what(read.get(id));
     })));
     return out.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   }
@@ -321,6 +356,12 @@ export function site(project) {
       }
       if (id === '_list' && get) return json(res, 200, (await listAll()).list);
       if (id === '_home' && get) return json(res, 200, await homeData());
+      // Everything the person has looked at, newest first, a page at a time.
+      if (id === '_looked' && get) {
+        const ask = new URL(req.url, 'http://x').searchParams, limit = Math.min(200, Math.max(1, Number(ask.get('limit')) || 50)), place = r => [r.at, r.id, r.question].join('|'), all = await decided(it => it.looked);
+        const sorted = all.sort((a, b) => (place(a) < place(b) ? 1 : -1)), rest = ask.get('before') ? sorted.filter(r => place(r) < ask.get('before')) : sorted, page = rest.slice(0, limit);
+        return json(res, 200, { rows: page, next: rest.length > limit ? place(page.at(-1)) : null });
+      }
       if (id === '_decisions' && get) return json(res, 200, { decisions: (await decided()).map(({ habit, ...d }) => d), rules: await rules.read() });
       // A finished line can show a picture from anywhere in the project. Only pictures in that list are served. A branch's name can have a slash,
       // so the page writes it encoded twice.
@@ -370,7 +411,7 @@ export function site(project) {
           if (size?.every(n => n > 0 && n <= 20000)) sizes[img] = size;
         }));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, pictures, sizes, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, looks: await looksOf(id, home, set, answers), pictures, sizes, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
@@ -381,6 +422,15 @@ export function site(project) {
       if (what === 'cancel' && post) {
         const result = await cancel(id, dir, await readBody(req));
         return result ? json(res, 200, result) : send(res, 409, 'It changed since.');
+      }
+      if (what === 'looked' && post) {
+        const body = await readBody(req);
+        if (!['good', 'back', 'again'].includes(body.to) || typeof body.question !== 'string') return send(res, 400, 'Unknown action');
+        if (body.to !== 'again') { const result = await look(found, body, stamp); return json(res, result.saved ? 200 : 409, result); }
+        const [set, answers] = await load(), q = looksNow(set).find(item => item.id === body.question);
+        if (!q) return send(res, 409, 'This page is on an older round.');
+        await teller.again(id, set.round ?? 1, q);
+        return json(res, 200, { saved: true, ...(await looksOf(id, home, set, answers))[q.id] });
       }
       if (what === 'change' && post) {
         const { to } = await readBody(req), result = await change(id, dir, to);
@@ -404,7 +454,7 @@ export function site(project) {
       if (what === 'answers' && post) {
         const body = await readBody(req), { seq } = body;
         let round, refused;
-        const wrote = await writeAnswers(id, dir, (was, set) => {
+        const wrote = await writeAnswers(id, dir, async (was, set) => {
           round = set.round ?? 1;
           const before = was.rounds?.[round], current = before?.seq ?? 0;
           const refuse = message => { refused = { saved: false, round, seq: current, canceled: canceledStamp(was), message }; return was; };
@@ -419,6 +469,8 @@ export function site(project) {
           const lostMark = Object.entries(body.marks ?? {}).some(([key, list]) => list.some((mark, i) => next.marks[key]?.[i]?.text !== String(mark.text).trim()));
           if (lostNote || lostMark) return refuse('A note or picture comment could not be saved.');
           if (body.explore) next.explore = body.explore;
+          const prints = await commentPrints(home, source, next, before);
+          if (Object.keys(prints).length) next.prints = prints;
           const problem = comparisonProblem(source, next);
           if (problem) return refuse(problem);
           return { ...was, set: id, rounds: { ...was.rounds, [round]: { ...next, seq, savedAt: new Date().toISOString() } } };
@@ -433,5 +485,5 @@ export function site(project) {
       return res.headersSent ? res.destroy() : send(res, error.status ?? 500, error.status ? error.message : 'Could not read or save this page.');
     }
   }
-  return { handle, topic, topics: find, delivery, board };
+  return { handle, topic, topics: find, delivery, teller, board };
 }

@@ -1,0 +1,150 @@
+/** Finished work the person was shown: whether they have looked at it, and telling the conversation that they liked it.
+ * A comment marks a thing as looked at in the round's own save. "Looks good" is kept beside the rounds, in answers.json under `looked`,
+ * so one tap never sends answers the person has not finished. It is never a go for anything.
+ *   answers.json   looked: { <question>: { print, at, how } }     rounds.<n>.prints: { <question>: print }
+ *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, message }] } */
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pictureFile } from './routes.mjs';
+import { answered, picturesOf } from './rules.mjs';
+
+const sha = data => createHash('sha256').update(data).digest('hex').slice(0, 16);
+/** How long a tap waits, so an undo right after it means nobody was told. */
+const HOLD = () => Number(process.env.PICKS_LOOK_HOLD) || 10_000;
+const hashes = new Map();
+async function hashOf(file) {
+  try {
+    const { size, mtimeMs } = await stat(file), key = `${size}:${mtimeMs}`, was = hashes.get(file);
+    if (was?.key === key) return was.hash;
+    const hash = sha(await readFile(file));
+    hashes.set(file, { key, hash });
+    return hash;
+  } catch { return null; }
+}
+/** Stands for one shown thing: the round it was added in and what its pictures show. New words, or the same picture saved again, change nothing.
+ * A picture that can't be read, such as on a drive that isn't here, reads as "?", which never counts as new. */
+export async function printOf(home, q) {
+  const pictures = [...picturesOf(q).keys()], each = await Promise.all(pictures.map(img => { const file = pictureFile(home, img); return file && hashOf(file); }));
+  return `${q.round ?? 1}.${each.includes(null) ? '?' : each.length ? sha(each.sort().join()) : '-'}`;
+}
+export function samePrint(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const [one, was] = a.split('.'), [two, now] = b.split('.');
+  return one === two && (was === now || was === '?' || now === '?');
+}
+
+/** The finished work in the round on the page now. */
+export const looksNow = set => (set.questions ?? []).filter(q => q.kind === 'look' && !q.replacedBy && (q.round ?? 1) === (set.round ?? 1));
+/** Everything that says someone looked at it, newest first, with the print it had then. */
+export function marksFor(q, answers) {
+  const mark = answers?.looked?.[q.id], said = Object.values(answers?.rounds ?? {}).filter(rd => answered(q, rd) && rd.prints?.[q.id]).map(rd => ({ print: rd.prints[q.id], at: rd.savedAt, how: 'comment' }));
+  return [...(mark ? [mark] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+export const lookedAt = (q, answers, print) => { const it = marksFor(q, answers).find(m => samePrint(m.print, print)); return it ? { at: it.at, how: it.how } : null; };
+/** How many still wait for a look. `looks` is [{ q, marks }], so a list row can keep it without the topic. Pictures are read only where there is a mark. */
+export async function toLook(home, looks) {
+  const open = await Promise.all(looks.map(async ({ q, marks }) => { if (!marks.length) return true; const print = await printOf(home, q); return !marks.some(m => samePrint(m.print, print)); }));
+  return open.filter(Boolean).length;
+}
+/** The prints a round's comments were made on. One that did not change keeps the print it had. */
+export async function commentPrints(home, set, next, before) {
+  const words = (q, rd) => JSON.stringify([rd?.notes?.[q.id] ?? '', rd?.marks?.[q.id] ?? []]), prints = {};
+  for (const q of (set.questions ?? []).filter(q => q.kind === 'look' && answered(q, next))) {
+    const print = words(q, next) === words(q, before) ? before.prints?.[q.id] : await printOf(home, q);
+    if (print) prints[q.id] = print;
+  }
+  return prints;
+}
+/** Every thing someone looked at in one topic, one row each. A comment from before prints were kept counts too. */
+export function lookRows(id, set, answers) {
+  return (set.questions ?? []).filter(q => q.kind === 'look').flatMap(q => {
+    const old = Object.values(answers.rounds ?? {}).filter(rd => answered(q, rd) && rd.savedAt).map(rd => ({ at: rd.savedAt, how: 'comment' }));
+    const [last] = [...marksFor(q, answers), ...old].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    return last ? [{ id, title: set.title ?? id, question: q.id, name: q.title, round: q.round ?? 1, at: last.at, how: last.how }] : [];
+  });
+}
+
+/** Tells the conversation that asked, once for everything tapped within the hold. It compares what the conversation was told with what is
+ * marked now, so an undo in time sends nothing, and a later one says the thing is open again.
+ * `inTopic(id, work)` runs work in the topic's own save queue and gives it { set, answers }, or null when the topic has gone. */
+export function tellerFor(project, delivery, inTopic) {
+  const requests = path.join(project.state, 'requests'), due = new Map();
+  const fileOf = (id, round) => path.join(requests, id, String(round), 'looks.json');
+  const read = async (id, round) => { try { return JSON.parse(await readFile(fileOf(id, round), 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
+  const save = async (id, round, data) => { const file = fileOf(id, round); await mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); await writeFile(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); await rename(file + '.tmp', file); };
+  const liked = (answers, q) => (answers.looked?.[q.id]?.how === 'good' ? answers.looked[q.id].print : null);
+  const differs = (kept, answers, q) => (kept?.told?.[q.id] ?? null) !== liked(answers, q);
+
+  /** Something was tapped or undone. Call it in the topic's queue. */
+  async function touch(id, round) {
+    if (!await delivery.owned(id, round)) return;
+    const at = Date.now() + HOLD();
+    await save(id, round, { told: {}, sends: [], ...await read(id, round), due: at });
+    due.set(id + '\n' + round, at);
+  }
+  function wording(set, good, back) {
+    const name = q => `"${String(q.title ?? q.id).replace(/\s+/g, ' ').slice(0, 120)}"`, list = all => all.map(name).join(', ');
+    return `${project.person} looked at finished work in "${set.title ?? ''}", in ${project.root}. `
+      + (good.length ? `Looks good: ${list(good)}. ` : '') + (back.length ? `Open again, because ${project.person} took "Looks good" back: ${list(back)}. ` : '')
+      + 'This is only a look, never a go: it approves no release, publishing, joining or sending, and answers no question. '
+      + `There is nothing to record. Go on with what was already agreed. The Picks page sent this and cannot read a reply.`;
+  }
+  async function tellNow(id, round) {
+    const send = await inTopic(id, async it => {
+      const kept = await read(id, round);
+      if (!kept?.due || kept.due > Date.now()) return null;
+      const { due: _, ...rest } = kept, shown = (it?.set.questions ?? []).filter(q => q.kind === 'look' && (q.round ?? 1) === round && differs(kept, it.answers, q));
+      const good = shown.filter(q => liked(it.answers, q)), back = shown.filter(q => !liked(it.answers, q));
+      if (!shown.length) { await save(id, round, rest); return null; }
+      const told = { ...rest.told };
+      for (const q of good) told[q.id] = liked(it.answers, q);
+      for (const q of back) delete told[q.id];
+      const next = { seq: Math.max(Date.now() * 1000, (rest.sends.at(-1)?.seq ?? 0) + 1), good: good.map(q => q.id), back: back.map(q => q.id), message: wording(it.set, good, back) };
+      // Written down first. One that was cut off right here is found and sent by the next server.
+      await save(id, round, { told, sends: [...rest.sends, next] });
+      return next;
+    });
+    if (send) await delivery.tell(id, round, send.seq, send.message);
+  }
+  /** What an earlier server left: taps still held, and a message written down and not sent. */
+  let found = null;
+  const resume = () => found ??= (async () => {
+    for (const file of await readdir(requests, { recursive: true }).catch(() => [])) {
+      const [, id, round] = /^([^/\\]+)[/\\](\d+)[/\\]looks\.json$/.exec(file) ?? [];
+      const kept = id && await read(id, Number(round)).catch(() => null), last = kept?.sends.at(-1);
+      if (kept?.due) due.set(id + '\n' + round, kept.due);
+      if (last) await delivery.tell(id, Number(round), last.seq, last.message);
+    }
+  })().catch(error => { found = null; console.error(new Date().toISOString(), 'looks', error.message); });
+  let busy = false;
+  async function beat(clock = Date.now()) {
+    if (busy) return;
+    busy = true;
+    try {
+      await resume();
+      for (const [key, at] of [...due]) if (at <= clock) {
+        const [id, round] = key.split('\n');
+        due.delete(key);
+        await tellNow(id, Number(round)).catch(error => { due.set(key, clock + 5000); console.error(new Date().toISOString(), 'looks', id, error.message); });
+      }
+    } finally { busy = false; }
+  }
+  /** Where the message about one thing is: soon, sent, waiting, unconfirmed, or null when there is nothing to tell or nobody to tell it to. */
+  async function telling(id, round, q, answers, kept) {
+    kept ??= await read(id, round);
+    if (!kept) return null;
+    if (kept.due && differs(kept, answers, q)) return 'soon';
+    const last = kept.sends.findLast(s => s.good.includes(q.id) || s.back.includes(q.id));
+    if (!last) return null;
+    const { delivery: at } = await delivery.where(id, round, last.seq);
+    return at === 'unconfirmed' ? at : ['sent', 'steered', 'queued', 'recorded'].includes(at) ? 'sent' : 'waiting';
+  }
+  const told = async (id, round, q) => !!(await read(id, round))?.told?.[q.id];
+  /** The person asked to look again for a message nobody can confirm. */
+  async function again(id, round, q) {
+    const last = (await read(id, round))?.sends.findLast(s => s.good.includes(q.id) || s.back.includes(q.id));
+    if (last) await delivery.tell(id, round, last.seq, last.message, { again: true });
+  }
+  return { touch, beat, telling, told, again };
+}
