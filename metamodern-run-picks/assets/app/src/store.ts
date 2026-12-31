@@ -43,6 +43,7 @@ export const S = {
   copyText: "" as string,      // shown in a box when the clipboard refuses
   jump: null as string | null, // a question to scroll to after the next paint
   meta: null as Meta | null,
+  shown: undefined as string | undefined,        // which pictures the finished work had when this page last heard
   looks: {} as Looks,                            // the finished work in this round, and whether it was looked at
   wrote: {} as Record<string, string>,           // the print each look had when its comment was written
   tapped: new Set<string>(),                     // looked at on this visit
@@ -337,7 +338,7 @@ async function sendSaved(seq: number, mode: SendMode) {
   try {
     const response = await fetch(base + "/send", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ round: S.R, seq, stamp: S.STAMP, mode }),
+      body: JSON.stringify({ round: S.R, seq, stamp: S.STAMP, mode, prints: Object.fromEntries(Object.entries(S.looks).map(([id, l]) => [id, l.print])) }),
     });
     if (response.status === 409) {
       S.sendError = "This page changed. Reload the saved picks before sending.";
@@ -345,6 +346,8 @@ async function sendSaved(seq: number, mode: SendMode) {
     }
     const result = await response.json();
     if (!response.ok || !result.delivery) throw Error("No receipt");
+    // Finished work that went with the answer stays where it is on this visit, with Put back.
+    for (const id of Object.keys(S.looks)) S.tapped.add(id);
     if (seq === lastSeq && S.recipient) S.recipient = { ...S.recipient, delivery: result.delivery, detail: undefined };
   } catch {
     S.sendError = "Your picks are saved, but couldn’t be sent. Try again, or copy them from the menu.";
@@ -360,7 +363,7 @@ export function copy() {
 }
 
 // ---------- Current questions and earlier rounds ----------
-type Data = Partial<Meta> & { looks?: Looks; settledCount?: number; sizes?: Record<string, [number, number]>; recipient?: Recipient | null; stamp: string; questions: QuestionSet; answers?: Answers; pictures?: Record<string, string> };
+type Data = Partial<Meta> & { looks?: Looks; shown?: string; settledCount?: number; sizes?: Record<string, [number, number]>; recipient?: Recipient | null; stamp: string; questions: QuestionSet; answers?: Answers; pictures?: Record<string, string> };
 async function fetchData(full: boolean): Promise<Data> {
   const r = await fetch(base + (full ? "/history" : "/data"), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
   if (!r.ok) throw new Error(String(r.status));
@@ -407,7 +410,7 @@ export function load(first: boolean): Promise<void> {
     if (!full && (S.history === "loading" || S.history === "loaded")) return;
     const newRound = d.questions.round || 1;
     if (newRound !== S.R) { S.reopened = {}; S.tapped.clear(); }
-    S.looks = d.looks ?? {}; S.lookError = null;
+    S.looks = d.looks ?? {}; S.shown = d.shown; S.lookError = null;
     S.Q = d.questions; S.A = d.answers || { rounds: {} }; S.R = newRound; S.STAMP = d.stamp; S.PICS = d.pictures || {};
     S.sizes = d.sizes ?? {};
     S.meta = { canPark: !!d.canPark && !mobile, parked: d.parked ?? null };
@@ -452,8 +455,8 @@ function poll() {
   const telling = Object.values(S.looks).map(l => l.telling), due = telling.includes("soon") || (telling.includes("waiting") && ++polls % 8 === 0);
   if (document.hidden || !S.Q || polling || editing()) return;
   polling = true;
-  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; looked?: string; recipient?: Recipient | null }) => {
-    if ((due || (d.looked !== undefined && d.looked !== lookedStamp(S.A)) || d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
+  fetch(base + "/stamp", { cache: "no-store", signal: AbortSignal.timeout(60_000) }).then(r => r.json()).then((d: { stamp: string; seq: number; canceled?: string; looked?: string; shown?: string; recipient?: Recipient | null }) => {
+    if ((due || d.shown !== S.shown || (d.looked !== undefined && d.looked !== lookedStamp(S.A)) || d.stamp !== S.STAMP || d.seq !== savedSeq || (d.canceled ?? "") !== canceledStamp(S.A) || d.recipient?.name !== S.recipient?.name || d.recipient?.delivery !== S.recipient?.delivery || d.recipient?.detail !== S.recipient?.detail || d.recipient?.t3 !== S.recipient?.t3) && !editing()) return load(false); // The next look waits for this too.
   }).catch(() => {}).finally(() => { polling = false; });
 }
 export function start() {

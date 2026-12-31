@@ -68,12 +68,12 @@ export function glance(q: Question, c: Cur): { glyph: Glyph; label: string } {
 }
 
 /** Each finished thing in this round: what it shows now, whether it was looked at, and where the message about it is. */
-export type Look = { print: string; looked: { at: string; how: "good" | "comment" | "cleared" } | null; before?: { at: string; how: "good" | "comment" } | null; telling: "soon" | "sent" | "waiting" | "unconfirmed" | null };
+export type Look = { print: string; looked: { at: string; how: "good" | "comment" | "answered" | "cleared" } | null; before?: { at: string; how: "good" | "comment" } | null; telling: "soon" | "sent" | "waiting" | "unconfirmed" | null };
 export type Looks = Record<string, Look>;
 /** What became of a finished thing from a round that has passed. */
 export function lookWord(q: Question, A: Answers): string {
   const how = A.looked?.[q.id]?.how;
-  return how === "good" ? "Looks good" : Object.values(A.rounds ?? {}).some(rd => answered(q, rd)) ? "Commented" : how ? "Cleared" : "Shown";
+  return how === "good" ? "Looks good" : Object.values(A.rounds ?? {}).some(rd => answered(q, rd)) ? "Commented" : how === "answered" ? "Sent with your answer" : how ? "Cleared" : "Shown";
 }
 /** The view of one set at one moment: what band each question is in. */
 export class SetView {
@@ -96,7 +96,7 @@ export class SetView {
     if ((q.round || 1) === this.R) {
       // One tapped on this visit stays where it is, so Undo is right there.
       const how = q.kind === "look" && !this.tapped.has(q.id) && !answered(q, this.cur) && this.looks[q.id]?.looked?.how;
-      return how === "good" || how === "cleared" ? "settled" : "open";
+      return how === "good" || how === "answered" || how === "cleared" ? "settled" : "open";
     }
     if (q.kind === "look") return "settled";
     if (this.reopened[q.id] || answered(q, this.cur)) return this.earlier(q) ? "changing" : "open";

@@ -445,7 +445,7 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
       </button>;
     })}</div>}
     {gone ? <Button size="sm" variant="secondary" className="done-b" onClick={() => void bringBack({ questions: [q.id] })} data-put-back={q.id}>Put back</Button>
-      : now ? !S.meta?.parked && !v.Q.done && <Button size="sm" variant="secondary" className="done-b" disabled={!!S.looking} onClick={() => void tapLook(q.id, "back")} data-look-undo>{now.looked?.how === "cleared" ? "Put back" : "Undo"}</Button>
+      : now ? !S.meta?.parked && !v.Q.done && <Button size="sm" variant="secondary" className="done-b" disabled={!!S.looking} onClick={() => void tapLook(q.id, "back")} data-look-undo>{now.looked?.how === "good" ? "Undo" : "Put back"}</Button>
       : q.kind !== "look" && <Button size="sm" variant="secondary" className="done-b" onClick={() => change(q.id)} data-change={q.id}>Change</Button>}
   </div>;
 }

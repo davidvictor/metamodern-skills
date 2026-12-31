@@ -6,7 +6,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promi
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { exclusive } from './history.mjs';
-import { looksNow, lookedAt, printOf, nameless } from './looks.mjs';
+import { looksNow, lookedAt, printOf, nameless, quiet } from './looks.mjs';
 import { findTopics } from './project.mjs';
 import { pictureFile } from './routes.mjs';
 import { answered, canceledAt, hasFeedback, picturesOf, roundKey } from './rules.mjs';
@@ -76,7 +76,7 @@ export async function clearLooks(project, { write = false, only } = {}) {
     const mark = clear.filter(i => listed.some(l => l.question === i.question && l.print === i.print) && isDeepStrictEqual(now.answers.looked?.[i.question], go.find(t => t.topic === topic).answers.looked?.[i.question]));
     if (!mark.length) return;
     done += mark.length;
-    await save(path.join(topic.dir, 'answers.json'), { ...now.answers, looked: { ...now.answers.looked, ...Object.fromEntries(mark.map(i => [i.question, { print: i.print, at, how: 'cleared' }])) } }, 0o600);
+    await save(path.join(topic.dir, 'answers.json'), { ...now.answers, looked: { ...now.answers.looked, ...Object.fromEntries(mark.map(i => [i.question, { print: i.print, at, how: 'cleared', ...(now.answers.looked?.[i.question] && { was: quiet(now.answers.looked[i.question]) ? now.answers.looked[i.question].was : now.answers.looked[i.question] }) }])) } }, 0o600);
   });
   console.log(`\nCleared ${done}. Nobody was told.`);
   return { go, stay, unsure, list };

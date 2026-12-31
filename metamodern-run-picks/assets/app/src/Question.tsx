@@ -210,11 +210,12 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
 
 /** One tap for finished work that is fine as it is. Words say more, so with a comment there is no tap to make, unless the comment was on an earlier version. */
 function LookAnswer({ q }: { q: Question }) {
-  const it = S.looks[q.id], good = it?.looked?.how === "good";
-  if (!it || S.meta?.parked || S.Q?.done || (!good && !it.before && answered(q, S.cur))) return null;
+  const it = S.looks[q.id], good = it?.looked?.how === "good", sent = it?.looked?.how === "answered";
+  if (!it || S.meta?.parked || S.Q?.done || (!good && !sent && !it.before && answered(q, S.cur))) return null;
   const busy = !!S.looking, wrong = S.lookError?.id === q.id ? S.lookError.text : "";
   return <div className="looked" data-looked={q.id} data-how={it.looked?.how ?? ""}>
-    {good ? <><span className="looked-t"><Check {...I} />Looks good</span><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void tapLook(q.id, "back")} data-look-undo>Undo</Button></>
+    {sent ? <><span className="looked-s">Sent with your answer</span><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void tapLook(q.id, "back")} data-look-undo>Put back</Button></>
+      : good ? <><span className="looked-t"><Check {...I} />Looks good</span><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void tapLook(q.id, "back")} data-look-undo>Undo</Button></>
       : <Button type="button" size="md" variant="secondary" disabled={busy} onClick={() => void tapLook(q.id, "good")} data-look-good><Check {...I} />Looks good</Button>}
     <Telling id={q.id} />
     {wrong && <span className="looked-bad" role="alert">{wrong}</span>}

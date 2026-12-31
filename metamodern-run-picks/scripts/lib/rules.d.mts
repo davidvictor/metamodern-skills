@@ -39,8 +39,8 @@ export type Round = {
   /** What each commented look showed at the time. The server writes it. */
   prints?: Record<string, string>;
 };
-/** Someone looked at a finished thing: one tap, a comment, or the one clearing took it off the list, which says nothing about whether they liked it. */
-export type Looked = { print: string; at: string; how: "good" | "comment" | "cleared" };
+/** Someone looked at a finished thing: one tap, a comment, or it left the list with an answer or in the one clearing, which says nothing about whether they liked it. */
+export type Looked = { print: string; at: string; how: "good" | "comment" | "answered" | "cleared"; was?: Looked };
 export type Answers = { rounds?: Record<string, Round>; set?: string; canceled?: Record<string, string>; looked?: Record<string, Looked> };
 export type Cur = Required<Omit<Round, "seq" | "savedAt" | "prints">>;
 
