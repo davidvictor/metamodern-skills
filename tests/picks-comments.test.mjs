@@ -30,7 +30,7 @@ test("PC-01 a comment goes to the conversation and leaves its question open, whi
   for (const words of [{ notes: { color: "What about green?" } }, { notes: { "color:b": "Too dark" } }, { marks: { color: [mark("This corner")] } }]) {
     const before = seq; seq += 10
     const r = await answer(seq, before, { ...words, keepOpen: ["color"] }); assert.deepEqual([r.status, r.data.keepOpen], [200, ["color"]])
-    assert.ok((await sendIt(seq)).data.delivery ?? true); assert.equal(await open(), 2, JSON.stringify(words))
+    assert.ok((await sendIt(seq)).data.delivery); assert.equal(await open(), 2, JSON.stringify(words))
   }
   const calls = await fs.readFile(sandbox.env.PICKS_LOG, "utf8"); assert.match(calls, /What they wrote on \\"color\\" is only a comment/)
   const kept = JSON.parse(await fs.readFile(path.join(loadProject(root).state, "requests/sheet/1/10.json"), "utf8")); assert.deepEqual([kept.answers.notes, kept.answers.keepOpen], [{ color: "What about green?" }, ["color"]])

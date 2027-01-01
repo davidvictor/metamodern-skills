@@ -809,8 +809,24 @@ test("PD-40 a waiting file that can't be read holds up nothing: it goes at once 
   at += 2
   // It stopped right after the newest one took over what the damaged one brings.
   await two(at); const newest = path.join(groups, `1.${at + 1}.homepage-hero.json`), note = JSON.parse(await fs.readFile(newest, "utf8"))
-  await fs.writeFile(newest, JSON.stringify({ ...note, brings: [{ seq: at, about: null }, { ...note.brings[0], kept: ["second"] }] })); await fs.writeFile(path.join(loadProject(root).state, `requests/homepage-hero/1/${at}.with.json`), JSON.stringify({ seq: at + 1 })); await fs.unlink(path.join(groups, `1.${at}.homepage-hero.json`))
+  await fs.writeFile(newest, JSON.stringify({ ...note, brings: [{ seq: at, about: null }, { ...note.brings[0], kept: ["third"] }] })); await fs.writeFile(path.join(loadProject(root).state, `requests/homepage-hero/1/${at}.with.json`), JSON.stringify({ seq: at + 1 })); await fs.unlink(path.join(groups, `1.${at}.homepage-hero.json`))
   await sweep(121_000); assert.equal(await count(), ++sent)
-  assert.match((await told()).at(-1).message, new RegExp(`brings 2 answers\\. New in each: revision ${at}: read it to see; revision ${at + 1}: .*"second" is only a comment`))
+  assert.match((await told()).at(-1).message, new RegExp(`brings 2 answers\\. New in each: revision ${at}: read it to see; revision ${at + 1}: .*"third" is only a comment`))
   await sweep(400_000); assert.equal(await count(), sent); assert.deepEqual(await fs.readdir(groups), [])
+})
+
+test("PD-41 Not yet is no yes, a comment on something answered since is still replied to, and a claim a stopped server left goes by itself", async () => {
+  await three(); await connect(); await idle()
+  await save(10, 0, { notes: { opening: "What about green?" }, keepOpen: ["opening"] })
+  assert.equal((await post(port, "/picks/homepage-hero/send", { round: 1, seq: 10, mode: "steer", group: true, stamp: (await get("/picks/homepage-hero/stamp")).data.stamp })).data.detail, "grouping")
+  assert.equal((await answer(11, 10, { picks: { opening: "a", publish: "notyet" } })).detail, "grouping", "Not yet can wait")
+  await sweep(121_000); const [{ message }] = await told()
+  assert.doesNotMatch(message, /keep the question open/); assert.match(message, /Before they answered "opening", they also sent a comment on it, which is under "said"/)
+  // It stopped after it claimed the message, and before it sent it. Nobody opens the page.
+  await answer(12, 11, { picks: { opening: "b", publish: "notyet" } })
+  const state = loadProject(root).state, waits = path.join(state, "grouping/1.12.homepage-hero.json"), pending = path.join(state, "requests/homepage-hero/1/12.pending"), note = JSON.parse(await fs.readFile(waits, "utf8"))
+  await fs.writeFile(pending, JSON.stringify({ ...note, message: message.replaceAll("revision 11", "revision 12"), from: 0 })); await fs.unlink(waits)
+  await sweep(60_000); assert.equal((await told()).length, 1, "one that may be on its way is left alone")
+  await sweep(200_000); await sweep(240_000); assert.equal((await told()).length, 2); assert.equal(await one(12), "sent")
+  await sweep(500_000); assert.equal((await told()).length, 2)
 })

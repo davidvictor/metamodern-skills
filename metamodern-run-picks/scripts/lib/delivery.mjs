@@ -231,8 +231,9 @@ export function deliveryFor(project) {
     } catch { return null; }
   }
   function messageFor(id, round, seq, brings = []) {
-    const open = stillOpen(id, round);
-    const kept = [...new Set(brings.flatMap(one => one.kept ?? []))];
+    const open = stillOpen(id, round), kept = [...new Set(brings.flatMap(one => one.kept ?? []))], named = keys => keys.map(key => `"${key}"`).join(' and ');
+    // A later answer in the same message can have settled what they first only wrote about.
+    const waiting = kept.filter(key => !open || open.includes(key)), settled = kept.filter(key => !waiting.includes(key));
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the ${project.skill} skill. `
       + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
@@ -242,7 +243,8 @@ export function deliveryFor(project) {
         + `Recording revision ${seq} records them all. Then save a sentence or two for each of the others too, with --seq=<its revision> in that last command. ` : '')
       + 'Do not apply a newer draft. Leave unanswered questions open. '
       + (!open ? '' : open.length ? `This round still has ${open.length} open question${open.length === 1 ? '' : 's'}: ${open.join(', ')}. Start on what is answered, unless it depends on an open one. ` : 'Nothing is open any more. ')
-      + (kept.length ? `What they wrote on ${kept.map(key => `"${key}"`).join(' and ')} is only a comment. Reply to it, and keep the question open. ` : '')
+      + (waiting.length ? `What they wrote on ${named(waiting)} is only a comment. Reply to it, and keep the question open. ` : '')
+      + (settled.length ? `Before they answered ${named(settled)}, they also sent a comment on it, which is under "said". Reply to that too. ` : '')
       + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here.`;
   }
 
@@ -268,7 +270,7 @@ export function deliveryFor(project) {
       const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard, ask: set.ask, branch: set.branch, pictures };
       const others = await grouped(id, round);
       if (group || others.length) {
-        const about = await newIn(id, round, seq, set, saved), yes = set.questions.some(q => q.kind === 'go' && about.includes(q.id) && has(saved.picks?.[q.id])), now = Date.now();
+        const about = await newIn(id, round, seq, set, saved), yes = set.questions.some(q => q.kind === 'go' && about.includes(q.id) && has(saved.picks?.[q.id]) && saved.picks[q.id] !== 'notyet'), now = Date.now();
         // The first one sets the time for all.
         const notes = (await Promise.all(others.map(one => waits(id, round, one.seq)))).filter(Boolean), damaged = notes.some(note => note.damaged), first = notes.find(note => !note.damaged)?.sendAt;
         await mkdir(groups, { recursive: true, mode: 0o700 });
@@ -443,6 +445,11 @@ export function deliveryFor(project) {
    * If it isn't there, it goes back in the inbox, once. The recorder takes a revision only once, so a late copy changes nothing. */
   async function lookAgain(clock) {
     const requests = path.join(project.state, 'requests'), kept = await readdir(requests, { recursive: true }).catch(() => []);
+    // A server that stopped between claiming a message and sending it leaves the claim. Nobody may be looking at the page to notice.
+    for (const [i, file] of kept.entries()) if (file.endsWith('.pending')) try {
+      const at = path.join(requests, file), unsure = file.slice(0, -8) + '.unconfirmed.json';
+      if (clock - (await stat(at)).mtimeMs > STALE && await claim(at, path.join(requests, unsure))) kept[i] = unsure;
+    } catch (error) { if (error.code !== 'ENOENT') console.error(new Date().toISOString(), 'delivery', file, error.message); }
     for (const file of kept) {
       const [, id, round, seq] = /^([^/\\]+)[/\\](\d+)[/\\](\d+)\.unconfirmed\.json$/.exec(file) ?? [];
       if (!id) continue;
