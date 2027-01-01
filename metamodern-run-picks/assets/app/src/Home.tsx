@@ -23,7 +23,7 @@ type HomeData = { rows: Row[]; offers: Offer[]; board: boolean; complete?: boole
 type Card = { branch: string; title: string; named: boolean; area: string | null; part: string | null; joined: boolean; files: number; small: boolean; changed: string; waits: string[]; state: "hold" | "finished" | null; why: string | null; inside: string | null; landed: boolean; tools: boolean };
 type Done = { id: string; title: string; area: string; at: string; tools: boolean; topic?: string; picture?: string; link?: string; commit?: string; shot?: string };
 type Board = { cards: Card[]; finished: Done[]; tools: string[]; at: string | null; stale: boolean; quiet: number };
-type Decision = { id: string; round: number; at: string; title: string; area: string | null; yes: boolean; lines: { title: string; answer: string; words: string[] }[]; picture: string | null; canceled?: boolean };
+type Decision = { id: string; round: number; at: string; title: string; area: string | null; yes: boolean; lines: { title: string; answer: string; words: string[] }[]; namedNotes?: { title: string; words: string[] }[]; picture: string | null; canceled?: boolean };
 /** Something finished that the person looked at, whatever round it was in. */
 type Seen = { id: string; title: string; question: string; name: string; round: number; at: string; how: "good" | "comment" | "answered" | "cleared" | "removed"; words?: string[] };
 type Rule = { id: string; text: string; on: boolean; said?: string; at?: string };
@@ -302,7 +302,7 @@ function DoneRow({ r, waiting, act }: { r: Row; waiting: boolean; act: (route: s
 // ---- Decisions
 function Decisions({ act, archive, turn, onBack }: { turn: number; onBack: (id: string, at: string) => void; act: (route: string, body: unknown, text: string) => Promise<void>; archive: (query: string) => ReactNode }) {
   const [data, setData] = useState<{ decisions: Decision[]; rules: Rule[] } | null>(null), [by, setBy] = useState<"day" | "topic" | "looks">("day"), [more, setMore] = useState(40);
-  const read = () => load<{ decisions: Decision[]; rules: Rule[] }>("/picks/_decisions").then(setData, () => {});
+  const read = () => load<{ decisions: Decision[]; rules: Rule[] }>("/picks/_decisions?named=1").then(setData, () => {});
   useEffect(() => { void read(); }, [turn]);
   const days: [string, Decision[]][] = [];
   for (const d of (data?.decisions ?? []).slice(0, more)) { const name = day(d.at), last = days.at(-1); if (last?.[0] === name) last[1].push(d); else days.push([name, [d]]); }
@@ -311,6 +311,7 @@ function Decisions({ act, archive, turn, onBack }: { turn: number; onBack: (id: 
       <div className="h-stack">{!data ? <p className="muted">Loading</p> : !days.length ? <p className="muted">Nothing yet. Your answers show up here once you send them.</p> : days.map(([name, list]) => <Group key={name} title={name}>{list.map(d => { const row = <a className="h-row" key={d.id + d.at} href={url(d.id)}>
         <span className={"h-tick" + (d.yes ? " yes" : "")}>{d.yes ? <Check {...I} /> : d.lines.some(l => l.answer) ? <X {...I} /> : <MessageSquare {...I} />}</span>
         <span className="h-main"><span className="h-t">{d.title}</span>{d.lines.slice(0, 3).map((l, i) => <span className="h-line" key={i}>{l.answer && <Html as="span" text={d.lines.length > 1 ? `${l.title}${/[?.!:]$/.test(l.title) ? "" : ":"} ${l.answer}` : l.answer} />}{l.words.map(w => <q key={w}>{w}</q>)}</span>)}
+          {d.namedNotes?.map((n, i) => <span className="h-line" key={"n" + i}><span>{n.title}{/[?.!:…]$/.test(n.title) ? "" : ":"}</span> {n.words.map(w => <q key={w}>{w}</q>)}</span>)}
           {d.lines.length > 3 && <span className="h-m">and {d.lines.length - 3} more</span>}<span className="h-m">{[d.area, `Round ${d.round}`, time(d.at)].filter(Boolean).join(" · ")}</span></span>
         {d.picture && !d.canceled && <span className="h-thumb"><img src={file(d.id, d.picture) + "?w=320"} alt="" loading="lazy" onError={e => { e.currentTarget.parentElement!.hidden = true; }} /></span>}</a>;
         return d.canceled ? <div className="h-rw" key={d.id + d.at}>{row}<Button type="button" size="sm" variant="secondary" onClick={() => onBack(d.id, d.at)}>Put back</Button></div> : row; })}</Group>)}

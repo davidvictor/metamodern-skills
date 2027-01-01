@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.46.8 — 2026-12-31
+
+- `metamodern-run-picks` 0.15.8: what someone wrote under "Anything else" is in the list of decisions.
+  - Rows in `/_decisions` have `namedNotes`, the words in the topic's named fields with each field's label, apart from `lines`. An answer with nothing but these is a row with `?named=1`. The page shows them too. Test: PT-20.
+
 ## 1.46.7 — 2026-12-31
 
 - `metamodern-run-picks` 0.15.7: a yes says which button was pressed.

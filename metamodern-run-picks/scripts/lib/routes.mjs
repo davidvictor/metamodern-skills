@@ -30,7 +30,7 @@ import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from
 import { deliveryFor, inboxOpens } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { boardFor } from './board.mjs';
-import { CHANGES, chosenPictures, decisionsIn, homeRow, laterFor, linesOut, offers, putOff, rulesFor } from './home.mjs';
+import { CHANGES, chosenPictures, decisionsIn, homeRow, laterFor, linesOut, namedNotes, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { copyOf, fingerprints, picturesIn, savedRound, since, stillOpens } from './past.mjs';
 import { phonePictures } from './phone-pictures.mjs';
@@ -482,10 +482,15 @@ export function site(project, onPhone = phonePictures()) {
         return json(res, 200, { rows: shown, next: rest.length > limit ? place(page.at(-1)) : null });
       }
       if (id === '_decisions' && get) {
-        const one = byTopic(rule), decisions = await inBatches(await decided(), async ({ habit, ...row }) => {
+        // An app that doesn't know named notes would show an answer with nothing else as an empty row, so those rows come only when asked for.
+        const alone = new URL(req.url, 'http://x').searchParams.get('named') === '1';
+        const one = byTopic(rule), decisions = await inBatches((await decided()).filter(row => alone || row.lines.length), async ({ habit, ...row }) => {
           const at = await one(row.id);
-          if (!at) return { ...row, lines: linesOut(row.lines), outside: true };
+          if (!at) return row.lines.length ? { ...row, lines: linesOut(row.lines), outside: true } : null;
           const image = row.picture && await shot(at.found, at.all, row.picture, at.allow), kept = row.seq && await copyOf(project, row.id, row.round, row.seq), then = image && kept?.pictures?.[row.picture];
+          // An answer with only named notes is a row when its copy says what they are. Without it, nobody could tell what it was about.
+          const named = row.canceled ? undefined : namedNotes(kept);
+          if (!row.lines.length && !named) return null;
           // What they chose, only while its picture is the one they saw then and a phone may show it.
           let chosen;
           for (const { img, alt, caption } of kept && !row.canceled ? chosenPictures(kept) : []) {
@@ -496,9 +501,9 @@ export function site(project, onPhone = phonePictures()) {
           // Where exactly this answer went, and what was said about it, from what is written down. Nothing is looked for or sent again.
           // One receipt that can't be read leaves its own row without them, and never costs the list.
           const sent = !row.canceled && Number.isSafeInteger(row.seq), [went, received] = sent ? await Promise.all([delivery.peek(row.id, row.round, row.seq).catch(() => null), delivery.receivedOf(row.id, row.round, row.seq)]) : [];
-          return { ...row, lines: linesOut(row.lines, kept), delivery: went?.delivery ?? undefined, detail: went?.detail, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }), ...(chosen && { chosen }) };
+          return { ...row, lines: linesOut(row.lines, kept), namedNotes: named, delivery: went?.delivery ?? undefined, detail: went?.detail, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }), ...(chosen && { chosen }) };
         });
-        return json(res, 200, { decisions, rules: await rules.read() });
+        return json(res, 200, { decisions: decisions.filter(Boolean), rules: await rules.read() });
       }
       // A finished line can show a picture from anywhere in the project. Only pictures in that list are served. A branch's name can have a slash,
       // so the page writes it encoded twice.

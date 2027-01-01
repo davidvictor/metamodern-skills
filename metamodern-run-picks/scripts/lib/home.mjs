@@ -66,7 +66,8 @@ function further(q, rd) {
 function answersIn(id, set, answers) {
   return Object.entries(answers.rounds ?? {}).flatMap(([r, rd]) => {
     const said = (set.questions ?? []).filter(q => answered(q, rd));
-    if (!said.length || !rd.savedAt) return [];
+    // Words in a named field alone have no line. Whether they make a row is for namedNotes to say, from the copy saved with that answer.
+    if (!rd.savedAt || (!said.length && !Object.keys(rd.notes ?? {}).length)) return [];
     const words = q => [...new Set([rd.notes?.[q.id], ...optionNotes(q, rd).map(n => n.text), ...marksOf(rd, q.id).map(m => m.text)])].filter(Boolean);
     const picks = said.map(q => rd.picks?.[q.id]).filter(Boolean);
     return [{ id, round: Number(r), seq: rd.seq ?? null, at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
@@ -95,6 +96,13 @@ export const linesOut = (lines, kept) => lines.map(({ go, ...line }) => {
   const q = go && !/^(hold|on|back)-r\d+$/.test(go) && kept?.answers.picks?.[go] === 'go' && kept.questions.find(q => q.id === go && q.kind === 'go'), own = q && (q.goLabel || q.options?.find(o => o.v === 'go')?.name), label = q && step(q) && (own || 'Go');
   return { ...line, ...(typeof label === 'string' && label && { goLabel: label, ...(!own && { goLabelDefault: true }) }) };
 });
+
+/** What the person wrote in the topic's named fields, such as "Anything else", with each field's label then. They are no answer to a question, so they
+ * stand apart from the lines. Only the copy saved with that answer knows the labels. Undefined when there are none. */
+export function namedNotes(kept) {
+  const fields = Array.isArray(kept?.noteFields) ? kept.noteFields : [], all = fields.flatMap(f => { const text = kept.answers.notes?.[f?.id]; return typeof f?.label === 'string' && f.label.trim() && typeof text === 'string' && text.trim() ? [{ title: f.label, words: [text] }] : []; });
+  return all.length ? all : undefined;
+}
 
 /** Later is the person's own, so it stays on this computer. Putting something off never answers it. */
 export function laterFor(project) {
