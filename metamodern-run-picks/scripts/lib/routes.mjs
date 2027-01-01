@@ -30,7 +30,7 @@ import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from
 import { deliveryFor, inboxOpens } from './delivery.mjs';
 import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { boardFor } from './board.mjs';
-import { CHANGES, chosenPictures, decisionsIn, homeRow, laterFor, offers, putOff, rulesFor } from './home.mjs';
+import { CHANGES, chosenPictures, decisionsIn, homeRow, laterFor, linesOut, offers, putOff, rulesFor } from './home.mjs';
 import { park } from './park.mjs';
 import { copyOf, fingerprints, picturesIn, savedRound, since, stillOpens } from './past.mjs';
 import { phonePictures } from './phone-pictures.mjs';
@@ -484,7 +484,7 @@ export function site(project, onPhone = phonePictures()) {
       if (id === '_decisions' && get) {
         const one = byTopic(rule), decisions = await inBatches(await decided(), async ({ habit, ...row }) => {
           const at = await one(row.id);
-          if (!at) return { ...row, outside: true };
+          if (!at) return { ...row, lines: linesOut(row.lines), outside: true };
           const image = row.picture && await shot(at.found, at.all, row.picture, at.allow), kept = row.seq && await copyOf(project, row.id, row.round, row.seq), then = image && kept?.pictures?.[row.picture];
           // What they chose, only while its picture is the one they saw then and a phone may show it.
           let chosen;
@@ -496,7 +496,7 @@ export function site(project, onPhone = phonePictures()) {
           // Where exactly this answer went, and what was said about it, from what is written down. Nothing is looked for or sent again.
           // One receipt that can't be read leaves its own row without them, and never costs the list.
           const sent = !row.canceled && Number.isSafeInteger(row.seq), [went, received] = sent ? await Promise.all([delivery.peek(row.id, row.round, row.seq).catch(() => null), delivery.receivedOf(row.id, row.round, row.seq)]) : [];
-          return { ...row, delivery: went?.delivery ?? undefined, detail: went?.detail, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }), ...(chosen && { chosen }) };
+          return { ...row, lines: linesOut(row.lines, kept), delivery: went?.delivery ?? undefined, detail: went?.detail, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }), ...(chosen && { chosen }) };
         });
         return json(res, 200, { decisions, rules: await rules.read() });
       }

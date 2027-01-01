@@ -389,3 +389,20 @@ test("PT-18 what nobody can tell about a comment's submission is left out, never
   const sent = await post(port, "/picks/sheet/send", { round: 2, seq: 51, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled(); assert.equal(sent.status, 200)
   assert.deepEqual(await savedOn(), { dark: { round: 2, seq: 51, exact: true }, light: { round: 2, seq: 51, exact: true } })
 })
+
+test("PT-19 a yes to a step says which button they pressed, as it was then, and nothing else does", async () => {
+  const base = await read(), lines = async () => (await get("_decisions")).decisions[0].lines, labels = async () => (await lines()).map(l => l.goLabel)
+  const go = (id, more) => ({ id, round: 1, kind: "go", title: id + "?", for: "publish the page to the test address", ...more }), ask = (...questions) => write({ ...base, waiting: questions.map(q => q.id), questions: [base.questions[0], ...questions] })
+  await ask(go("own", { goLabel: "Yes, publish it\u2026!" }), go("plain"), go("word", { for: "publish" }), go("no", { goLabel: "Publish", notYetLabel: "Wait" }), go("note", { goLabel: "Publish" }))
+  await answer(10, 0, { color: "a", own: "go", plain: "go", word: "go", no: "notyet" }, { notes: { note: "Later" } }); assert.deepEqual((await get("_decisions")).decisions, [], "a draft is no decision"); await sendIt(10)
+  const sent = await lines(); assert.deepEqual(sent.map(l => l.goLabel), [undefined, "Yes, publish it\u2026!", "Go", undefined, undefined, undefined])
+  assert.deepEqual([sent[1].answer, sent[2].answer, Object.keys(sent[1]).sort()], ["Yes, publish it\u2026!: publish the page to the test address", "Go: publish the page to the test address", ["answer", "goLabel", "title", "words"]])
+  // Other words on the button today don't change what they pressed.
+  await ask(go("own", { goLabel: "Ship" }), go("plain", { goLabel: "Ship" }), go("word"), go("no"), go("note")); assert.deepEqual((await labels()).slice(1, 3), ["Yes, publish it\u2026!", "Go"])
+  // Without the copy from then, or with a damaged one, nobody can tell.
+  const copy = path.join(loadProject(root).state, "requests/sheet/1/10.json"), good = await fs.readFile(copy, "utf8")
+  for (const text of ["{ half", JSON.stringify({ round: 1, answers: { seq: 10 }, questions: [] })]) { await fs.writeFile(copy, text); assert.deepEqual((await labels()).filter(Boolean), []) }
+  await fs.writeFile(copy, good)
+  // Go on is pressed on the home page, not on a question's button.
+  await ask({ ...go("on-r1"), title: "Go on" }); await answer(20, 10, { "on-r1": "go" }); await sendIt(20); assert.deepEqual(await labels(), [undefined])
+})

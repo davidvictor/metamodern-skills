@@ -7,7 +7,7 @@
  *   progress   what happened since, newest last: {at, text, state}. Only `picks progress` and the person's Hold, Go on and Put back add to it */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { answered, describe, goesFurther, marksOf, openQuestions, optionNotes, picturesOf } from './rules.mjs';
+import { answered, describe, goesFurther, marksOf, openQuestions, optionNotes, picturesOf, step } from './rules.mjs';
 
 export const ASKS = ['finished', 'question', 'words', 'told'];
 /** What each change asks of the conversation, and how the page says it. */
@@ -71,7 +71,7 @@ function answersIn(id, set, answers) {
     const picks = said.map(q => rd.picks?.[q.id]).filter(Boolean);
     return [{ id, round: Number(r), seq: rd.seq ?? null, at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
       yes: picks.length > 0 && !picks.every(p => p === 'notyet'), went: went(said, rd),
-      lines: said.map(q => ({ title: q.title, answer: q.kind === 'look' ? '' : describe(q, rd), words: words(q), ...further(q, rd) })),
+      lines: said.map(q => ({ title: q.title, answer: q.kind === 'look' ? '' : describe(q, rd), words: words(q), ...further(q, rd), ...(q.kind === 'go' && rd.picks?.[q.id] === 'go' && { go: q.id }) })),
       picture: said.flatMap(q => { const [pick] = [].concat(rd.picks?.[q.id] ?? []); return [q.options?.find(o => o.v === pick)?.img, ...picturesOf(q).keys()]; }).find(Boolean) ?? null }];
   });
 }
@@ -88,6 +88,13 @@ export function chosenPictures({ questions, answers: rd }) {
     return (q.options ?? []).filter(o => o.img && picks.includes(o.v)).map(o => words(o, o.name));
   });
 }
+
+/** An answer's lines as an app gets them. A yes to a step has `goLabel`, the words on the button they pressed, from the copy saved with that answer.
+ * Without that copy nobody can tell, and Hold, Go on and Put back are pressed somewhere else, so those have none. */
+export const linesOut = (lines, kept) => lines.map(({ go, ...line }) => {
+  const q = go && !/^(hold|on|back)-r\d+$/.test(go) && kept?.answers.picks?.[go] === 'go' && kept.questions.find(q => q.id === go && q.kind === 'go'), label = q && step(q) && (q.goLabel || q.options?.find(o => o.v === 'go')?.name || 'Go');
+  return { ...line, ...(typeof label === 'string' && label && { goLabel: label }) };
+});
 
 /** Later is the person's own, so it stays on this computer. Putting something off never answers it. */
 export function laterFor(project) {
