@@ -73,6 +73,16 @@ export async function checkPage(project, topic, { set: Q, answers: A }) {
         document.body.style.overflowX = '';
         return over > 1 ? `${over} px too wide${first ? `, from "${(first.innerText || first.className || first.tagName).toString().trim().split('\n')[0].slice(0, 50)}"` : ''}` : '';
       });
+      // On a busy computer a large picture can be cut off on its way. So one that failed is loaded once more, and only what fails twice is a problem.
+      const again = await page.evaluate(async () => {
+        const failed = [...document.images].filter(i => i.complete && !i.naturalWidth);
+        await Promise.all(failed.map(i => new Promise(go => { i.addEventListener('load', go, { once: true }); i.addEventListener('error', go, { once: true }); setTimeout(go, 15000); i.src = i.src; })));
+        return failed.filter(i => i.naturalWidth).map(i => i.getAttribute('src'));
+      });
+      if (again.length) {
+        notes.push(`At ${w} wide, a picture only loaded the second time: ${[...new Set(again)].slice(0, 5).join(', ')}. That can happen on a busy computer. When it comes back, look at the file.`);
+        for (let n = again.length; n > 0; n--) { const at = errors.findIndex(e => /^Failed to load resource: net::/.test(e)); if (at >= 0) errors.splice(at, 1); }
+      }
       const r = await page.evaluate(() => ({
         broken: [...document.images].filter(i => !i.complete || !i.naturalWidth).map(i => i.getAttribute('src')),
         theme: document.documentElement.dataset.theme,

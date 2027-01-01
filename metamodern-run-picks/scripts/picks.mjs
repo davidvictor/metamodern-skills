@@ -58,7 +58,7 @@ const { values: flags, positionals } = parseArgs({ allowPositionals: true, optio
   person: { type: 'string' }, without: { type: 'string' }, name: { type: 'string' }, accent: { type: 'string' }, topics: { type: 'string' }, title: { type: 'string' }, ask: { type: 'string' }, area: { type: 'string' }, waits: { type: 'string' }, part: { type: 'string' }, state: { type: 'string' }, why: { type: 'string' }, commit: { type: 'string' }, at: { type: 'string' }, topic: { type: 'string' }, picture: { type: 'string' }, link: { type: 'string' }, done: { type: 'boolean' }, stuck: { type: 'boolean' }, in: { type: 'string' },
   https: { type: 'string' }, pictures: { type: 'string' }, keep: { type: 'boolean' }, seq: { type: 'string' }, 'no-hooks': { type: 'boolean' }, 'no-instructions': { type: 'boolean' }, 'track-pictures': { type: 'boolean' },
   'dry-run': { type: 'boolean' }, plan: { type: 'boolean' }, file: { type: 'boolean' }, write: { type: 'boolean' }, undo: { type: 'string' }, reply: { type: 'boolean' }, did: { type: 'boolean' }, 'answered-here': { type: 'boolean' }, off: { type: 'boolean' }, 'no-log': { type: 'boolean' },
-  help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
+  move: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
 const [command, id, ...rest] = positionals;
 
 function topicIn(project, name = id) {
@@ -77,8 +77,8 @@ function wordsIn() {
   if (!text.trim()) throw Error(how);
   return text;
 }
-/** Says that the page runs another version than this command. Beside the link, not in it, so a script that reads the link gets only that. */
-const keptOn = other => { if (other) console.error(`The page still runs Picks ${other.split('@').pop()}, and was left as it is. When nobody is answering, picks.mjs start moves it to ${VERSION.split('@').pop()}.`); };
+/** Says that the page runs another version than this command, and only in a project that names who moves it. Everywhere else `picks status` says it. Beside the link, not in it, so a script that reads the link gets only that. */
+const keptOn = (project, other) => { if (other && project.keeper) console.error(`The page still runs Picks ${other.split('@').pop()}. Nothing to do: ${project.keeper} moves the page.`); };
 const show = ({ notes, problems }) => {
   for (const n of notes) console.log('  note: ' + n);
   if (problems.length) console.log(`\n${problems.length} problem${problems.length > 1 ? 's' : ''}:\n` + problems.map(p => '  - ' + p).join('\n'));
@@ -189,7 +189,7 @@ const commands = {
     const name = await deliveryFor(project).register(id, round, rest.join(' '));
     const { port, other } = await ensureRunning(project, { keep: true });
     console.log(`Round ${round} is connected to "${name}".\n${await linkFor(project, port, id)}`);
-    keptOn(other);
+    keptOn(project, other);
   },
   async link() {
     const project = loadProject();
@@ -197,7 +197,7 @@ const commands = {
     const { ensureRunning, linkFor } = await import('./lib/server.mjs');
     const { port, other } = await ensureRunning(project, { keep: true });
     console.log(await linkFor(project, port, id));
-    keptOn(other);
+    keptOn(project, other);
   },
   async open() {
     const project = loadProject(), { readQuestions } = await import('./lib/history.mjs'), { openQuestions } = await import('./lib/rules.mjs'), { looksNow, lookedAt, lostOf, printOf } = await import('./lib/looks.mjs');
@@ -268,7 +268,8 @@ const commands = {
     if (server.close) for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { server.close(); process.exit(0); });
   },
   async start() {
-    const { ensureRunning } = await import('./lib/server.mjs'), { app } = await import('./lib/app-link.mjs'), project = loadProject(), { port, started } = await ensureRunning(project);
+    const { ensureRunning } = await import('./lib/server.mjs'), { app } = await import('./lib/app-link.mjs'), project = loadProject(), { port, started, other } = await ensureRunning(project, { keep: !!project.keeper && !flags.move });
+    if (other) console.log(`The page still runs Picks ${other.split('@').pop()}, and was left as it is. ${project.keeper} moves it, with picks.mjs start --move.`);
     console.log(`${started ? 'Started' : 'Already running'}: http://localhost:${port}/picks`);
     if (app(project)) console.log('That is for a browser on this computer. picks.mjs link prints the address to share.');
   },
@@ -280,7 +281,7 @@ const commands = {
   },
   async status() {
     const project = loadProject(), { running, linkTo, phone } = await import('./lib/server.mjs'), there = await running(project), { topics, clashes, unread } = findTopics(project), to = (await import('./lib/app-link.mjs')).app(project);
-    console.log(`${project.name}, picks by ${project.person}\n  Project: ${project.root}\n  Topics:  ${[...topics.keys()].join(', ') || 'none yet'}\n  Server:  ${there ? linkTo(project, there.port) + (there.version === VERSION ? '' : ` (${there.version}, and picks.mjs start moves it to ${VERSION})`) : 'stopped'}`
+    console.log(`${project.name}, picks by ${project.person}\n  Project: ${project.root}\n  Topics:  ${[...topics.keys()].join(', ') || 'none yet'}\n  Server:  ${there ? linkTo(project, there.port) + (there.version === VERSION ? '' : ` (${there.version}, ${project.keeper ? `and ${project.keeper} moves it to ${VERSION}` : `and picks.mjs start moves it to ${VERSION}`})`) : 'stopped'}`
       + `\n  Phone:   ${phone(project) ? 'set up' : 'not set up'}${to ? `\n  Links:   ${to.name}, ${to.at}` : ''}\n  Private: ${project.state}`);
     for (const c of clashes) console.log('  Two topics share a name: ' + c);
     for (const folder of unread) console.log('  Could not open: ' + folder);
