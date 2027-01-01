@@ -709,6 +709,7 @@ test("PD-34 answers that may wait for each other arrive in one message, two minu
   const calls = await told(); assert.equal(calls.length, 1)
   assert.match(JSON.stringify(calls[0]), /revision 11, in .*--seq=11 .*brings 2 answers\. New in each: revision 10: opening; revision 11: second\. /)
   assert.doesNotMatch(JSON.stringify(calls[0]), /Warmer/)
+  assert.match(JSON.stringify(calls[0]), /This round still has 2 open questions: third, publish\. The answer isn't complete yet/)
   assert.equal(await one(10), "sent"); assert.equal(await one(11), "sent")
   await sweep(300_000); assert.equal((await told()).length, 1, "and only once")
   const done = await run(mine, root, "record", "homepage-hero", "--seq=11"); assert.equal(done.code, 0, done.stderr)
@@ -726,8 +727,10 @@ test("PD-35 the last open question, a yes to a step or an ordinary send takes al
   assert.equal(await one(11), "sent")
   assert.equal((await answer(13, 12, { picks: { opening: "b", second: "b" }, notes: { opening: "Yes" } })).detail, "grouping")
   assert.deepEqual(await answer(14, 13, { picks: { opening: "b", second: "b", publish: "go" }, notes: { opening: "Yes" } }), { delivery: "sent" }, "a yes to a step never waits")
+  assert.match((await told()).at(-1).message, /still has 1 open question: third\./)
   assert.equal((await told()).length, 3)
   assert.deepEqual(await answer(15, 14, { picks: { opening: "b", second: "b", third: "a", publish: "go" }, notes: { opening: "Yes" } }), { delivery: "sent" }, "nothing is open any more")
+  assert.match((await told()).at(-1).message, /Nothing is open any more\. /)
   assert.equal((await told()).length, 4); await sweep(400_000); assert.equal((await told()).length, 4)
 })
 
@@ -771,4 +774,18 @@ test("PD-38 a busy conversation gets them at its next step, and one that read th
   for (const seq of [12, 13]) assert.equal(await one(seq), "recorded", String(seq))
   for (const seq of [10, 11]) assert.equal(await one(seq), "steered", "an older message nobody recorded stays as it was")
   await sweep(400_000); assert.deepEqual(hook(ME), {}); assert.equal((await told()).length, 0)
+})
+
+test("PD-39 a comment that keeps its question open is named in the message, also when a newer answer no longer has it", async () => {
+  await three(); await connect(); await idle()
+  await save(10, 0, { notes: { opening: "What about green?" }, keepOpen: ["opening"] })
+  const stamp = async () => (await get("/picks/homepage-hero/stamp")).data.stamp, go = async seq => (await post(port, "/picks/homepage-hero/send", { round: 1, seq, mode: "steer", group: true, stamp: await stamp() })).data
+  assert.equal((await go(10)).detail, "grouping")
+  assert.equal((await answer(11, 10, { picks: { second: "b" } })).detail, "grouping")
+  await sweep(121_000)
+  const [{ message }] = await told()
+  assert.match(message, /revision 10: opening; revision 11: second\. /); assert.match(message, /wrote on "opening" is only a comment\. Reply to it, and keep the question open/); assert.match(message, /open questions: opening, third, publish\./); assert.doesNotMatch(message, /green/)
+  const { answers } = JSON.parse(await fs.readFile(/complete submission in (.+?\.json)\./.exec(message)[1], "utf8"))
+  assert.match(JSON.stringify(answers.said), /What about green/, "and its words are in the submission it names")
+  assert.equal((await run(mine, root, "record", "homepage-hero", "--seq=11")).code, 0); assert.equal(await one(10), "recorded")
 })

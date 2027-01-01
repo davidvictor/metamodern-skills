@@ -4,9 +4,9 @@
 import { mkdir, readFile, readdir, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { claudeReceived, codexReceived, dispatch, historyLength, ranInT3 } from './dispatch.mjs';
-import { exclusive, readQuestions } from './history.mjs';
+import { exclusive, readAnswers, readQuestions } from './history.mjs';
 import { CLI, TOPIC_ID, findTopics, stateHome } from './project.mjs';
-import { has, optionNotes } from './rules.mjs';
+import { has, openQuestions, optionNotes } from './rules.mjs';
 import { importedAs, t3Caller, t3Received, t3Send, t3Thread } from './t3.mjs';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -212,7 +212,15 @@ export function deliveryFor(project) {
   }
   const destination = async (id, set, seq) => (set.done || set.parked ? null : requestInfo(id, set, seq));
 
+  /** What is still open when a message goes out, so nobody takes part of an answer for all of it. Null when it can't be read, or the round is over. */
+  function stillOpen(id, round) {
+    try {
+      const { dir } = findTopics(project).topics.get(id), set = readQuestions(dir);
+      return (set.round ?? 1) === round ? openQuestions(set, readAnswers(dir)).map(q => q.id) : null;
+    } catch { return null; }
+  }
   function messageFor(id, round, seq, brings = []) {
+    const open = stillOpen(id, round);
     const kept = [...new Set(brings.flatMap(one => one.kept ?? []))];
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the ${project.skill} skill. `
@@ -222,6 +230,7 @@ export function deliveryFor(project) {
       + (brings.length > 1 ? `This message brings ${brings.length} answers. New in each: ${brings.map(one => `revision ${one.seq}: ${one.about.join(', ') || 'nothing'}`).join('; ')}. `
         + `Recording revision ${seq} records them all. Then save a sentence or two for each of the others too, with --seq=<its revision> in that last command. ` : '')
       + 'Do not apply a newer draft. Leave unanswered questions open. '
+      + (!open ? '' : open.length ? `This round still has ${open.length} open question${open.length === 1 ? '' : 's'}: ${open.join(', ')}. The answer isn't complete yet. ` : 'Nothing is open any more. ')
       + (kept.length ? `What they wrote on ${kept.map(key => `"${key}"`).join(' and ')} is only a comment. Reply to it, and keep the question open. ` : '')
       + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here.`;
   }
