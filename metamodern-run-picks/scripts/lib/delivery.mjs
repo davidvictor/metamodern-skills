@@ -141,7 +141,17 @@ export function deliveryFor(project) {
     return names.map(name => /^(\d+)\.(\d+)\.(.+)\.json$/.exec(name)).filter(Boolean).map(([, r, seq, topic]) => ({ id: topic, round: Number(r), seq: Number(seq) }))
       .filter(one => id === undefined || (one.id === id && one.round === round)).sort((a, b) => a.seq - b.seq);
   }
-  const groupState = async (id, round, seq) => { const note = await read(groupFile(id, round, seq)); return note && { delivery: 'waiting', detail: 'grouping', sendAt: note.sendAt }; };
+  /** What a waiting file says. Its name alone has the topic, the round and the revision, so one that can't be read still goes, and now: nothing older may hold up an
+   * answer. Nobody knows then what is new in it, and the submission itself has everything. */
+  async function waits(id, round, seq) {
+    try {
+      const note = await read(groupFile(id, round, seq));
+      if (!note) return null;
+      if (Array.isArray(note.brings) && note.brings.every(one => Number.isSafeInteger(one?.seq) && Array.isArray(one.about)) && Date.parse(note.sendAt)) return note;
+    } catch (error) { console.error(new Date().toISOString(), 'delivery', id, round, seq, 'A waiting file could not be read:', error.message); }
+    return { sendAt: new Date(0).toISOString(), damaged: true, brings: [{ seq, about: null }] };
+  }
+  const groupState = async (id, round, seq) => { const note = await waits(id, round, seq); return note && { delivery: 'waiting', detail: 'grouping', sendAt: note.damaged ? new Date().toISOString() : note.sendAt }; };
   /** The revision whose message brings this one. Its own, unless it went together with a newer one. */
   async function bringer(id, round, seq) {
     for (let at = seq; ;) { const on = await read(path.join(folder(id, round), at + '.with.json')); if (!on) return at; at = on.seq; }
@@ -155,7 +165,7 @@ export function deliveryFor(project) {
   /** Which questions and named fields an answer says something new about, compared with the one sent before it. */
   async function newIn(id, round, seq, set, saved) {
     const before = Math.max(0, ...(await readdir(folder(id, round))).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n < seq));
-    const was = before ? (await read(path.join(folder(id, round), before + '.json')))?.answers : null;
+    const was = before ? (await read(path.join(folder(id, round), before + '.json')).catch(() => null))?.answers : null;
     // A comment that was sent isn't in the next answer any more. That is nothing new.
     return [...set.questions, ...(set.noteFields ?? [])].map(item => item.id).filter(key => words(saved, key) !== words(was?.keepOpen?.includes(key) ? null : was, key));
   }
@@ -165,7 +175,8 @@ export function deliveryFor(project) {
     return exclusive(folder(id, round), async () => {
       const all = await grouped(id, round), newest = all.at(-1)?.seq;
       if (!newest) return null;
-      const notes = await Promise.all(all.map(one => read(groupFile(id, round, one.seq)))), brings = [...new Map(notes.flatMap(note => note.brings).map(one => [one.seq, one])).values()].sort((a, b) => a.seq - b.seq);
+      // A revision whose own file was damaged may be known from another one.
+      const notes = await Promise.all(all.map(one => waits(id, round, one.seq))), brings = [...new Map(notes.flatMap(note => note.brings).sort((a, b) => !!a.about - !!b.about).map(one => [one.seq, one])).values()].sort((a, b) => a.seq - b.seq);
       const files = places(owner.thread, id, round, newest), own = groupFile(id, round, newest);
       await whole(own, { ...notes.at(-1), at: new Date(), brings, message: messageFor(id, round, newest, brings), from: await historyLength(owner.app, owner.thread) });
       for (const { seq } of all.slice(0, -1)) {
@@ -227,10 +238,10 @@ export function deliveryFor(project) {
       + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
       + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} . `
       + 'It ends with a command that saves one or two sentences for them: what you understood and what happens next. Run that before you start the work. '
-      + (brings.length > 1 ? `This message brings ${brings.length} answers. New in each: ${brings.map(one => `revision ${one.seq}: ${one.about.join(', ') || 'nothing'}`).join('; ')}. `
+      + (brings.length > 1 ? `This message brings ${brings.length} answers. New in each: ${brings.map(one => `revision ${one.seq}: ${one.about ? one.about.join(', ') || 'nothing' : 'read it to see'}`).join('; ')}. `
         + `Recording revision ${seq} records them all. Then save a sentence or two for each of the others too, with --seq=<its revision> in that last command. ` : '')
       + 'Do not apply a newer draft. Leave unanswered questions open. '
-      + (!open ? '' : open.length ? `This round still has ${open.length} open question${open.length === 1 ? '' : 's'}: ${open.join(', ')}. The answer isn't complete yet. ` : 'Nothing is open any more. ')
+      + (!open ? '' : open.length ? `This round still has ${open.length} open question${open.length === 1 ? '' : 's'}: ${open.join(', ')}. Start on what is answered, unless it depends on an open one. ` : 'Nothing is open any more. ')
       + (kept.length ? `What they wrote on ${kept.map(key => `"${key}"`).join(' and ')} is only a comment. Reply to it, and keep the question open. ` : '')
       + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here.`;
   }
@@ -259,12 +270,12 @@ export function deliveryFor(project) {
       if (group || others.length) {
         const about = await newIn(id, round, seq, set, saved), yes = set.questions.some(q => q.kind === 'go' && about.includes(q.id) && has(saved.picks?.[q.id])), now = Date.now();
         // The first one sets the time for all.
-        const first = others.length ? (await read(groupFile(id, round, others[0].seq)))?.sendAt : null;
+        const notes = (await Promise.all(others.map(one => waits(id, round, one.seq)))).filter(Boolean), damaged = notes.some(note => note.damaged), first = notes.find(note => !note.damaged)?.sendAt;
         await mkdir(groups, { recursive: true, mode: 0o700 });
         await whole(stem + '.json', snapshot);
         await whole(groupFile(id, round, seq), { at: new Date(now), sendAt: first ?? new Date(now + GROUP).toISOString(), brings: [{ seq, about, ...(saved.keepOpen?.length && { kept: saved.keepOpen }) }] });
-        // A yes to a step never waits.
-        return group && !yes ? 'waiting' : gathered();
+        // A yes to a step never waits, and nothing waits beside a file that can't be read.
+        return group && !yes && !damaged ? 'waiting' : gathered();
       }
       const note = { at: new Date(), message: messageFor(id, round, seq, [{ seq, kept: saved.keepOpen }]), from: await historyLength(app, threadId) };
       await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
@@ -416,12 +427,13 @@ export function deliveryFor(project) {
   /** The rounds with answers that wait for each other, and whether it's time. They don't wait in a round that is over: nothing more comes in there. */
   async function dueGroups(clock) {
     const rounds = new Map();
-    for (const one of await grouped()) if (!rounds.has(one.id + '.' + one.round)) rounds.set(one.id + '.' + one.round, one);
+    const all = await grouped();
+    for (const one of all) if (!rounds.has(one.id + '.' + one.round)) rounds.set(one.id + '.' + one.round, one);
     const topics = rounds.size ? findTopics(project).topics : null;
-    return Promise.all([...rounds.values()].map(async ({ id, round, seq }) => {
+    return Promise.all([...rounds.values()].map(async ({ id, round }) => {
       const over = () => { try { const set = readQuestions(topics.get(id).dir); return (set.round ?? 1) !== round || !!set.done || !!set.parked; } catch { return false; } };
-      const note = await read(groupFile(id, round, seq)).catch(() => null);
-      return { id, round, due: !!note && (!(Date.parse(note.sendAt) > clock) || over()) };
+      const notes = (await Promise.all(all.filter(one => one.id === id && one.round === round).map(one => waits(id, round, one.seq)))).filter(Boolean);
+      return { id, round, due: notes.some(note => note.damaged || Date.parse(note.sendAt) <= clock) || (notes.length > 0 && over()) };
     }));
   }
   /** Everything a sweep started has finished. */
@@ -461,9 +473,9 @@ export function deliveryFor(project) {
     await mark(stem);
     await claim(signal, stem + '.steered.json');
     // The newest has everything in it, so the ones that came in its message, or still wait for it, are recorded too.
-    const dir = folder(id, round), waits = async () => (await grouped(id, round)).filter(one => one.seq <= seq), held = await waits(), brought = new Set([seq, ...held.map(one => one.seq)].map(Number));
+    const dir = folder(id, round), older = async () => (await grouped(id, round)).filter(one => one.seq <= seq), held = await older(), brought = new Set([seq, ...held.map(one => one.seq)].map(Number));
     for (const name of await readdir(dir)) { const one = Number(/^(\d+)\.with\.json$/.exec(name)?.[1]); if (one && brought.has(await bringer(id, round, one))) await mark(path.join(dir, String(one))); }
-    if (held.length) await exclusive(dir, async () => { for (const one of await waits()) { await mark(path.join(dir, String(one.seq))); await unlink(groupFile(id, round, one.seq)); } });
+    if (held.length) await exclusive(dir, async () => { for (const one of await older()) { await mark(path.join(dir, String(one.seq))); await unlink(groupFile(id, round, one.seq)); } });
   }
 
   /** That the conversation has this exact answer, since when, and what it said about it. Undefined until it is recorded.

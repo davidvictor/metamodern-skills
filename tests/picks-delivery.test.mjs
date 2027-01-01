@@ -709,7 +709,7 @@ test("PD-34 answers that may wait for each other arrive in one message, two minu
   const calls = await told(); assert.equal(calls.length, 1)
   assert.match(JSON.stringify(calls[0]), /revision 11, in .*--seq=11 .*brings 2 answers\. New in each: revision 10: opening; revision 11: second\. /)
   assert.doesNotMatch(JSON.stringify(calls[0]), /Warmer/)
-  assert.match(JSON.stringify(calls[0]), /This round still has 2 open questions: third, publish\. The answer isn't complete yet/)
+  assert.match(JSON.stringify(calls[0]), /This round still has 2 open questions: third, publish\. Start on what is answered, unless it depends on an open one\./)
   assert.equal(await one(10), "sent"); assert.equal(await one(11), "sent")
   await sweep(300_000); assert.equal((await told()).length, 1, "and only once")
   const done = await run(mine, root, "record", "homepage-hero", "--seq=11"); assert.equal(done.code, 0, done.stderr)
@@ -788,4 +788,23 @@ test("PD-39 a comment that keeps its question open is named in the message, also
   const { answers } = JSON.parse(await fs.readFile(/complete submission in (.+?\.json)\./.exec(message)[1], "utf8"))
   assert.match(JSON.stringify(answers.said), /What about green/, "and its words are in the submission it names")
   assert.equal((await run(mine, root, "record", "homepage-hero", "--seq=11")).code, 0); assert.equal(await one(10), "recorded")
+})
+
+test("PD-40 a waiting file that can't be read holds up nothing: it goes at once with the next answer, or by itself", async () => {
+  await three(); await connect(); await idle()
+  const groups = path.join(loadProject(root).state, "grouping"), halve = seq => fs.writeFile(path.join(groups, `1.${seq}.homepage-hero.json`), "{ half"), count = async () => (await told()).length
+  const two = async at => { await answer(at, at - 1 || 0, { picks: { opening: "a" }, notes: { opening: `At ${at}` } }); await answer(at + 1, at, { picks: { opening: "a", second: "b" }, notes: { second: `At ${at}` } }) }
+  let at = 1, sent = 0
+  for (const damaged of [0, 1]) for (const more of [{}, { group: true }]) {
+    await two(at); await halve(at + damaged)
+    assert.equal((await get("/picks/homepage-hero/data")).status, 200)
+    assert.deepEqual(await answer(at + 2, at + 1, { picks: { opening: "b", second: "b" }, notes: { opening: `Now ${at}` } }, more), { delivery: "sent" }, JSON.stringify([damaged, more]))
+    assert.equal(await count(), ++sent)
+    assert.match((await told()).at(-1).message, new RegExp(`brings 3 answers.*revision ${at + damaged}: read it to see`))
+    for (const seq of [at, at + 1, at + 2]) assert.equal(await one(seq), "sent", String(seq))
+    at += 3
+  }
+  // Nobody answers anything more.
+  await two(at); await halve(at + 1); await sweep(); assert.equal(await count(), ++sent); assert.equal(await one(at), "sent"); assert.equal(await one(at + 1), "sent")
+  await sweep(400_000); assert.equal(await count(), sent); assert.deepEqual(await fs.readdir(groups), [])
 })

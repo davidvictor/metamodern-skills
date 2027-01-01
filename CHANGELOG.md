@@ -3,7 +3,7 @@
 ## 1.46.9 — 2027-01-01
 
 - `metamodern-run-picks` 0.15.9: an app can let answers wait for each other, and send a comment that answers nothing yet. Both only happen when an app asks for it. Picks' own page works as before.
-  - `group: true` with `/send` saves each answer at once and brings all of a round in one message, two minutes after the first, or earlier when nothing is open, with a yes to a step, or with a send without it. Each keeps its own receipt and reply. `/data` has `groupsAnswers`. Tests: PD-34 to PD-38.
+  - `group: true` with `/send` saves each answer at once and brings all of a round in one message, two minutes after the first, or earlier when nothing is open, with a yes to a step, or with a send without it. Each keeps its own receipt and reply. `/data` has `groupsAnswers`. A waiting file that can't be read goes at once and holds up nothing. Tests: PD-34 to PD-38, PD-40.
   - `keepOpen` with `/answers` names questions someone only wrote a comment on. They stay open. `/data` has `keepsComments`. Tests: PC-01 to PC-05, PD-39.
   - Every message about an answer says how many questions of the round are still open, and which.
 
