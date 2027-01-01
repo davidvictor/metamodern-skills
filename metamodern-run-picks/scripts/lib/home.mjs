@@ -90,10 +90,10 @@ export function chosenPictures({ questions, answers: rd }) {
 }
 
 /** An answer's lines as an app gets them. A yes to a step has `goLabel`, the words on its button when the answer was sent, from the copy saved then.
- * Without that copy nobody can tell, and Hold, Go on and Put back are pressed somewhere else, so those have none. */
+ * `goLabelDefault` says that the project gave the button no words, so it read Go by itself. Without that copy nobody can tell, and Hold, Go on and Put back are pressed somewhere else, so those have none. */
 export const linesOut = (lines, kept) => lines.map(({ go, ...line }) => {
-  const q = go && !/^(hold|on|back)-r\d+$/.test(go) && kept?.answers.picks?.[go] === 'go' && kept.questions.find(q => q.id === go && q.kind === 'go'), label = q && step(q) && (q.goLabel || q.options?.find(o => o.v === 'go')?.name || 'Go');
-  return { ...line, ...(typeof label === 'string' && label && { goLabel: label }) };
+  const q = go && !/^(hold|on|back)-r\d+$/.test(go) && kept?.answers.picks?.[go] === 'go' && kept.questions.find(q => q.id === go && q.kind === 'go'), own = q && (q.goLabel || q.options?.find(o => o.v === 'go')?.name), label = q && step(q) && (own || 'Go');
+  return { ...line, ...(typeof label === 'string' && label && { goLabel: label, ...(!own && { goLabelDefault: true }) }) };
 });
 
 /** Later is the person's own, so it stays on this computer. Putting something off never answers it. */

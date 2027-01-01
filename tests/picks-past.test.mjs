@@ -397,12 +397,16 @@ test("PT-19 a yes to a step says which button they pressed, as it was then, and 
   await answer(10, 0, { color: "a", own: "go", plain: "go", word: "go", no: "notyet" }, { notes: { note: "Later" } }); assert.deepEqual((await get("_decisions")).decisions, [], "a draft is no decision"); await sendIt(10)
   const sent = await lines(); assert.deepEqual(sent.map(l => l.goLabel), [undefined, "Yes, publish it\u2026!", "Go", undefined, undefined, undefined])
   assert.deepEqual([sent[1].answer, sent[2].answer, Object.keys(sent[1]).sort()], ["Yes, publish it\u2026!: publish the page to the test address", "Go: publish the page to the test address", ["answer", "goLabel", "title", "words"]])
+  // Go by itself, and a Go the project wrote.
+  const set = await read(), defaults = async () => (await lines()).map(l => [l.goLabel, l.goLabelDefault]).filter(([label]) => label); assert.deepEqual(await defaults(), [["Yes, publish it\u2026!", undefined], ["Go", true]])
+  await ask(go("wrote", { goLabel: "Go" }), go("named", { options: [{ v: "go", name: "Go" }, { v: "notyet", name: "Not yet" }] }), go("plain")); await answer(11, 10, { wrote: "go", named: "go", plain: "go" }); await sendIt(11)
+  assert.deepEqual(await defaults(), [["Go", undefined], ["Go", undefined], ["Go", true]]); await write(set); await answer(12, 11, { color: "a", own: "go", plain: "go", word: "go", no: "notyet" }, { notes: { note: "Later" } }); await sendIt(12)
   // Other words on the button today don't change what they pressed.
   await ask(go("own", { goLabel: "Ship" }), go("plain", { goLabel: "Ship" }), go("word"), go("no"), go("note")); assert.deepEqual((await labels()).slice(1, 3), ["Yes, publish it\u2026!", "Go"])
   // Without the copy from then, or with a damaged one, nobody can tell.
-  const copy = path.join(loadProject(root).state, "requests/sheet/1/10.json"), good = await fs.readFile(copy, "utf8")
-  for (const text of ["{ half", JSON.stringify({ round: 1, answers: { seq: 10 }, questions: [] })]) { await fs.writeFile(copy, text); assert.deepEqual((await labels()).filter(Boolean), []) }
+  const copy = path.join(loadProject(root).state, "requests/sheet/1/12.json"), good = await fs.readFile(copy, "utf8")
+  for (const text of ["{ half", JSON.stringify({ round: 1, answers: { seq: 12 }, questions: [] })]) { await fs.writeFile(copy, text); assert.deepEqual((await labels()).filter(Boolean), []) }
   await fs.writeFile(copy, good)
   // Go on is pressed on the home page, not on a question's button.
-  await ask({ ...go("on-r1"), title: "Go on" }); await answer(20, 10, { "on-r1": "go" }); await sendIt(20); assert.deepEqual(await labels(), [undefined])
+  await ask({ ...go("on-r1"), title: "Go on" }); await answer(20, 12, { "on-r1": "go" }); await sendIt(20); assert.deepEqual(await labels(), [undefined])
 })
