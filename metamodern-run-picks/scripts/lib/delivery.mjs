@@ -445,11 +445,6 @@ export function deliveryFor(project) {
    * If it isn't there, it goes back in the inbox, once. The recorder takes a revision only once, so a late copy changes nothing. */
   async function lookAgain(clock) {
     const requests = path.join(project.state, 'requests'), kept = await readdir(requests, { recursive: true }).catch(() => []);
-    // A server that stopped between claiming a message and sending it leaves the claim. Nobody may be looking at the page to notice.
-    for (const [i, file] of kept.entries()) if (file.endsWith('.pending')) try {
-      const at = path.join(requests, file), unsure = file.slice(0, -8) + '.unconfirmed.json';
-      if (clock - (await stat(at)).mtimeMs > STALE && await claim(at, path.join(requests, unsure))) kept[i] = unsure;
-    } catch (error) { if (error.code !== 'ENOENT') console.error(new Date().toISOString(), 'delivery', file, error.message); }
     for (const file of kept) {
       const [, id, round, seq] = /^([^/\\]+)[/\\](\d+)[/\\](\d+)\.unconfirmed\.json$/.exec(file) ?? [];
       if (!id) continue;
