@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.46.6 — 2026-12-31
+
+- `metamodern-run-picks` 0.15.6: a reply is never shown on another comment.
+  - A comment in `/_looked` keeps the submission that brought it. Until now a later answer in the same round moved every earlier comment to itself, so its reply showed on all of them.
+  - **`saved.exact`** is `true` when that is certain. `saved` is left out when it isn't, as for comments sent before this version. Test: PT-17, PT-18.
+
 ## 1.46.5 — 2026-12-31
 
 - `metamodern-run-picks` 0.15.5: a project can say who moves its page.

@@ -6,6 +6,7 @@
  * `removed` was taken off by the person, who didn't want to see it any more. It says nothing about whether they liked it, and nobody is told.
  * `open` was put back by hand. It waits for a look of its own, and no answer or clearing takes it along until its picture or round changes.
  *   answers.json   looked: { <question>: { print, at, how } }     rounds.<n>.prints: { <question>: print }
+ *                  rounds.<n>.sentIn: { <question>: { seq, at } }, the submission that brought its comment as it is. `seq` is null while nobody was told.
  *   requests/<topic>/<round>/looks.json, private   { due, told: { <question>: print }, sends: [{ seq, good, back, was, message }] } */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -92,8 +93,10 @@ export const quiet = mark => ['cleared', 'answered', 'removed'].includes(mark?.h
 export const own = mark => (mark?.how === 'cleared' && !('was' in mark) ? { how: 'unknown', at: mark.at } : quiet(mark) || mark?.how === 'open' ? mark.was ?? null : mark ?? null);
 /** Whether they put this very version back by hand. */
 export const putBack = (mark, print) => mark?.how === 'open' && samePrint(mark.print, print);
+/** When they wrote a round's comment on this. The round's own time moves with every later answer in it. */
+const wroteAt = (q, rd) => rd.sentIn?.[q.id]?.at ?? rd.savedAt;
 export function marksFor(q, answers) {
-  const mark = answers?.looked?.[q.id], said = Object.values(answers?.rounds ?? {}).filter(rd => answered(q, rd) && rd.prints?.[q.id]).map(rd => ({ print: rd.prints[q.id], at: rd.savedAt, how: 'comment' }));
+  const mark = answers?.looked?.[q.id], said = Object.values(answers?.rounds ?? {}).filter(rd => answered(q, rd) && rd.prints?.[q.id]).map(rd => ({ print: rd.prints[q.id], at: wroteAt(q, rd), how: 'comment' }));
   return [...(mark && mark.how !== 'open' ? [mark] : []), ...(mark?.was?.print ? [mark.was] : []), ...said].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 export const lookedAt = (q, answers, print) => { const it = marksFor(q, answers).find(m => samePrint(m.print, print)); return it ? { at: it.at, how: it.how } : null; };
@@ -102,11 +105,11 @@ export function lookedBefore(q, set, answers, print) {
   const rounds = Object.entries(answers?.rounds ?? {}), cleared = quiet(answers?.looked?.[q.id]) && !samePrint(answers.looked[q.id].print, print);
   const was = marksFor(q, answers).filter(m => !quiet(m) && !samePrint(m.print, print));
   // A comment from before prints were kept was on an earlier version when it's from an earlier round.
-  for (const [r, rd] of rounds) if (answered(q, rd) && rd.savedAt && !rd.prints?.[q.id] && (Number(r) < (q.round ?? 1) || cleared)) was.push({ at: rd.savedAt, how: 'comment' });
+  for (const [r, rd] of rounds) if (answered(q, rd) && rd.savedAt && !rd.prints?.[q.id] && (Number(r) < (q.round ?? 1) || cleared)) was.push({ at: wroteAt(q, rd), how: 'comment' });
   // It may have had another id then.
   for (const old of (set.questions ?? []).filter(o => o.kind === 'look' && o.replacedBy === q.id)) {
     was.push(...marksFor(old, answers).filter(m => !quiet(m)));
-    for (const [, rd] of rounds) if (answered(old, rd) && rd.savedAt) was.push({ at: rd.savedAt, how: 'comment' });
+    for (const [, rd] of rounds) if (answered(old, rd) && rd.savedAt) was.push({ at: wroteAt(old, rd), how: 'comment' });
   }
   const [last] = was.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return last ? { at: last.at, how: last.how } : null;
@@ -132,22 +135,38 @@ export async function sentWith(home, set, answers, saved, seen) {
   }
   return marks;
 }
+const words = (q, rd) => JSON.stringify([rd?.notes?.[q.id] ?? '', rd?.marks?.[q.id] ?? []]);
 /** The prints a round's comments were made on. One that did not change keeps the print it had. `seen` is what the page showed: a picture can be
  * replaced while someone writes, and then the comment is on the old one, so the thing stays on the list. */
 export async function commentPrints(home, set, next, before, seen) {
-  const words = (q, rd) => JSON.stringify([rd?.notes?.[q.id] ?? '', rd?.marks?.[q.id] ?? []]), prints = {};
+  const prints = {};
   for (const q of (set.questions ?? []).filter(q => q.kind === 'look' && answered(q, next))) {
     const print = words(q, next) === words(q, before) ? before.prints?.[q.id] : !nameless(seen?.[q.id]) ? seen[q.id] : await printOf(home, q);
     if (!nameless(print)) prints[q.id] = print;
   }
   return prints;
 }
+/** Which submission brought each comment on finished work as it is now. A round is sent whole, so an older comment goes along with every later answer, and a
+ * reply to that one is not about it. `before` is the round as it was last sent or saved in answers.json, and `next` the one that takes its place.
+ * `sent` is false where no conversation is connected. `went` says whether `before` left: true, false, or null when nothing can say.
+ * What nobody can tell, such as for a comment from before this was kept, is left out. It is never guessed. */
+export function broughtBy(set, next, before, { sent, went }) {
+  const out = {}, now = { seq: sent ? next.seq : null, at: next.savedAt };
+  for (const q of (set.questions ?? []).filter(q => q.kind === 'look' && answered(q, next))) {
+    const was = before?.sentIn?.[q.id], same = words(q, next) === words(q, before) && next.prints?.[q.id] === before.prints?.[q.id];
+    if (!same || (sent && was?.seq === null)) { out[q.id] = now; continue; }
+    // A send that failed told nobody, so the next one brings it.
+    const last = was && sent && was.seq === before.seq && before.seq !== next.seq ? went : true;
+    if (was && last !== null) out[q.id] = last ? was : now;
+  }
+  return out;
+}
 /** What the person wrote about one thing: their notes, and their comments on its pictures. */
 const wordsOn = (q, answers) => Object.keys(answers.rounds ?? {}).sort((a, b) => a - b).map(r => answers.rounds[r]).flatMap(rd => [rd.notes?.[q.id], ...marksOf(rd, q.id).map(m => m.text)]).filter(Boolean);
 /** Every thing someone looked at in one topic, one row each, with what they wrote. A comment from before prints were kept counts too. */
 export function lookRows(id, set, answers) {
   return (set.questions ?? []).filter(q => q.kind === 'look').flatMap(q => {
-    const old = Object.entries(answers.rounds ?? {}).filter(([, rd]) => answered(q, rd) && rd.savedAt).map(([r, rd]) => ({ at: rd.savedAt, how: 'comment', print: rd.prints?.[q.id], saved: { round: Number(r), seq: rd.seq } }));
+    const old = Object.entries(answers.rounds ?? {}).filter(([, rd]) => answered(q, rd) && rd.savedAt).map(([r, rd]) => ({ at: wroteAt(q, rd), how: 'comment', print: rd.prints?.[q.id], ...(Number.isSafeInteger(rd.sentIn?.[q.id]?.seq) && { saved: { round: Number(r), seq: rd.sentIn[q.id].seq, exact: true } }) }));
     const [last] = [...marksFor(q, answers).filter(m => m.how !== 'comment'), ...old].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     return last ? [{ id, title: set.title ?? id, question: q.id, name: q.title, round: q.round ?? 1, at: last.at, how: last.how, words: wordsOn(q, answers), ...(last.print && !nameless(last.print) && { print: last.print }), ...(last.saved && { saved: last.saved }) }] : [];
   });

@@ -92,7 +92,7 @@ test("PT-04 lists say what still opens, with its picture's place in the topic, s
   const { decisions: [row] } = await get("_decisions"), data = await get("sheet/data"), keys = Object.keys(data.pictures)
   assert.deepEqual([row.seq, row.questions, row.picture, keys[row.image.index], row.image.stamp, row.image.width, row.image.since], [10, data.stamp, "img/a.svg", "img/a.svg", data.pictures["img/a.svg"], 40, "same"])
   const [seen] = (await get("_looked")).rows
-  assert.deepEqual([seen.how, seen.print, seen.opens, keys[seen.picture.index], seen.picture.stamp, seen.picture.height, seen.questions, seen.saved], ["comment", data.looks.dark.print, true, "img/dark.svg", data.pictures["img/dark.svg"], 20, data.stamp, { round: 1, seq: 10 }])
+  assert.deepEqual([seen.how, seen.print, seen.opens, keys[seen.picture.index], seen.picture.stamp, seen.picture.height, seen.questions, seen.saved], ["comment", data.looks.dark.print, true, "img/dark.svg", data.pictures["img/dark.svg"], 20, data.stamp, { round: 1, seq: 10, exact: true }])
   await fs.writeFile(path.join(topic, "img/dark.svg"), svg("navy"))
   const [now] = (await get("_looked")).rows; assert.deepEqual([now.opens, now.picture], [false, undefined])
   await fs.rm(path.join(topic, "img/dark.svg")); assert.equal("opens" in (await get("_looked")).rows[0], false, "nobody can say")
@@ -332,4 +332,51 @@ test("PT-16 the check names a picture that moves, and only in what is asked now"
   await write({ ...base, questions: [{ ...base.questions[0], options }, ...base.questions.slice(1)] })
   const first = await said(); assert.match(first, /img\/moving\.gif moves, and an app can show only its first moment/); assert.doesNotMatch(first, /plain\.gif moves/)
   await write({ ...base, round: 2, questions: [{ ...base.questions[0], options }, ...base.questions.slice(1)] }); assert.doesNotMatch(await said(), /gif moves/)
+})
+
+const pair = async () => { const set = await read(); await write({ ...set, questions: [...set.questions, { id: "light", round: 1, kind: "look", title: "In Light", pictures: [{ img: "img/a.svg" }] }] }) }
+const savedOn = async () => Object.fromEntries((await get("_looked")).rows.map(r => [r.question, r.saved]))
+
+test("PT-17 a comment keeps the submission that brought it, so a later reply is never shown as its own", async () => {
+  await pair(); const mark = { picture: "img/dark.svg", kind: "point", x: 0.5, y: 0.5, of: [40, 20], text: "Here" }, at = async () => (await get("_looked")).rows.find(r => r.question === "dark").at
+  const save = async (seq, before, notes, marks) => assert.equal((await answer(seq, before, {}, { notes, marks })).status, 200), reply = async (seq, words) => {
+    const was = process.env.CLAUDE_CODE_SESSION_ID; process.env.CLAUDE_CODE_SESSION_ID = ME
+    try { await server.pages.delivery.markRecorded("sheet", 1, seq); await server.pages.delivery.say("sheet", { reply: words }, seq) } finally { if (was === undefined) delete process.env.CLAUDE_CODE_SESSION_ID; else process.env.CLAUDE_CODE_SESSION_ID = was }
+  }
+  await save(10, 0, { dark: "Dark" }); await save(11, 10, { dark: "Darker" }); assert.deepEqual(await savedOn(), {}, "a draft brings nothing")
+  await sendIt(11); await reply(11, "About dark"); const first = await at()
+  await save(20, 11, { dark: "Darker", light: "Lighter" }); assert.deepEqual(await savedOn(), { dark: { round: 1, seq: 11, exact: true } })
+  await sendIt(20); await reply(20, "About light")
+  assert.deepEqual(await savedOn(), { dark: { round: 1, seq: 11, exact: true }, light: { round: 1, seq: 20, exact: true } }); assert.equal(await at(), first)
+  const said = async id => (await get(`sheet/round/1?seq=${(await savedOn())[id].seq}`)).received.reply.text; assert.deepEqual([await said("dark"), await said("light")], ["About dark", "About light"])
+  // New words, a place in the picture, and the same words on a new picture each belong to the submission that brought them.
+  await save(30, 20, { dark: "Darkest", light: "Lighter" }); await sendIt(30); assert.deepEqual(Object.values(await savedOn()).map(s => s.seq).sort(), [20, 30])
+  await save(40, 30, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await sendIt(40); assert.equal((await savedOn()).dark.seq, 40)
+  await save(50, 40, { light: "Lighter" }, { dark: [mark] }); await save(51, 50, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await sendIt(51); assert.equal((await savedOn()).dark.seq, 40, "typed away and back in a draft")
+  await fs.writeFile(path.join(topic, "img/dark.svg"), svg("navy")); await save(60, 51, { light: "Lighter" }); await save(61, 60, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await sendIt(61)
+  assert.deepEqual(Object.entries(await savedOn()).map(([id, s]) => id + s.seq).sort(), ["dark61", "light20"])
+  // A tap after the comment stays the last thing they said, whatever is sent later.
+  await post(port, "/picks/sheet/looked", { question: "dark", to: "good", round: 1, print: (await get("sheet/data")).looks.dark.print }); await answer(70, 61, { color: "a" }, { notes: { dark: "Darkest", light: "Lighter" }, marks: { dark: [mark] } }); await sendIt(70)
+  assert.equal((await get("_looked")).rows.find(r => r.question === "dark").how, "good")
+})
+
+test("PT-18 what nobody can tell about a comment's submission is left out, never guessed", async () => {
+  await pair(); const file = path.join(topic, "answers.json"), state = path.join(loadProject(root).state, "requests/sheet/1"), all = async () => JSON.parse(await fs.readFile(file, "utf8"))
+  await answer(10, 0, {}, { notes: { dark: "Darker" } }); await sendIt(10)
+  // As an earlier version saved it.
+  const old = await all(); delete old.rounds[1].sentIn; await fs.writeFile(file, JSON.stringify(old)); assert.deepEqual(await savedOn(), { dark: undefined })
+  await answer(20, 10, {}, { notes: { dark: "Darker", light: "Lighter" } }); await sendIt(20); assert.deepEqual(await savedOn(), { dark: undefined, light: { round: 1, seq: 20, exact: true } })
+  // Published, and then the send failed: nobody was told, so the next one brings it.
+  for (const f of await fs.readdir(state)) if (/^20\.(?!json$)/.test(f)) await fs.rm(path.join(state, f)); for (const d of await fs.readdir(loadProject(root).state)) if (d === "inbox") await fs.rm(path.join(loadProject(root).state, d), { recursive: true })
+  await answer(30, 20, {}, { notes: { dark: "Darker", light: "Lighter" } }); await sendIt(30); assert.deepEqual(await savedOn(), { dark: undefined, light: { round: 1, seq: 30, exact: true } })
+  // Picks' own files are gone, as on a new computer.
+  for (const f of await fs.readdir(state)) if (f.startsWith("30")) await fs.rm(path.join(state, f))
+  await answer(40, 30, { color: "a" }, { notes: { dark: "Darker", light: "Lighter" } }); await sendIt(40); assert.deepEqual(await savedOn(), { dark: undefined, light: undefined })
+  // Nobody was connected when they wrote it.
+  const set = await read(); await write({ ...set, round: 2, questions: set.questions.map(q => ({ ...q, round: 2 })) })
+  const at = async () => (await get("_looked")).rows.find(r => r.question === "dark").at, save = (seq, expectedSeq, notes) => post(port, "/picks/sheet/answers", { round: 2, expectedSeq, seq, notes })
+  await save(50, 0, { dark: "New" }); const wrote = await at(); await save(51, 50, { dark: "New", light: "Also" }); assert.deepEqual([await savedOn(), await at()], [{ dark: undefined, light: undefined }, wrote])
+  await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "connect", "sheet", "Sheet"); await run(sandbox.env, root, "stop")
+  const sent = await post(port, "/picks/sheet/send", { round: 2, seq: 51, stamp: (await get("sheet/data")).stamp, mode: "steer" }); await server.pages.delivery.settled(); assert.equal(sent.status, 200)
+  assert.deepEqual(await savedOn(), { dark: { round: 2, seq: 51, exact: true }, light: { round: 2, seq: 51, exact: true } })
 })
