@@ -50,8 +50,13 @@ test("PC-03 a later answer settles the question, and the comment that was sent i
   const now = await round(); assert.equal(await open(), 1)
   assert.deepEqual([now.picks, now.notes, now.marks.color.map(m => m.text), now.keepOpen], [{ color: ["a"] }, { "color:b": "Darker still" }, ["And here"], undefined])
   assert.deepEqual(now.said.map(s => [s.question, s.seq, s.notes, s.marks.map(m => m.text)]), [["color", 10, { color: "What about green?", "color:b": "Too dark" }, ["This corner"]]])
+  // A page that is still open holds the old words and sends them with every save. They never come back, and a changed one stays.
+  const held = { notes: { color: "What about green?", "color:b": "Too dark" }, marks: { color: [mark("This corner")] } }
+  for (const [seq, more, notes] of [[22, held, {}], [24, held, {}], [26, { ...held, notes: { ...held.notes, color: "What about green? Or gold" } }, { color: "What about green? Or gold" }]]) {
+    await answer(seq, seq === 22 ? 20 : seq - 2, { picks: { color: ["b"] }, ...more }); const r = await round(); assert.deepEqual([r.notes, r.marks, r.said.length], [notes, {}, 1], String(seq))
+  }
   // It stays there, whatever is answered next.
-  await answer(30, 20, { picks: { color: ["b"], size: "a" } }); await sendIt(30); assert.equal((await round()).said.length, 1); assert.equal(await open(), 0)
+  await answer(30, 26, { picks: { color: ["b"], size: "a" } }); await sendIt(30); assert.equal((await round()).said.length, 1); assert.equal(await open(), 0)
   const out = await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "record", "sheet", "--seq=30"); assert.equal(out.code, 0, out.stderr)
   const record = await fs.readFile(path.join(topic, "picks.md"), "utf8"); assert.match(record, /Comment, sent .*: What about green\?/); assert.match(record, /Comment on .*B.*, sent .*: Too dark/); assert.match(record, /This corner/); assert.equal(record.split("What about green?").length, 2, "once")
 })

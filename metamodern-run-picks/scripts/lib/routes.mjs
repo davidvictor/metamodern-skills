@@ -709,13 +709,10 @@ export function site(project, onPhone = phonePictures()) {
           if (problem) return refuse(problem);
           // A comment that was sent is never part of the next answer too. Without a conversation, saving is all there is to sending.
           if (before) {
-            const kept = (before.keepOpen ?? []).length > 0, owner = kept && await delivery.requestInfo(id, set, before.seq);
-            if (kept && (!owner || owner.delivery)) movesOn(source, next, before);
-            else {
-              if (before.said) next.said = before.said;
-              // A page that doesn't know about this sends the same words again, and they are still only a comment.
-              if (kept && body.keepOpen === undefined) next.keepOpen = before.keepOpen.filter(key => source.questions.some(q => q.id === key && onlyComment(q, { ...next, keepOpen: [key] }) && JSON.stringify([next.notes[key], next.marks[key]]) === JSON.stringify([before.notes?.[key], before.marks?.[key]])));
-            }
+            const kept = (before.keepOpen ?? []).length > 0, owner = kept && await delivery.requestInfo(id, set, before.seq), sent = kept && (!owner || !!owner.delivery);
+            movesOn(source, next, before, sent);
+            // A page that doesn't know about this sends the same unsent words again, and they are still only a comment.
+            if (kept && !sent && body.keepOpen === undefined) next.keepOpen = before.keepOpen.filter(key => source.questions.some(q => q.id === key && onlyComment(q, { ...next, keepOpen: [key] }) && JSON.stringify([next.notes[key], next.marks[key]]) === JSON.stringify([before.notes?.[key], before.marks?.[key]])));
           }
           if (body.keepOpen !== undefined) {
             const wrong = commentProblem(source, next, body.keepOpen);
