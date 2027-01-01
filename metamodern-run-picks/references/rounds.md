@@ -71,6 +71,8 @@ A row in `/_decisions` also has `chosen` when there is a picture of what they ch
 
 Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `reply` and `did`, each with `text` and `at`. It is in `/data` for the answer shown, in the rows of `/_home` and `/_list` for the last one sent, in the rows of `/_decisions` for the answer each is about, and in `/round`. Something the person let go of has none there. `/stamp` has a short `received` that changes with it. No other stamp does.
 
+A row in `/_looked` about a comment has `saved`, with the `round` and the `seq` of the submission that brought the comment as it is now: its words, its places in the picture and the version it is on. Its `at` is from then too. A later answer in the same round doesn't move it, so a reply to that one is never shown as a reply to this. `saved.exact` is `true` when that is certain. An older Picks gives `saved` without it, and then the `seq` may be a later answer's, so don't show its reply. `saved` is left out when nobody was told yet, and when nothing can say, as for a comment sent before 0.15.6.
+
 ### Looks good
 
 A tap on finished work is saved in `answers.json` under `looked`, apart from the round, so it never sends answers the person hasn't finished. Picks waits ten seconds after the last tap in a topic, then tells the conversation once for all of them. An Undo within that time tells nobody. A later one says the thing is open again. The page shows where the message is, and offers Check when nobody can confirm it arrived.

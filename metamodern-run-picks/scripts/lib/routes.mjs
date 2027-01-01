@@ -38,7 +38,7 @@ import { playFile, playNow, readPlay, hashText, PLAYS } from './play.mjs';
 import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
+import { broughtBy, broughtNone, commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -159,6 +159,9 @@ export function site(project, onPhone = phonePictures()) {
     }
     return { canceled };
   });
+  /** Whether it is certain that an answer went, or waits to go, to its conversation. One that can't be confirmed isn't.
+   * An older receipt that can't be read, or not in time, never holds up the answer being sent now. */
+  const wentOut = (id, round, seq) => within(1500, (async () => !!seq && !['unconfirmed', null].includes((await delivery.peek(id, round, seq)).delivery))(), false);
   /** The topic as it is saved now, for work that has to come after every save before it. */
   let listed = { at: -Infinity, missing: [] };
   const teller = tellerFor(project, delivery, async (id, work) => {
@@ -660,9 +663,15 @@ export function site(project, onPhone = phonePictures()) {
           // try does both. A repeat never takes back what they put back since.
           // Neither a picture that fails nor a slow drive may hold up an answer. What can't be read in time stays on the list, and isn't noted.
           const [marks, shown] = recipient.delivery ? [{}] : await Promise.all([within(1500, sentWith(home, set, was, saved, body.prints), {}), printed(home, source, saved)]), took = Object.keys(marks).length > 0;
-          if (!recipient.delivery) await publish(took ? { ...was, looked: { ...was.looked, ...marks } } : was);
+          const before = (await savedAnswers(dir)).rounds?.[body.round], sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went: await wentOut(id, body.round, before?.seq) });
+          const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...saved, sentIn } } };
+          if (!recipient.delivery) await publish(took ? { ...kept, looked: { ...was.looked, ...marks } } : kept);
           try { delivered = await delivery.deliver(id, source, saved, body.mode, shown); }
-          finally { if (took && !delivered) await publish().catch(() => {}); }
+          finally {
+            // Nothing is left of a send that failed. A receipt that can't be read, or one cut off halfway, may still have gone.
+            const nobody = !recipient.delivery && !delivered && await delivery.peek(id, body.round, body.seq).then(it => !it.delivery, () => false);
+            if (nobody || (took && !delivered)) await publish(nobody ? { ...kept, rounds: { ...kept.rounds, [body.round]: { ...saved, sentIn: broughtNone(sentIn, saved.seq) } } } : kept).catch(() => {});
+          }
           return was;
         });
         return json(res, delivered ? 200 : 409, { delivery: delivered });
@@ -691,7 +700,10 @@ export function site(project, onPhone = phonePictures()) {
           if (Object.keys(prints).length) next.prints = prints;
           const problem = comparisonProblem(source, next);
           if (problem) return refuse(problem);
-          return { ...was, set: id, rounds: { ...was.rounds, [round]: { ...next, seq, savedAt: new Date().toISOString() } } };
+          Object.assign(next, { seq, savedAt: new Date().toISOString() });
+          // A draft brings nothing to anyone. That is written down when it is sent.
+          if (!await delivery.draftFile(id, round)) next.sentIn = broughtBy(source, next, before, { sent: false });
+          return { ...was, set: id, rounds: { ...was.rounds, [round]: next } };
         });
         if (refused) return json(res, 409, refused);
         // Answering takes a cancel back, so a page that keeps track needs to know what is still canceled for its next save. This is as of this save. A later cancel is news to it.
