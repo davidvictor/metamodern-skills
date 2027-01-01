@@ -159,8 +159,9 @@ export function site(project, onPhone = phonePictures()) {
     }
     return { canceled };
   });
-  /** Whether it is certain that an answer went, or waits to go, to its conversation. One that can't be confirmed isn't. */
-  const wentOut = async (id, round, seq) => !!seq && !['unconfirmed', null].includes((await delivery.peek(id, round, seq)).delivery);
+  /** Whether it is certain that an answer went, or waits to go, to its conversation. One that can't be confirmed isn't.
+   * An older receipt that can't be read, or not in time, never holds up the answer being sent now. */
+  const wentOut = (id, round, seq) => within(1500, (async () => !!seq && !['unconfirmed', null].includes((await delivery.peek(id, round, seq)).delivery))(), false);
   /** The topic as it is saved now, for work that has to come after every save before it. */
   let listed = { at: -Infinity, missing: [] };
   const teller = tellerFor(project, delivery, async (id, work) => {

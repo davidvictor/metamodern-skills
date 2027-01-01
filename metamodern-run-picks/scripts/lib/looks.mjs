@@ -153,7 +153,7 @@ export async function commentPrints(home, set, next, before, seen) {
 export function broughtBy(set, next, before, { sent, went }) {
   const out = {}, now = { seq: sent ? next.seq : null, at: next.savedAt };
   for (const q of (set.questions ?? []).filter(q => q.kind === 'look' && answered(q, next))) {
-    const was = before?.sentIn?.[q.id], same = words(q, next) === words(q, before) && next.prints?.[q.id] === before.prints?.[q.id];
+    const was = before?.sentIn?.[q.id], same = words(q, next) === words(q, before) && next.prints?.[q.id] === before?.prints?.[q.id];
     if (!same || (sent && was?.seq === null)) { out[q.id] = now; continue; }
     if (was && (!sent || was.seq !== before.seq || before.seq === next.seq || went)) out[q.id] = was;
   }

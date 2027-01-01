@@ -376,6 +376,9 @@ test("PT-18 what nobody can tell about a comment's submission is left out, never
   await answer(40, 31, {}, { notes: { dark: "Darkest", light: "Light" } }); await arrived(31); await sendIt(40); await receipts(40); await fs.writeFile(path.join(state, "40.unconfirmed.json"), JSON.stringify({ message: "x", at: new Date(), retried: true }))
   await answer(41, 40, { color: "b" }, { notes: { dark: "Darkest", light: "Light" } }); await sendIt(41); assert.deepEqual(await savedOn(), { dark: { round: 1, seq: 31, exact: true }, light: undefined })
   await arrived(41); await answer(42, 41, {}, { notes: { dark: "Dark", light: "Light" } }); await sendIt(42); await receipts(42); await answer(43, 42, { color: "a" }, { notes: { dark: "Dark", light: "Light" } }); await sendIt(43); assert.deepEqual(await savedOn(), { dark: undefined, light: undefined })
+  // A receipt that can't be read never holds up the next answer.
+  await arrived(43); await answer(44, 43, {}, { notes: { dark: "Dim", light: "Light" } }); await sendIt(44); await receipts(44); await fs.writeFile(path.join(state, "44.unconfirmed.json"), "{ half")
+  await answer(45, 44, { color: "b" }, { notes: { dark: "Dim", light: "Light" } }); assert.equal((await sendIt(45)).status, 200); assert.deepEqual(await savedOn(), { dark: undefined, light: undefined })
   // Nobody was connected when they wrote it.
   const set = await read(); await write({ ...set, round: 2, questions: set.questions.map(q => ({ ...q, round: 2 })) })
   const at = async () => (await get("_looked")).rows.find(r => r.question === "dark").at, save = (seq, expectedSeq, notes) => post(port, "/picks/sheet/answers", { round: 2, expectedSeq, seq, notes })
