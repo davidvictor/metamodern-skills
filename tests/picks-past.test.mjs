@@ -410,3 +410,18 @@ test("PT-19 a yes to a step says which button they pressed, as it was then, and 
   // Go on is pressed on the home page, not on a question's button.
   await ask({ ...go("on-r1"), title: "Go on" }); await answer(20, 12, { "on-r1": "go" }); await sendIt(20); assert.deepEqual(await labels(), [undefined])
 })
+
+test("PT-20 words in a named field are in the list, apart from the answers, as they were sent", async () => {
+  const base = await read(), fields = more => ({ ...base, noteFields: [{ id: "else", label: "Anything else?", short: "Else" }, { id: "next", label: "What comes next" }, { id: "bare" }, { id: "blank", label: " " }], ...more }), rows = async (ask = "?named=1") => (await get("_decisions" + ask)).decisions
+  await write(fields()); await answer(10, 0, { color: "a" }, { notes: { color: "Warmer", else: "Two lines\n\u201cas typed\u201d", bare: "No label", blank: "No label" } }); assert.deepEqual(await rows(), [], "a draft is no decision"); await sendIt(10)
+  const [row] = await rows(); assert.deepEqual([row.namedNotes, row.lines], [[{ title: "Anything else?", words: ["Two lines\n\u201cas typed\u201d"] }], [{ title: "Which color?", answer: "A \u00b7 Red", words: ["Warmer"] }]])
+  // Another label today changes nothing, and a later draft isn't there.
+  await write(fields({ noteFields: [{ id: "else", label: "Other" }] })); await answer(11, 10, { color: "a" }, { notes: { else: "Not sent" } }); assert.deepEqual((await rows())[0].namedNotes, row.namedNotes)
+  // Nothing but named notes, in the order of the page.
+  await write(fields()); await answer(20, 11, {}, { notes: { next: "The menu", else: "Thanks" } }); await sendIt(20)
+  const [only, ...rest] = await rows(); assert.deepEqual([rest.length, only.lines, only.yes, only.went, only.picture, only.seq, only.namedNotes], [0, [], false, null, null, 20, [{ title: "Anything else?", words: ["Thanks"] }, { title: "What comes next", words: ["The menu"] }]])
+  for (const ask of ["", "?named=0", "?named="]) assert.deepEqual(await rows(ask), [], "an app that doesn't ask gets no row it can't show")
+  const copy = path.join(loadProject(root).state, "requests/sheet/1/20.json"); await fs.writeFile(copy, "{ half"); assert.deepEqual(await rows(), [], "without its copy nobody can tell what it was about")
+  // With an answer beside them, the row stays and only the notes are gone.
+  await answer(30, 20, { color: "b" }, { notes: { else: "Hm" } }); await sendIt(30); assert.deepEqual((await rows(""))[0].namedNotes, [{ title: "Anything else?", words: ["Hm"] }], "beside an answer they always come"); await fs.rm(copy.replace("20.json", "30.json")); const [bare] = await rows(); assert.deepEqual([bare.lines.length, "namedNotes" in bare], [1, false])
+})
