@@ -163,6 +163,7 @@ const deliveryLabel = { waiting: "Submitted", sent: "Sent", unconfirmed: "Check 
 
 const waitingFor = {
   turn: (app: string) => `${app} gets your picks at its next step, usually within a few seconds.`,
+  grouping: (app: string) => `${app} gets this together with your other answers here, within two minutes, or as soon as you’ve answered everything.`,
   off: () => "T3 Code isn’t running. Your picks are saved, and go to the conversation when it opens.",
   lost: () => "Nobody has your picks yet. The conversation that asked is archived or not in T3 Code. They’re saved.",
   asking: () => "The conversation is waiting for you to answer its own question in T3 Code. It gets your picks after that.",

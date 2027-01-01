@@ -678,3 +678,148 @@ test("PD-33 an answer is saved while a command writes in the topic, and two comm
     await fs.writeFile(cut, ""); await fs.utimes(cut, old, old); await assert.rejects(exclusive(topic, () => {}, { wait: 60 }), /Another writer/); await fs.rm(cut)
   } finally { delete process.env.PICKS_LINKS }
 })
+
+/** One answer after the other, as an app sends them when it lets them wait for each other. */
+const answer = async (seq, before, data, more = { group: true }) => {
+  assert.equal((await save(seq, before, data)).status, 200)
+  return (await post(port, "/picks/homepage-hero/send", { round: 1, seq, mode: "steer", stamp: (await get("/picks/homepage-hero/stamp")).data.stamp, ...more })).data
+}
+const one = async seq => { const { delivery, detail, sendAt } = (await get(`/picks/homepage-hero/round/1?seq=${seq}`)).data; return sendAt ? [delivery, detail, sendAt] : delivery }
+const three = async () => {
+  const file = path.join(topic, "questions.json"), set = JSON.parse(await fs.readFile(file, "utf8")), q = set.questions.find(q => q.id === "opening")
+  set.questions = [q, { ...q, id: "second", title: "Second?" }, { ...q, id: "third", title: "Third?" }, { id: "publish", kind: "go", title: "Publish?", for: "Put the page online.", round: 1 }]; set.waiting = []; set.noteFields = []
+  await fs.writeFile(file, JSON.stringify(set))
+}
+const idle = async () => sandbox.live({ claude: [{ ...shop, status: "idle" }], history: await history() })
+
+test("PD-34 answers that may wait for each other arrive in one message, two minutes after the first, and each has its own receipt and reply", async () => {
+  await three(); await connect(); await idle()
+  assert.equal((await get("/picks/homepage-hero/data")).data.groupsAnswers, true)
+  const from = Date.now(), first = await answer(10, 0, { picks: { opening: "a" } })
+  assert.deepEqual([first.delivery, first.detail], ["waiting", "grouping"])
+  assert.ok(Math.abs(Date.parse(first.sendAt) - from - 120_000) < 20_000, first.sendAt)
+  const second = await answer(11, 10, { picks: { opening: "a", second: "b" }, notes: { second: "Warmer." } })
+  assert.equal(second.sendAt, first.sendAt, "a later one doesn't move the time")
+  assert.deepEqual(await one(10), ["waiting", "grouping", first.sendAt]); assert.deepEqual(await one(11), ["waiting", "grouping", first.sendAt])
+  assert.deepEqual((await get("/picks/homepage-hero/stamp")).data.recipient.sendAt, first.sendAt)
+  assert.deepEqual(hook(ME), {}, "no hook takes it early")
+  await sweep(60_000); assert.equal((await told()).length, 0)
+  assert.match((await run(mine, root, "record", "homepage-hero", "--seq=10")).stderr, /still answering.*Wait for that message/)
+  await sweep(121_000)
+  const calls = await told(); assert.equal(calls.length, 1)
+  assert.match(JSON.stringify(calls[0]), /revision 11, in .*--seq=11 .*brings 2 answers\. New in each: revision 10: opening; revision 11: second\. /)
+  assert.doesNotMatch(JSON.stringify(calls[0]), /Warmer/)
+  assert.match(JSON.stringify(calls[0]), /This round still has 2 open questions: third, publish\. Start on what is answered, unless it depends on an open one\./)
+  assert.equal(await one(10), "sent"); assert.equal(await one(11), "sent")
+  await sweep(300_000); assert.equal((await told()).length, 1, "and only once")
+  const done = await run(mine, root, "record", "homepage-hero", "--seq=11"); assert.equal(done.code, 0, done.stderr)
+  assert.equal(await one(10), "recorded"); assert.equal(await one(11), "recorded")
+  for (const seq of [10, 11]) assert.equal((await words(`reply homepage-hero --seq=${seq}`, `Words for ${seq}.`)).code, 0)
+  for (const seq of [10, 11]) assert.equal((await get(`/picks/homepage-hero/round/1?seq=${seq}`)).data.received.reply.text, `Words for ${seq}.`)
+})
+
+test("PD-35 the last open question, a yes to a step or an ordinary send takes along what waits, and today's apps send at once", async () => {
+  await three(); await connect(); await idle()
+  assert.deepEqual(await answer(10, 0, { picks: { opening: "a" } }, {}), { delivery: "sent" }, "without asking for it, nothing waits")
+  assert.equal((await answer(11, 10, { picks: { opening: "a", second: "b" } })).detail, "grouping")
+  assert.deepEqual(await answer(12, 11, { picks: { opening: "b", second: "b" } }, {}), { delivery: "sent" })
+  assert.match(JSON.stringify((await told()).at(-1)), /revision 11: second; revision 12: opening/)
+  assert.equal(await one(11), "sent")
+  assert.equal((await answer(13, 12, { picks: { opening: "b", second: "b" }, notes: { opening: "Yes" } })).detail, "grouping")
+  assert.deepEqual(await answer(14, 13, { picks: { opening: "b", second: "b", publish: "go" }, notes: { opening: "Yes" } }), { delivery: "sent" }, "a yes to a step never waits")
+  assert.match((await told()).at(-1).message, /still has 1 open question: third\./)
+  assert.equal((await told()).length, 3)
+  assert.deepEqual(await answer(15, 14, { picks: { opening: "b", second: "b", third: "a", publish: "go" }, notes: { opening: "Yes" } }), { delivery: "sent" }, "nothing is open any more")
+  assert.match((await told()).at(-1).message, /Nothing is open any more\. /)
+  assert.equal((await told()).length, 4); await sweep(400_000); assert.equal((await told()).length, 4)
+})
+
+test("PD-36 asking again changes nothing, sending it now sends it once, and a new round doesn't keep the old one's answers waiting", async () => {
+  await three(); await connect(); await idle()
+  const { sendAt } = await answer(10, 0, { picks: { opening: "a" } })
+  const again = async more => (await post(port, "/picks/homepage-hero/send", { round: 1, seq: 10, mode: "steer", stamp: (await get("/picks/homepage-hero/stamp")).data.stamp, ...more })).data
+  assert.deepEqual(await again({ group: true }), { delivery: "waiting", detail: "grouping", sendAt }); assert.equal((await told()).length, 0)
+  const both = await Promise.all([again(), again()]); assert.ok(both.every(r => r.delivery === "sent" || r.delivery === "waiting"), JSON.stringify(both))
+  await sweep(400_000); assert.equal((await told()).length, 1); assert.equal(await one(10), "sent")
+  await answer(11, 10, { picks: { opening: "a", second: "a" } })
+  const file = path.join(topic, "questions.json"), set = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...set, round: 2 }))
+  await sweep(); assert.equal((await told()).length, 2)
+})
+
+test("PD-37 what waits outlasts a stopped server, wherever it stopped, and nothing is lost or told twice", async () => {
+  await three(); await connect(); await idle()
+  await answer(10, 0, { picks: { opening: "a" } }); await answer(11, 10, { picks: { opening: "a", second: "b" } }); await answer(12, 11, { picks: { opening: "b", second: "b" } })
+  // As if it stopped while it put them together: the newest names all, and the first has let go of its own.
+  const state = path.join(loadProject(root).state), groups = path.join(state, "grouping"), newest = path.join(groups, "1.12.homepage-hero.json"), note = JSON.parse(await fs.readFile(newest, "utf8"))
+  const about = await Promise.all([10, 11, 12].map(async seq => JSON.parse(await fs.readFile(path.join(groups, `1.${seq}.homepage-hero.json`), "utf8")).brings[0]))
+  await fs.writeFile(newest, JSON.stringify({ ...note, brings: about })); await fs.writeFile(path.join(state, "requests/homepage-hero/1/10.with.json"), JSON.stringify({ seq: 12 })); await fs.unlink(path.join(groups, "1.10.homepage-hero.json"))
+  assert.equal((await one(10))[1], "grouping")
+  server.close(); server = await startServer(loadProject(root), { quiet: true, port: 0 }); port = server.port
+  // One more arrives after it, so the newest is another one.
+  await answer(13, 12, { picks: { opening: "b", second: "b" }, notes: { second: "And this" } })
+  await sweep(121_000)
+  assert.equal((await told()).length, 1)
+  assert.match(JSON.stringify((await told())[0]), /brings 4 answers. New in each: revision 10: opening; revision 11: second; revision 12: opening; revision 13: second/)
+  for (const seq of [10, 11, 12, 13]) assert.equal(await one(seq), "sent", String(seq))
+  assert.deepEqual(await fs.readdir(groups), [])
+})
+
+test("PD-38 a busy conversation gets them at its next step, and one that read them early is never told again", async () => {
+  await installSkill(); await three(); await connect(); await sandbox.live({ claude: [{ ...shop, status: "busy" }] })
+  await answer(10, 0, { picks: { opening: "a" } }); await answer(11, 10, { picks: { opening: "a", second: "b" } })
+  await sweep(121_000); assert.equal(await one(10), "waiting"); assert.equal(await one(11), "waiting")
+  assert.match(hook(ME).hookSpecificOutput.additionalContext, /brings 2 answers/); assert.equal(await one(10), "steered")
+  await answer(12, 11, { picks: { opening: "b", second: "b" } }); await answer(13, 12, { picks: { opening: "b", second: "a" } })
+  assert.equal((await run(mine, root, "record", "homepage-hero", "--seq=13")).code, 0)
+  for (const seq of [12, 13]) assert.equal(await one(seq), "recorded", String(seq))
+  for (const seq of [10, 11]) assert.equal(await one(seq), "steered", "an older message nobody recorded stays as it was")
+  await sweep(400_000); assert.deepEqual(hook(ME), {}); assert.equal((await told()).length, 0)
+})
+
+test("PD-39 a comment that keeps its question open is named in the message, also when a newer answer no longer has it", async () => {
+  await three(); await connect(); await idle()
+  await save(10, 0, { notes: { opening: "What about green?" }, keepOpen: ["opening"] })
+  const stamp = async () => (await get("/picks/homepage-hero/stamp")).data.stamp, go = async seq => (await post(port, "/picks/homepage-hero/send", { round: 1, seq, mode: "steer", group: true, stamp: await stamp() })).data
+  assert.equal((await go(10)).detail, "grouping")
+  assert.equal((await answer(11, 10, { picks: { second: "b" } })).detail, "grouping")
+  await sweep(121_000)
+  const [{ message }] = await told()
+  assert.match(message, /revision 10: opening; revision 11: second\. /); assert.match(message, /wrote on "opening" is only a comment\. Reply to it, and keep the question open/); assert.match(message, /open questions: opening, third, publish\./); assert.doesNotMatch(message, /green/)
+  const { answers } = JSON.parse(await fs.readFile(/complete submission in (.+?\.json)\./.exec(message)[1], "utf8"))
+  assert.match(JSON.stringify(answers.said), /What about green/, "and its words are in the submission it names")
+  assert.equal((await run(mine, root, "record", "homepage-hero", "--seq=11")).code, 0); assert.equal(await one(10), "recorded")
+})
+
+test("PD-40 a waiting file that can't be read holds up nothing: it goes at once with the next answer, or by itself", async () => {
+  await three(); await connect(); await idle()
+  const groups = path.join(loadProject(root).state, "grouping"), halve = seq => fs.writeFile(path.join(groups, `1.${seq}.homepage-hero.json`), "{ half"), count = async () => (await told()).length
+  const two = async at => { await answer(at, at - 1 || 0, { picks: { opening: "a" }, notes: { opening: `At ${at}` } }); await answer(at + 1, at, { picks: { opening: "a", second: "b" }, notes: { second: `At ${at}` } }) }
+  let at = 1, sent = 0
+  for (const damaged of [0, 1]) for (const more of [{}, { group: true }]) {
+    await two(at); await halve(at + damaged)
+    assert.equal((await get("/picks/homepage-hero/data")).status, 200)
+    assert.deepEqual(await answer(at + 2, at + 1, { picks: { opening: "b", second: "b" }, notes: { opening: `Now ${at}` } }, more), { delivery: "sent" }, JSON.stringify([damaged, more]))
+    assert.equal(await count(), ++sent)
+    assert.match((await told()).at(-1).message, new RegExp(`brings 3 answers.*revision ${at + damaged}: read it to see`))
+    for (const seq of [at, at + 1, at + 2]) assert.equal(await one(seq), "sent", String(seq))
+    at += 3
+  }
+  // Nobody answers anything more.
+  await two(at); await halve(at + 1); await sweep(); assert.equal(await count(), ++sent); assert.equal(await one(at), "sent"); assert.equal(await one(at + 1), "sent")
+  at += 2
+  // It stopped right after the newest one took over what the damaged one brings.
+  await two(at); const newest = path.join(groups, `1.${at + 1}.homepage-hero.json`), note = JSON.parse(await fs.readFile(newest, "utf8"))
+  await fs.writeFile(newest, JSON.stringify({ ...note, brings: [{ seq: at, about: null }, { ...note.brings[0], kept: ["third"] }] })); await fs.writeFile(path.join(loadProject(root).state, `requests/homepage-hero/1/${at}.with.json`), JSON.stringify({ seq: at + 1 })); await fs.unlink(path.join(groups, `1.${at}.homepage-hero.json`))
+  await sweep(121_000); assert.equal(await count(), ++sent)
+  assert.match((await told()).at(-1).message, new RegExp(`brings 2 answers\\. New in each: revision ${at}: read it to see; revision ${at + 1}: .*"third" is only a comment`))
+  await sweep(400_000); assert.equal(await count(), sent); assert.deepEqual(await fs.readdir(groups), [])
+})
+
+test("PD-41 Not yet is no yes, and a comment on something answered since is still replied to", async () => {
+  await three(); await connect(); await idle()
+  await save(10, 0, { notes: { opening: "What about green?" }, keepOpen: ["opening"] })
+  assert.equal((await post(port, "/picks/homepage-hero/send", { round: 1, seq: 10, mode: "steer", group: true, stamp: (await get("/picks/homepage-hero/stamp")).data.stamp })).data.detail, "grouping")
+  assert.equal((await answer(11, 10, { picks: { opening: "a", publish: "notyet" } })).detail, "grouping", "Not yet can wait")
+  await sweep(121_000); const [{ message }] = await told()
+  assert.doesNotMatch(message, /keep the question open/); assert.match(message, /Before they answered "opening", they also sent a comment on it, which is under "said"/)
+})

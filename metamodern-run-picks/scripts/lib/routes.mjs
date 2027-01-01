@@ -39,7 +39,7 @@ import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
 import { broughtBy, broughtNone, commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
-import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
+import { answered, canceledAt, canceledStamp, clean, commentProblem, comparisonProblem, hasFeedback, lookedStamp, movesOn, onlyComment, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -302,13 +302,13 @@ export function site(project, onPhone = phonePictures()) {
     const received = cached.canceled ? undefined : await delivery.receivedOf(id, row.round, cached.seq, true);
     // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
     if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: codexLink(first),
-      delivery: first.delivery, detail: first.detail, received, pending: !row.done && !row.parked && cached.said && !first.delivery };
+      delivery: first.delivery, detail: first.detail, sendAt: first.sendAt, received, pending: !row.done && !row.parked && cached.said && !first.delivery };
     const set = await readJSON(file), kept = await savedAnswers(dir);
     // A canceled draft is not an answer, so nothing here may read as one.
     const answers = canceledAt(kept, roundKey(row.round)) ? kept : await delivery.withDraft(id, set, kept), current = answers.rounds?.[row.round];
     const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
     return { ...row, ...homeRow(set, answers), ...(quiet ? {} : await toLook(home, looksIn(set, answers))), open: openQuestions(set, answers).length, requester: from?.name, threadId: codexLink(from),
-      delivery: from?.delivery, detail: from?.detail, received, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
+      delivery: from?.delivery, detail: from?.detail, sendAt: from?.sendAt, received, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
   }
 
   /** A row, or what is missing. An agent may be writing the file just now, so a half-written one is read again before anybody hears of it. */
@@ -501,7 +501,7 @@ export function site(project, onPhone = phonePictures()) {
           // Where exactly this answer went, and what was said about it, from what is written down. Nothing is looked for or sent again.
           // One receipt that can't be read leaves its own row without them, and never costs the list.
           const sent = !row.canceled && Number.isSafeInteger(row.seq), [went, received] = sent ? await Promise.all([delivery.peek(row.id, row.round, row.seq).catch(() => null), delivery.receivedOf(row.id, row.round, row.seq)]) : [];
-          return { ...row, lines: linesOut(row.lines, kept), namedNotes: named, delivery: went?.delivery ?? undefined, detail: went?.detail, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }), ...(chosen && { chosen }) };
+          return { ...row, lines: linesOut(row.lines, kept), namedNotes: named, delivery: went?.delivery ?? undefined, detail: went?.detail, sendAt: went?.sendAt, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }), ...(chosen && { chosen }) };
         });
         return json(res, 200, { decisions: decisions.filter(Boolean), rules: await rules.read() });
       }
@@ -626,7 +626,7 @@ export function site(project, onPhone = phonePictures()) {
           return [q.id, { ok: !!is && is.hash === q.play.hash, size: is?.size ?? null, phone: !!is && !!await allow.play(q) }];
         })));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, groupsAnswers: true, keepsComments: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
@@ -671,7 +671,7 @@ export function site(project, onPhone = phonePictures()) {
           const before = (await savedAnswers(dir)).rounds?.[body.round], sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went: await wentOut(id, body.round, before?.seq) });
           const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...saved, sentIn } } };
           if (!recipient.delivery) await publish(took ? { ...kept, looked: { ...was.looked, ...marks } } : kept);
-          try { delivered = await delivery.deliver(id, source, saved, body.mode, shown); }
+          try { delivered = await delivery.deliver(id, source, saved, body.mode, shown, { group: body.group === true && body.mode === 'steer' && openQuestions(set, kept).length > 0 }); }
           finally {
             // Nothing is left of a send that failed. A receipt that can't be read, or one cut off halfway, may still have gone.
             const nobody = !recipient.delivery && !delivered && await delivery.peek(id, body.round, body.seq).then(it => !it.delivery, () => false);
@@ -679,11 +679,13 @@ export function site(project, onPhone = phonePictures()) {
           }
           return was;
         });
-        return json(res, delivered ? 200 : 409, { delivery: delivered });
+        // An app that lets answers wait for each other hears until when.
+        const held = body.group === true && delivered === 'waiting' ? await delivery.peek(id, body.round, body.seq).catch(() => null) : null;
+        return json(res, delivered ? 200 : 409, { delivery: delivered, ...(held?.detail === 'grouping' && { detail: held.detail, sendAt: held.sendAt }) });
       }
       if (what === 'answers' && post) {
         const body = await readBody(req), { seq } = body;
-        let round, refused;
+        let round, refused, keeps;
         const wrote = await writeAnswers(id, dir, async (was, set) => {
           round = set.round ?? 1;
           const before = was.rounds?.[round], current = before?.seq ?? 0;
@@ -705,6 +707,20 @@ export function site(project, onPhone = phonePictures()) {
           if (Object.keys(prints).length) next.prints = prints;
           const problem = comparisonProblem(source, next);
           if (problem) return refuse(problem);
+          // A comment that was sent is never part of the next answer too. Without a conversation, saving is all there is to sending.
+          if (before) {
+            const kept = (before.keepOpen ?? []).length > 0, owner = kept && await delivery.requestInfo(id, set, before.seq), sent = kept && (!owner || !!owner.delivery);
+            movesOn(source, next, before, sent);
+            // A page that doesn't know about this sends the same unsent words again, and they are still only a comment.
+            if (kept && !sent && body.keepOpen === undefined) next.keepOpen = before.keepOpen.filter(key => source.questions.some(q => q.id === key && onlyComment(q, { ...next, keepOpen: [key] }) && JSON.stringify([next.notes[key], next.marks[key]]) === JSON.stringify([before.notes?.[key], before.marks?.[key]])));
+          }
+          if (body.keepOpen !== undefined) {
+            const wrong = commentProblem(source, next, body.keepOpen);
+            if (wrong) return refuse(wrong);
+            next.keepOpen = [...new Set(body.keepOpen)];
+          }
+          if (!next.keepOpen?.length) delete next.keepOpen;
+          keeps = next.keepOpen;
           Object.assign(next, { seq, savedAt: new Date().toISOString() });
           // A draft brings nothing to anyone. That is written down when it is sent.
           if (!await delivery.draftFile(id, round)) next.sentIn = broughtBy(source, next, before, { sent: false });
@@ -712,7 +728,7 @@ export function site(project, onPhone = phonePictures()) {
         });
         if (refused) return json(res, 409, refused);
         // Answering takes a cancel back, so a page that keeps track needs to know what is still canceled for its next save. This is as of this save. A later cancel is news to it.
-        return json(res, 200, { saved: true, round, seq, ...(body.expectedCanceled !== undefined && { canceled: canceledStamp(wrote) }) });
+        return json(res, 200, { saved: true, round, seq, ...(keeps && { keepOpen: keeps }), ...(body.expectedCanceled !== undefined && { canceled: canceledStamp(wrote) }) });
       }
       return send(res, 404, 'Not found');
     } catch (error) {

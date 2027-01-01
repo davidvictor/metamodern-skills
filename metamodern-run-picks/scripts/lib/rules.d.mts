@@ -47,11 +47,15 @@ export type Round = {
   /** What each commented look showed at the time. The server writes it. */
   prints?: Record<string, string>;
   tried?: Record<string, Tried>;
+  /** Questions whose words are only a comment, so they wait on. */
+  keepOpen?: string[];
+  /** Comments that were sent before this answer. The server writes it. */
+  said?: { question: string; seq?: number; at?: string; notes: Record<string, string>; marks: Mark[] }[];
 };
 /** Someone looked at a finished thing: one tap, a comment, or it left the list with an answer or in the one clearing, which says nothing about whether they liked it, or they put it back by hand. */
 export type Looked = { print: string; at: string; how: "good" | "comment" | "answered" | "cleared" | "open"; was?: Looked | null };
 export type Answers = { rounds?: Record<string, Round>; set?: string; canceled?: Record<string, string>; looked?: Record<string, Looked> };
-export type Cur = Required<Omit<Round, "seq" | "savedAt" | "prints">>;
+export type Cur = Required<Omit<Round, "seq" | "savedAt" | "prints" | "keepOpen" | "said">>;
 
 type Rd = Round | Cur | undefined | null;
 export function has(v: unknown): boolean;
@@ -63,6 +67,8 @@ export function marksOf(rd: Rd, id: string): Mark[];
 export function whereOf(q: Question, m: Mark): string;
 export function markPlace(q: Question, m: Mark): string;
 export function answered(q: Question, rd: Rd): boolean;
+export function onlyComment(q: Question, rd: Rd): boolean;
+export function saidBefore(q: Question, rd: Rd): NonNullable<Round["said"]>;
 export function hasFeedback(rd: Rd): boolean;
 export function comparison(q: Question, rd: Round | Cur): string;
 export function noteKey(q: Question, v: string): string;
