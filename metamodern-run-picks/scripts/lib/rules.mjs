@@ -45,17 +45,21 @@ export const onlyComment = (q, rd) => !!rd && (rd.keepOpen ?? []).includes(q.id)
 export const answered = (q, rd) => !!rd && (chose(q.id, rd) || (wrote(q, rd) && !(rd.keepOpen ?? []).includes(q.id)));
 /** Comments already sent in this round, which a later save moved out of the answer. */
 export const saidBefore = (q, rd) => (rd?.said ?? []).filter(s => s.question === q.id);
-/** Takes the words that were sent already out of a new answer, and keeps them in `said`. What is new or changed stays in the answer. */
-export function movesOn(set, next, before) {
-  const said = [...before.said ?? []];
-  for (const q of (set.questions ?? []).filter(q => onlyComment(q, before))) {
-    const keys = [q.id, ...(q.options ?? []).map(o => noteKey(q, o.v))], notes = Object.fromEntries(keys.filter(k => before.notes?.[k]).map(k => [k, before.notes[k]])), marks = before.marks?.[q.id] ?? [];
-    said.push({ question: q.id, seq: before.seq, at: before.savedAt, notes, marks });
-    for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
-    const same = m => JSON.stringify([m.picture, m.kind, m.x, m.y, m.w, m.h, m.text]), old = new Set(marks.map(same)), left = (next.marks[q.id] ?? []).filter(m => !old.has(same(m)));
-    if (left.length) next.marks[q.id] = left; else delete next.marks[q.id];
+/** Takes the words that were sent already out of a new answer, and keeps them in `said`. What is new or changed stays in the answer. `sent` says whether the last save went out.
+ * A page that is still open holds the old words, so this looks at everything in `said`, on every save. */
+export function movesOn(set, next, before, sent) {
+  const said = [...before.said ?? []], keys = q => [q.id, ...(q.options ?? []).map(o => noteKey(q, o.v))];
+  if (sent) for (const q of (set.questions ?? []).filter(q => onlyComment(q, before))) {
+    said.push({ question: q.id, seq: before.seq, at: before.savedAt, notes: Object.fromEntries(keys(q).filter(k => before.notes?.[k]).map(k => [k, before.notes[k]])), marks: before.marks?.[q.id] ?? [] });
   }
-  if (said.length) next.said = said;
+  if (!said.length) return;
+  const same = m => JSON.stringify([m.picture, m.kind, m.x, m.y, m.w, m.h, m.text]);
+  for (const { question, notes, marks } of said) {
+    for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
+    const old = new Set(marks.map(same)), left = (next.marks[question] ?? []).filter(m => !old.has(same(m)));
+    if (left.length) next.marks[question] = left; else delete next.marks[question];
+  }
+  next.said = said;
 }
 /** What is wrong with the questions a save wants to keep open, or null. */
 export function commentProblem(set, rd, ids) {
