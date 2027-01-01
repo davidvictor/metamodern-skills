@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.46.5 — 2026-12-31
+
+- `metamodern-run-picks` 0.15.5: a project can say who moves its page.
+  - **`keeper`** in the settings names who moves the page to a new version, so nobody else does it by mistake. Test: PS-18.
+  - Every answer and picture goes out with its length, and `picks check` loads a failed picture once more before it calls it a problem. Test: PS-19.
+
 ## 1.46.4 — 2026-12-31
 
 - `metamodern-run-picks` 0.15.4: an app can tell when a picture moves.

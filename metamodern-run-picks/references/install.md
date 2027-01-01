@@ -31,6 +31,7 @@ After `init`, restart open Claude Code and Codex conversations. Codex asks the p
 | Field | What it does |
 | --- | --- |
 | `name`, `person` | Shown on the page, in the record and in messages. |
+| `keeper` | Who looks after the page, such as `"Website Manager"`, when more than one conversation uses it. Then `connect` and `link` say that this one moves the page to a new version, and `picks start` only does it with `--move`. It always starts a page that is off. |
 | `topics` | Folders to look in, up to four levels deep. A topic is `<folder>/<topic>/questions.json` or `<folder>/**/<topic>/picks/questions.json`. Topic names are unique in a project. |
 | `log` | The decision log's path, or `false` for none. Name a `.mjs` file to keep the project's own log. Its default export gets `{id, round, seq, title, answers: [{title, answer}], record}` and returns the line to print. |
 | `start` | A program inside the project that starts its page, for a page that is part of something bigger, such as a service that serves more. `start`, `link` and `connect` run it when the page isn't up, with no arguments. It ends with 0 once the page is starting, and leaves one that is up alone. If it fails, they say why and open nothing in its place. |
@@ -75,7 +76,7 @@ Only the named files are served, on this computer and on the phone page. Each mu
 
 ## The server
 
-`picks connect`, `picks link` and `picks start` start it in the background. `picks status` shows it and `picks stop` stops it. It listens only on this computer, answers only its own pages and runs one per project. After the skill updates, `picks start` moves the page to the new version. Run it when the person isn't answering, because an open page reloads. `connect` and `link` leave a running page as it is, and say when it is on another version.
+`picks connect`, `picks link` and `picks start` start it in the background. `picks status` shows it and `picks stop` stops it. It listens only on this computer, answers only its own pages and runs one per project. After the skill updates, `picks start` moves the page to the new version. Run it when the person isn't answering, because an open page reloads. `connect` and `link` leave a running page as it is. `picks status` says when it is on another version.
 
 On a Mac, macOS runs it, so it stays when the conversation that started it closes, and comes back after a crash. The job is a file in the project's private folder, not in LaunchAgents, and holds only the settings Picks needs, such as `PATH`. It never copies API keys. Where macOS won't take it, such as over SSH, and on other systems, it runs as a background process of its own. `PICKS_LAUNCHCTL=off` always does that.
 

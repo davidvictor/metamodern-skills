@@ -47,7 +47,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json'
 export const PICTURE = /\.(png|jpe?g|webp|avif|gif|svg)$/i;
 const LIMIT = 256_000;
 
-const send = (res, status, body, type = 'text/plain; charset=utf-8') => { res.writeHead(status, { 'content-type': type }).end(body); return true; };
+const send = (res, status, body, type = 'text/plain; charset=utf-8') => { res.writeHead(status, { 'content-type': type, 'content-length': Buffer.byteLength(body ?? '') }).end(body); return true; };
 const json = (res, status, data) => send(res, status, JSON.stringify(data), TYPES['.json']);
 const plain = part => { try { return decodeURIComponent(part ?? ''); } catch { return ''; } };
 const readJSON = async file => JSON.parse(await readFile(file, 'utf8'));
