@@ -302,13 +302,13 @@ export function site(project, onPhone = phonePictures()) {
     const received = cached.canceled ? undefined : await delivery.receivedOf(id, row.round, cached.seq, true);
     // Only an unsent draft can change what the files say. Without one, a long topic is not read again on every look.
     if (cached.canceled || !await delivery.newerDraft(id, row.round, cached.seq)) return { ...row, requester: first.name, threadId: codexLink(first),
-      delivery: first.delivery, detail: first.detail, received, pending: !row.done && !row.parked && cached.said && !first.delivery };
+      delivery: first.delivery, detail: first.detail, sendAt: first.sendAt, received, pending: !row.done && !row.parked && cached.said && !first.delivery };
     const set = await readJSON(file), kept = await savedAnswers(dir);
     // A canceled draft is not an answer, so nothing here may read as one.
     const answers = canceledAt(kept, roundKey(row.round)) ? kept : await delivery.withDraft(id, set, kept), current = answers.rounds?.[row.round];
     const from = current?.seq === cached.seq ? first : await delivery.requestInfo(id, set, current?.seq);
     return { ...row, ...homeRow(set, answers), ...(quiet ? {} : await toLook(home, looksIn(set, answers))), open: openQuestions(set, answers).length, requester: from?.name, threadId: codexLink(from),
-      delivery: from?.delivery, detail: from?.detail, received, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
+      delivery: from?.delivery, detail: from?.detail, sendAt: from?.sendAt, received, pending: !row.done && !row.parked && !!current && !from?.delivery && hasFeedback(current) };
   }
 
   /** A row, or what is missing. An agent may be writing the file just now, so a half-written one is read again before anybody hears of it. */
@@ -501,7 +501,7 @@ export function site(project, onPhone = phonePictures()) {
           // Where exactly this answer went, and what was said about it, from what is written down. Nothing is looked for or sent again.
           // One receipt that can't be read leaves its own row without them, and never costs the list.
           const sent = !row.canceled && Number.isSafeInteger(row.seq), [went, received] = sent ? await Promise.all([delivery.peek(row.id, row.round, row.seq).catch(() => null), delivery.receivedOf(row.id, row.round, row.seq)]) : [];
-          return { ...row, lines: linesOut(row.lines, kept), namedNotes: named, delivery: went?.delivery ?? undefined, detail: went?.detail, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }), ...(chosen && { chosen }) };
+          return { ...row, lines: linesOut(row.lines, kept), namedNotes: named, delivery: went?.delivery ?? undefined, detail: went?.detail, sendAt: went?.sendAt, received, outside: at.outside, questions: setStamp(at.found.dir), ...(image && { image: { ...image, since: await since(then, pictureFile(at.found.home, row.picture)) } }), ...(chosen && { chosen }) };
         });
         return json(res, 200, { decisions: decisions.filter(Boolean), rules: await rules.read() });
       }
@@ -626,7 +626,7 @@ export function site(project, onPhone = phonePictures()) {
           return [q.id, { ok: !!is && is.hash === q.play.hash, size: is?.size ?? null, phone: !!is && !!await allow.play(q) }];
         })));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, groupsAnswers: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
@@ -671,7 +671,7 @@ export function site(project, onPhone = phonePictures()) {
           const before = (await savedAnswers(dir)).rounds?.[body.round], sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went: await wentOut(id, body.round, before?.seq) });
           const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...saved, sentIn } } };
           if (!recipient.delivery) await publish(took ? { ...kept, looked: { ...was.looked, ...marks } } : kept);
-          try { delivered = await delivery.deliver(id, source, saved, body.mode, shown); }
+          try { delivered = await delivery.deliver(id, source, saved, body.mode, shown, { group: body.group === true && body.mode === 'steer' && openQuestions(set, kept).length > 0 }); }
           finally {
             // Nothing is left of a send that failed. A receipt that can't be read, or one cut off halfway, may still have gone.
             const nobody = !recipient.delivery && !delivered && await delivery.peek(id, body.round, body.seq).then(it => !it.delivery, () => false);
@@ -679,7 +679,9 @@ export function site(project, onPhone = phonePictures()) {
           }
           return was;
         });
-        return json(res, delivered ? 200 : 409, { delivery: delivered });
+        // An app that lets answers wait for each other hears until when.
+        const held = body.group === true && delivered === 'waiting' ? await delivery.peek(id, body.round, body.seq).catch(() => null) : null;
+        return json(res, delivered ? 200 : 409, { delivery: delivered, ...(held?.detail === 'grouping' && { detail: held.detail, sendAt: held.sendAt }) });
       }
       if (what === 'answers' && post) {
         const body = await readBody(req), { seq } = body;

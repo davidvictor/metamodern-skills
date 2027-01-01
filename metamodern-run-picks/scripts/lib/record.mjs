@@ -49,7 +49,7 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     if (seq === undefined) throw Error('A connected round needs --seq=<the delivered revision>. Read that submission first.');
   }
   if (!rd) throw Error(`Nothing is saved for round ${R} yet.`);
-  if (seq !== undefined && String(rd.seq) !== String(seq)) throw Error('The saved revision has changed. Read the matching submission first.');
+  if (seq !== undefined && String(rd.seq) !== String(seq)) throw Error(request?.detail === 'grouping' ? `${project.person} is still answering. Their newer answers arrive here in one message within two minutes, with this one in it. Wait for that message and record the revision it names.` : 'The saved revision has changed. Read the matching submission first.');
   for (const [round, saved] of Object.entries(A.rounds ?? {})) {
     const problem = comparisonProblem(Q, saved, { historical: Number(round) < R });
     if (problem) throw Error(`Round ${round}. ${problem}`);

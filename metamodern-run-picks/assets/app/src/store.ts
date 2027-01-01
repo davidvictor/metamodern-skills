@@ -8,7 +8,7 @@ import type { Answers, Cur, Look, Looks, Mark, Question, QuestionSet, Round, Sta
 
 type SendMode = "steer" | "queue" | "again";
 type Delivery = "waiting" | "sent" | "unconfirmed" | "queued" | "steered" | "recorded";
-type Recipient = { name: string; app: "codex" | "claude"; delivery?: Delivery | null; detail?: "closed" | "held" | "off" | "lost" | "asking" | "problem"; t3?: string };
+type Recipient = { name: string; app: "codex" | "claude"; delivery?: Delivery | null; detail?: "grouping" | "closed" | "held" | "off" | "lost" | "asking" | "problem"; t3?: string };
 type Status = { text: string; tone: "ok" | "busy" | "bad" | "idle" };
 /** That the conversation has this exact answer, and what it said about it. */
 type Received = { seq: number; at: string; reply?: { text: string; at: string }; did?: { text: string; at: string } };

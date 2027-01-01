@@ -77,6 +77,16 @@ Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `re
 
 A row in `/_looked` about a comment has `saved`, with the `round` and the `seq` of the submission that brought the comment as it is now: its words, its places in the picture and the version it is on. Its `at` is from then too. A later answer in the same round doesn't move it, so a reply to that one is never shown as a reply to this. `saved.exact` is `true` when that is certain. An older Picks gives `saved` without it, and then the `seq` may be a later answer's, so don't show its reply. `saved` is left out when nobody was told yet, and when nothing can say, as for a comment sent before 0.15.6.
 
+### Answers that wait for each other
+
+An app that sends each question by itself can let the answers of one round arrive together. `/data` says `groupsAnswers: true` when this works. Then it sends `group: true` with `/send`, next to `round`, `seq`, `stamp` and `mode: "steer"`. Each answer is saved at once, and only the message to the conversation waits.
+
+- The answer is `{"delivery": "waiting", "detail": "grouping", "sendAt": "…"}`. `sendAt` is two minutes after the first one. Later ones join it and never move it.
+- **It goes earlier** when nothing is open any more, with a yes to a step, with any `/send` without `group`, and when the round is over. They all take along what waits.
+- One message brings them all. It names each revision and the questions it says something new about. `picks record` takes the newest revision, and that records every one in the message. Each can have a reply of its own, with `--seq`.
+- `GET <topic>/round/<round>?seq=<seq>` says where one revision is, at any time. They wait in a file, so a stopped server loses none.
+- Without `group`, everything goes at once, as always. Taps on "Looks good" have their own message.
+
 ### Looks good
 
 A tap on finished work is saved in `answers.json` under `looked`, apart from the round, so it never sends answers the person hasn't finished. Picks waits ten seconds after the last tap in a topic, then tells the conversation once for all of them. An Undo within that time tells nobody. A later one says the thing is open again. The page shows where the message is, and offers Check when nobody can confirm it arrived.

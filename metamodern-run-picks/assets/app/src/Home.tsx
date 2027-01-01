@@ -55,6 +55,7 @@ const stuck: Record<string, (who: string) => string> = {
 };
 /** What happened to something since the person's yes. An answer that has not arrived comes before anything else. */
 function stands(r: Row): { text: string; state: State; at?: string } | null {
+  if (r.delivery === "waiting" && r.detail === "grouping") return { text: `${who(r)} gets your answers together, within two minutes`, state: "doing" };
   if (r.delivery === "waiting" && (r.detail || r.ask)) return { text: r.detail ? stuck[r.detail]?.(who(r)) ?? `${who(r)} hasn’t got your answer. Trying again` : `On its way to ${who(r)}`, state: r.detail ? "stuck" : "doing" };
   if (r.delivery === "unconfirmed") return { text: `Checking that ${who(r)} got your answer`, state: "doing" };
   if (r.progress) return { text: r.progress.text, state: r.progress.state, at: r.progress.at };
@@ -204,7 +205,7 @@ async function sendDraft(r: Row, note: (t: string) => void, refresh: () => Promi
 
 function InboxRow({ r, onOpen, onCancel }: { r: Row; onOpen?: () => void; onCancel: () => void }) {
   const about = r.ask ? KIND[r.ask] : `${r.exploring ? "Exploring, round" : "Round"} ${r.round}${r.ideas ? `, ${r.ideas} ${r.exploring ? "ideas" : "options"}` : ""}`;
-  const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span>{r.delivery === "waiting" && r.detail && <span className="h-st stuck">{stateIcon("stuck")}{stands(r)!.text}</span>}</span></>;
+  const inside = <><Thumb r={r} /><span className="h-main"><span className="h-t">{r.ask ? r.title : r.question ?? r.title}</span><span className="h-m">{[...new Set([r.area ?? (r.ask ? null : r.title), about, r.requester])].filter(Boolean).join(" · ")}</span>{r.delivery === "waiting" && r.detail && <span className={"h-st " + stands(r)!.state}>{stateIcon(stands(r)!.state)}{stands(r)!.text}</span>}</span></>;
   const row = onOpen ? <button type="button" className="h-row" data-set={r.id} onClick={onOpen}>{inside}<ChevronDown {...I} /></button> : <a className="h-row" data-set={r.id} href={url(r.id)}>{inside}<ChevronRight {...I} /></a>;
   return <RowMenu label={r.title} items={[{ name: "Open", href: url(r.id) }, remove(onCancel)]}>{row}</RowMenu>;
 }
