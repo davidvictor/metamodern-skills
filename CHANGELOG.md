@@ -3,7 +3,7 @@
 ## 1.46.7 — 2026-12-31
 
 - `metamodern-run-picks` 0.15.7: a yes says which button was pressed.
-  - Lines in `/_decisions` about a yes to a step have `goLabel`, the exact words on that button when it was pressed. It is left out when nobody can tell. `answer` stays as it was. Test: PT-19.
+  - Lines in `/_decisions` about a yes to a step have `goLabel`, the exact words on that button when the answer was sent. It is left out when nobody can tell. `answer` stays as it was. Test: PT-19.
 
 ## 1.46.6 — 2026-12-31
 

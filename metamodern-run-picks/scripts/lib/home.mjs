@@ -89,7 +89,7 @@ export function chosenPictures({ questions, answers: rd }) {
   });
 }
 
-/** An answer's lines as an app gets them. A yes to a step has `goLabel`, the words on the button they pressed, from the copy saved with that answer.
+/** An answer's lines as an app gets them. A yes to a step has `goLabel`, the words on its button when the answer was sent, from the copy saved then.
  * Without that copy nobody can tell, and Hold, Go on and Put back are pressed somewhere else, so those have none. */
 export const linesOut = (lines, kept) => lines.map(({ go, ...line }) => {
   const q = go && !/^(hold|on|back)-r\d+$/.test(go) && kept?.answers.picks?.[go] === 'go' && kept.questions.find(q => q.id === go && q.kind === 'go'), label = q && step(q) && (q.goLabel || q.options?.find(o => o.v === 'go')?.name || 'Go');
