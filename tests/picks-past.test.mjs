@@ -349,11 +349,13 @@ test("PT-17 a comment keeps the submission that brought it, so a later reply is 
   await sendIt(20); await reply(20, "About light")
   assert.deepEqual(await savedOn(), { dark: { round: 1, seq: 11, exact: true }, light: { round: 1, seq: 20, exact: true } }); assert.equal(await at(), first)
   const said = async id => (await get(`sheet/round/1?seq=${(await savedOn())[id].seq}`)).received.reply.text; assert.deepEqual([await said("dark"), await said("light")], ["About dark", "About light"])
+  // Each one surely arrives, whichever apps this computer has.
+  const arrive = async seq => { await sendIt(seq); await server.pages.delivery.markRecorded("sheet", 1, seq) }
   // New words, a place in the picture, and the same words on a new picture each belong to the submission that brought them.
-  await save(30, 20, { dark: "Darkest", light: "Lighter" }); await sendIt(30); assert.deepEqual(Object.values(await savedOn()).map(s => s.seq).sort(), [20, 30])
-  await save(40, 30, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await sendIt(40); assert.equal((await savedOn()).dark.seq, 40)
-  await save(50, 40, { light: "Lighter" }, { dark: [mark] }); await save(51, 50, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await sendIt(51); assert.equal((await savedOn()).dark.seq, 40, "typed away and back in a draft")
-  await fs.writeFile(path.join(topic, "img/dark.svg"), svg("navy")); await save(60, 51, { light: "Lighter" }); await save(61, 60, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await sendIt(61)
+  await save(30, 20, { dark: "Darkest", light: "Lighter" }); await arrive(30); assert.deepEqual(Object.values(await savedOn()).map(s => s.seq).sort(), [20, 30])
+  await save(40, 30, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await arrive(40); assert.equal((await savedOn()).dark.seq, 40)
+  await save(50, 40, { light: "Lighter" }, { dark: [mark] }); await save(51, 50, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await arrive(51); assert.equal((await savedOn()).dark.seq, 40, "typed away and back in a draft")
+  await fs.writeFile(path.join(topic, "img/dark.svg"), svg("navy")); await save(60, 51, { light: "Lighter" }); await save(61, 60, { dark: "Darkest", light: "Lighter" }, { dark: [mark] }); await arrive(61)
   assert.deepEqual(Object.entries(await savedOn()).map(([id, s]) => id + s.seq).sort(), ["dark61", "light20"])
   // A tap after the comment stays the last thing they said, whatever is sent later.
   await post(port, "/picks/sheet/looked", { question: "dark", to: "good", round: 1, print: (await get("sheet/data")).looks.dark.print }); await answer(70, 61, { color: "a" }, { notes: { dark: "Darkest", light: "Lighter" }, marks: { dark: [mark] } }); await sendIt(70)
