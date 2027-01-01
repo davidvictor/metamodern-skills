@@ -80,3 +80,13 @@ test("PC-05 one that isn't sent yet is only replaced, and a page that doesn't kn
   // In the next round it still waits.
   const file = path.join(topic, "questions.json"), set = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...set, round: 2 })); assert.equal(await open(), 2)
 })
+
+test("PC-06 the same words in the same place on a new picture are a new comment", async () => {
+  const on = (stamp, of = [40, 20]) => ({ ...mark("Too close"), stamp, of })
+  await answer(10, 0, { marks: { color: [on("1:1")] }, keepOpen: ["color"] }); await sendIt(10)
+  assert.equal((await answer(20, 10, { marks: { color: [on("1:1")] }, keepOpen: ["color"] })).status, 409, "on the same picture it's the one that was sent")
+  const r = await answer(20, 10, { marks: { color: [on("1:1"), on("2:2")] }, keepOpen: ["color"] }); assert.equal(r.status, 200); await sendIt(20)
+  assert.deepEqual((await round()).marks.color.map(m => m.stamp), ["2:2"])
+  await answer(30, 20, { picks: { color: ["a"] }, marks: { color: [on("2:2"), on("2:2", [80, 40])] } })
+  assert.deepEqual((await round()).marks.color.map(m => m.of), [[80, 40]], "beside an answer it isn't dropped either")
+})

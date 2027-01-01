@@ -53,7 +53,8 @@ export function movesOn(set, next, before, sent) {
     said.push({ question: q.id, seq: before.seq, at: before.savedAt, notes: Object.fromEntries(keys(q).filter(k => before.notes?.[k]).map(k => [k, before.notes[k]])), marks: before.marks?.[q.id] ?? [] });
   }
   if (!said.length) return;
-  const same = m => JSON.stringify([m.picture, m.kind, m.x, m.y, m.w, m.h, m.text]);
+  // With the picture it was made on. The same words in the same place on a new picture are a new comment.
+  const same = m => JSON.stringify([m.picture, m.stamp, m.of, m.kind, m.x, m.y, m.w, m.h, m.text]);
   for (const { question, notes, marks } of said) {
     for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
     const old = new Set(marks.map(same)), left = (next.marks[question] ?? []).filter(m => !old.has(same(m)));
