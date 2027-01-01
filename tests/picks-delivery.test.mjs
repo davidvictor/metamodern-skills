@@ -806,5 +806,11 @@ test("PD-40 a waiting file that can't be read holds up nothing: it goes at once 
   }
   // Nobody answers anything more.
   await two(at); await halve(at + 1); await sweep(); assert.equal(await count(), ++sent); assert.equal(await one(at), "sent"); assert.equal(await one(at + 1), "sent")
+  at += 2
+  // It stopped right after the newest one took over what the damaged one brings.
+  await two(at); const newest = path.join(groups, `1.${at + 1}.homepage-hero.json`), note = JSON.parse(await fs.readFile(newest, "utf8"))
+  await fs.writeFile(newest, JSON.stringify({ ...note, brings: [{ seq: at, about: null }, { ...note.brings[0], kept: ["second"] }] })); await fs.writeFile(path.join(loadProject(root).state, `requests/homepage-hero/1/${at}.with.json`), JSON.stringify({ seq: at + 1 })); await fs.unlink(path.join(groups, `1.${at}.homepage-hero.json`))
+  await sweep(121_000); assert.equal(await count(), ++sent)
+  assert.match((await told()).at(-1).message, new RegExp(`brings 2 answers\\. New in each: revision ${at}: read it to see; revision ${at + 1}: .*"second" is only a comment`))
   await sweep(400_000); assert.equal(await count(), sent); assert.deepEqual(await fs.readdir(groups), [])
 })

@@ -147,7 +147,7 @@ export function deliveryFor(project) {
     try {
       const note = await read(groupFile(id, round, seq));
       if (!note) return null;
-      if (Array.isArray(note.brings) && note.brings.every(one => Number.isSafeInteger(one?.seq) && Array.isArray(one.about)) && Date.parse(note.sendAt)) return note;
+      if (Array.isArray(note.brings) && note.brings.every(one => Number.isSafeInteger(one?.seq) && (one.about === null || Array.isArray(one.about))) && Date.parse(note.sendAt)) return note;
     } catch (error) { console.error(new Date().toISOString(), 'delivery', id, round, seq, 'A waiting file could not be read:', error.message); }
     return { sendAt: new Date(0).toISOString(), damaged: true, brings: [{ seq, about: null }] };
   }
