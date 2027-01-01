@@ -366,12 +366,16 @@ test("PT-18 what nobody can tell about a comment's submission is left out, never
   // As an earlier version saved it.
   const old = await all(); delete old.rounds[1].sentIn; await fs.writeFile(file, JSON.stringify(old)); assert.deepEqual(await savedOn(), { dark: undefined })
   await answer(20, 10, {}, { notes: { dark: "Darker", light: "Lighter" } }); await sendIt(20); assert.deepEqual(await savedOn(), { dark: undefined, light: { round: 1, seq: 20, exact: true } })
-  // Published, and then the send failed: nobody was told, so the next one brings it.
-  for (const f of await fs.readdir(state)) if (/^20\.(?!json$)/.test(f)) await fs.rm(path.join(state, f)); for (const d of await fs.readdir(loadProject(root).state)) if (d === "inbox") await fs.rm(path.join(loadProject(root).state, d), { recursive: true })
-  await answer(30, 20, {}, { notes: { dark: "Darker", light: "Lighter" } }); await sendIt(30); assert.deepEqual(await savedOn(), { dark: undefined, light: { round: 1, seq: 30, exact: true } })
-  // Picks' own files are gone, as on a new computer.
-  for (const f of await fs.readdir(state)) if (f.startsWith("30")) await fs.rm(path.join(state, f))
-  await answer(40, 30, { color: "a" }, { notes: { dark: "Darker", light: "Lighter" } }); await sendIt(40); assert.deepEqual(await savedOn(), { dark: undefined, light: undefined })
+  const arrived = seq => server.pages.delivery.markRecorded("sheet", 1, seq)
+  // A send that fails told nobody, so the next one brings what was new in it, and only that.
+  await answer(30, 20, {}, { notes: { dark: "Darkest", light: "Lighter" } }); await arrived(20)
+  await fs.chmod(state, 0o500); const failed = await sendIt(30); await fs.chmod(state, 0o700); assert.notEqual(failed.status, 200); assert.deepEqual(await savedOn(), { dark: undefined, light: { round: 1, seq: 20, exact: true } })
+  await answer(31, 30, { color: "a" }, { notes: { dark: "Darkest", light: "Lighter" } }); await sendIt(31); assert.deepEqual(await savedOn(), { dark: { round: 1, seq: 31, exact: true }, light: { round: 1, seq: 20, exact: true } })
+  // Nobody can confirm that one arrived, or its receipts are gone, as on a new computer.
+  const receipts = async seq => { for (const f of await fs.readdir(state)) if (f.startsWith(seq + ".") && f !== seq + ".json") await fs.rm(path.join(state, f)) }
+  await answer(40, 31, {}, { notes: { dark: "Darkest", light: "Light" } }); await arrived(31); await sendIt(40); await receipts(40); await fs.writeFile(path.join(state, "40.unconfirmed.json"), JSON.stringify({ message: "x", at: new Date(), retried: true }))
+  await answer(41, 40, { color: "b" }, { notes: { dark: "Darkest", light: "Light" } }); await sendIt(41); assert.deepEqual(await savedOn(), { dark: { round: 1, seq: 31, exact: true }, light: undefined })
+  await arrived(41); await answer(42, 41, {}, { notes: { dark: "Dark", light: "Light" } }); await sendIt(42); await receipts(42); await answer(43, 42, { color: "a" }, { notes: { dark: "Dark", light: "Light" } }); await sendIt(43); assert.deepEqual(await savedOn(), { dark: undefined, light: undefined })
   // Nobody was connected when they wrote it.
   const set = await read(); await write({ ...set, round: 2, questions: set.questions.map(q => ({ ...q, round: 2 })) })
   const at = async () => (await get("_looked")).rows.find(r => r.question === "dark").at, save = (seq, expectedSeq, notes) => post(port, "/picks/sheet/answers", { round: 2, expectedSeq, seq, notes })

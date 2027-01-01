@@ -38,7 +38,7 @@ import { playFile, playNow, readPlay, hashText, PLAYS } from './play.mjs';
 import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
-import { broughtBy, commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
+import { broughtBy, broughtNone, commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
 import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
@@ -159,8 +159,8 @@ export function site(project, onPhone = phonePictures()) {
     }
     return { canceled };
   });
-  /** Whether an answer left for its conversation. Picks' own copy is made just before, so without one nobody can tell. */
-  const wentOut = async (id, round, seq) => (seq && await copyOf(project, id, round, seq) ? !!(await delivery.peek(id, round, seq)).delivery : null);
+  /** Whether it is certain that an answer went, or waits to go, to its conversation. One that can't be confirmed isn't. */
+  const wentOut = async (id, round, seq) => !!seq && !['unconfirmed', null].includes((await delivery.peek(id, round, seq)).delivery);
   /** The topic as it is saved now, for work that has to come after every save before it. */
   let listed = { at: -Infinity, missing: [] };
   const teller = tellerFor(project, delivery, async (id, work) => {
@@ -666,7 +666,11 @@ export function site(project, onPhone = phonePictures()) {
           const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...saved, sentIn } } };
           if (!recipient.delivery) await publish(took ? { ...kept, looked: { ...was.looked, ...marks } } : kept);
           try { delivered = await delivery.deliver(id, source, saved, body.mode, shown); }
-          finally { if (took && !delivered) await publish(kept).catch(() => {}); }
+          finally {
+            // Nothing is left of a send that failed. A receipt that can't be read, or one cut off halfway, may still have gone.
+            const nobody = !recipient.delivery && !delivered && await delivery.peek(id, body.round, body.seq).then(it => !it.delivery, () => false);
+            if (nobody || (took && !delivered)) await publish(nobody ? { ...kept, rounds: { ...kept.rounds, [body.round]: { ...saved, sentIn: broughtNone(sentIn, saved.seq) } } } : kept).catch(() => {});
+          }
           return was;
         });
         return json(res, delivered ? 200 : 409, { delivery: delivered });

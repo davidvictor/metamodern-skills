@@ -148,19 +148,19 @@ export async function commentPrints(home, set, next, before, seen) {
 }
 /** Which submission brought each comment on finished work as it is now. A round is sent whole, so an older comment goes along with every later answer, and a
  * reply to that one is not about it. `before` is the round as it was last sent or saved in answers.json, and `next` the one that takes its place.
- * `sent` is false where no conversation is connected. `went` says whether `before` left: true, false, or null when nothing can say.
+ * `sent` is false where no conversation is connected. `went` says that `before` left for its conversation. A failed send leaves `seq` null, so the next one brings it.
  * What nobody can tell, such as for a comment from before this was kept, is left out. It is never guessed. */
 export function broughtBy(set, next, before, { sent, went }) {
   const out = {}, now = { seq: sent ? next.seq : null, at: next.savedAt };
   for (const q of (set.questions ?? []).filter(q => q.kind === 'look' && answered(q, next))) {
     const was = before?.sentIn?.[q.id], same = words(q, next) === words(q, before) && next.prints?.[q.id] === before.prints?.[q.id];
     if (!same || (sent && was?.seq === null)) { out[q.id] = now; continue; }
-    // A send that failed told nobody, so the next one brings it.
-    const last = was && sent && was.seq === before.seq && before.seq !== next.seq ? went : true;
-    if (was && last !== null) out[q.id] = last ? was : now;
+    if (was && (!sent || was.seq !== before.seq || before.seq === next.seq || went)) out[q.id] = was;
   }
   return out;
 }
+/** The same, when submission `seq` told nobody after all. */
+export const broughtNone = (sentIn, seq) => Object.fromEntries(Object.entries(sentIn).map(([id, it]) => [id, it.seq === seq ? { ...it, seq: null } : it]));
 /** What the person wrote about one thing: their notes, and their comments on its pictures. */
 const wordsOn = (q, answers) => Object.keys(answers.rounds ?? {}).sort((a, b) => a - b).map(r => answers.rounds[r]).flatMap(rd => [rd.notes?.[q.id], ...marksOf(rd, q.id).map(m => m.text)]).filter(Boolean);
 /** Every thing someone looked at in one topic, one row each, with what they wrote. A comment from before prints were kept counts too. */
