@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.46.5 — 2026-12-31
+
+- `metamodern-run-picks` 0.15.5: an app can send a comment that answers nothing yet.
+  - **`keepOpen`** in a save names questions whose words are only a comment. They go to the conversation, and the question waits on. `/data` says `keepsComments: true`. Without it, a note answers its question as before. Tests: PC-01 to PC-05.
+  - A comment that was sent is never part of the next answer too. It stays in the record.
+  - **`keeper`** in the settings names who moves the page to a new version, so nobody else does it by mistake. Test: PS-18.
+  - Every answer and picture goes out with its length, and `picks check` loads a failed picture once more before it calls it a problem. Test: PS-19.
+
 ## 1.46.4 — 2026-12-31
 
 - `metamodern-run-picks` 0.15.4: an app can tell when a picture moves.

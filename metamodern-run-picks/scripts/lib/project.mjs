@@ -109,6 +109,7 @@ export function readConfig(root) {
   }
   // The person's name goes into the message a conversation receives, so it can only be a name.
   if (!/^\p{L}[\p{L}\p{M}\p{N} .'’-]{0,39}$/u.test(raw.person.trim())) throw Error(`${CONFIG}: person is a name of up to 40 letters.`);
+  if (raw.keeper !== undefined && !/^\p{L}[\p{L}\p{M}\p{N} .'’-]{0,39}$/u.test(String(raw.keeper).trim())) throw Error(`${CONFIG}: keeper is the name of who looks after the page, up to 40 letters.`);
   const topics = raw.topics ?? ['picks'];
   if (!Array.isArray(topics) || !topics.length) throw Error(`${CONFIG}: topics is a list of folders, such as ["picks"].`);
   const port = raw.port ?? portFor(root);
@@ -117,7 +118,7 @@ export function readConfig(root) {
   if (theme.accent !== undefined) accentPair(theme.accent);
   for (const key of ['onAccent', 'mark']) if (theme[key] !== undefined && !HEX.test(theme[key])) throw Error(`${CONFIG}: theme.${key} is a color such as "#FFFFFF".`);
   return {
-    root, name: raw.name.trim(), person: raw.person.trim(), port, theme,
+    root, name: raw.name.trim(), person: raw.person.trim(), keeper: raw.keeper?.trim() ?? null, port, theme,
     topics: topics.map(folder => insideOf(root, folder, 'topics')),
     css: theme.css === undefined ? null : insideOf(root, theme.css, 'theme.css'),
     fonts: fontFiles(root, theme.fonts), looks: looks(root, theme),

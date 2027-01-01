@@ -71,6 +71,15 @@ A row in `/_decisions` also has `chosen` when there is a picture of what they ch
 
 Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `reply` and `did`, each with `text` and `at`. It is in `/data` for the answer shown, in the rows of `/_home` and `/_list` for the last one sent, in the rows of `/_decisions` for the answer each is about, and in `/round`. Something the person let go of has none there. `/stamp` has a short `received` that changes with it. No other stamp does.
 
+### A comment that answers nothing yet
+
+An app can send words without an answer, for example to ask something first. It puts the question's ID in `keepOpen` when it saves: `{"round": 1, "expectedSeq": 10, "seq": 20, "notes": {"color": "What about green?"}, "keepOpen": ["color"]}`. Notes on options and picture comments count too. `/data` says `keepsComments: true` when this works. Then `/send` as always.
+
+- The question stays open and in every list. In `/_decisions` the row has `comment: true`.
+- **Reply to it, and go on waiting.** `picks record` says "only a comment, still open".
+- The next answer doesn't have it again. Picks moves what was sent to `said` in the round, and the record keeps it. A save with only the same words is refused.
+- It is refused with `409` when the question also has an answer, has no new words, or is a look.
+
 ### Looks good
 
 A tap on finished work is saved in `answers.json` under `looked`, apart from the round, so it never sends answers the person hasn't finished. Picks waits ten seconds after the last tap in a topic, then tells the conversation once for all of them. An Undo within that time tells nobody. A later one says the thing is open again. The page shows where the message is, and offers Check when nobody can confirm it arrived.

@@ -36,13 +36,37 @@ export function markPlace(q, m) {
     : `${whereOf(q, m)}, point ${m.n} at ${pct(m.x)} across, ${pct(m.y)} down`;
 }
 
-/** Whether a round answers a question: a pick, a comparison, Keep going, No, None of these, a note or a picture comment. */
-export function answered(q, rd) {
-  if (!rd) return false;
-  const id = q.id;
-  return has(rd.picks?.[id]) || (rd.explore?.[id]?.length ?? 0) >= 2 || has(rd.more?.[id]) || has(rd.no?.[id])
-    || (Array.isArray(rd.none) && rd.none.includes(id))
-    || noted(q, rd) || marksOf(rd, id).length > 0;
+/** Whether they chose something: a pick, a comparison, Keep going, No or None of these. */
+const chose = (id, rd) => has(rd.picks?.[id]) || (rd.explore?.[id]?.length ?? 0) >= 2 || has(rd.more?.[id]) || has(rd.no?.[id]) || (Array.isArray(rd.none) && rd.none.includes(id));
+const wrote = (q, rd) => noted(q, rd) || marksOf(rd, q.id).length > 0;
+/** Words sent as a comment, without choosing. An app says so with `keepOpen`, and then the question waits on. */
+export const onlyComment = (q, rd) => !!rd && (rd.keepOpen ?? []).includes(q.id) && !chose(q.id, rd) && wrote(q, rd);
+/** Whether a round answers a question: they chose something, or left a note or a picture comment that isn't only a comment. */
+export const answered = (q, rd) => !!rd && (chose(q.id, rd) || (wrote(q, rd) && !(rd.keepOpen ?? []).includes(q.id)));
+/** Comments already sent in this round, which a later save moved out of the answer. */
+export const saidBefore = (q, rd) => (rd?.said ?? []).filter(s => s.question === q.id);
+/** Takes the words that were sent already out of a new answer, and keeps them in `said`. What is new or changed stays in the answer. */
+export function movesOn(set, next, before) {
+  const said = [...before.said ?? []];
+  for (const q of (set.questions ?? []).filter(q => onlyComment(q, before))) {
+    const keys = [q.id, ...(q.options ?? []).map(o => noteKey(q, o.v))], notes = Object.fromEntries(keys.filter(k => before.notes?.[k]).map(k => [k, before.notes[k]])), marks = before.marks?.[q.id] ?? [];
+    said.push({ question: q.id, seq: before.seq, at: before.savedAt, notes, marks });
+    for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
+    const same = m => JSON.stringify([m.picture, m.kind, m.x, m.y, m.w, m.h, m.text]), old = new Set(marks.map(same)), left = (next.marks[q.id] ?? []).filter(m => !old.has(same(m)));
+    if (left.length) next.marks[q.id] = left; else delete next.marks[q.id];
+  }
+  if (said.length) next.said = said;
+}
+/** What is wrong with the questions a save wants to keep open, or null. */
+export function commentProblem(set, rd, ids) {
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) return 'Invalid keepOpen format.';
+  for (const id of ids) {
+    const q = (set.questions ?? []).find(item => item.id === id && !item.replacedBy);
+    if (!q || q.kind === 'look') return `Question ${id} does not take a comment that keeps it open.`;
+    if (chose(id, rd)) return `Question ${id} has an answer, so it can't stay open.`;
+    if (!wrote(q, rd)) return `There are no new words for ${id}. What was sent already isn't sent twice.`;
+  }
+  return null;
 }
 
 export const hasFeedback = rd => ['picks', 'explore', 'notes', 'more', 'no', 'none', 'decided', 'marks', 'notWhatIMeant']
@@ -104,6 +128,7 @@ function answerOf(q, rd) {
   else if (more.length) parts.push('keep going with ' + more.map(x => letter(q, x)).join(', '));
   if (no.length) parts.push('no to ' + no.map(x => letter(q, x)).join(', '));
   if (parts.length) return parts.join('; ');
+  if (onlyComment(q, rd)) return 'only a comment, still open';
   if (noted(q, rd)) return 'no pick, a note';
   return marksOf(rd, q.id).length ? 'no pick, notes on the pictures' : '';
 }

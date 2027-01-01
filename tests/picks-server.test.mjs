@@ -431,11 +431,23 @@ test("PS-18 connecting and printing a link leave a page on another version as it
   const file = path.join(loadProject(root).state, "server.json"), read = async () => JSON.parse(await fs.readFile(file, "utf8")), old = await read()
   assert.equal(old.version, "metamodern-run-picks@0.0.1")
   const topic = "homepage-hero", linked = await run(sandbox.env, root, "link", topic), joined = await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "connect", topic, "Someone")
-  for (const { stdout, stderr } of [linked, joined]) { assert.match(stdout, new RegExp(`http://localhost:${old.port}/picks/${topic}`)); assert.match(stderr, /still runs Picks 0\.0\.1/) }
+  for (const { stdout, stderr } of [linked, joined]) { assert.match(stdout, new RegExp(`http://localhost:${old.port}/picks/${topic}`)); assert.equal(stderr, "", "nobody is asked to do anything") }
+  assert.match((await run(sandbox.env, root, "status")).stdout, /0\.0\.1, and picks\.mjs start moves it/)
+  // With a keeper the others hear whose it is, and start leaves the page to that one.
+  const settings = path.join(root, "picks.config.json"), plain = await fs.readFile(settings, "utf8"); await fs.writeFile(settings, JSON.stringify({ ...JSON.parse(plain), keeper: "Shop Manager" }))
+  const named = await run(sandbox.env, root, "link", topic); assert.match(named.stderr, /Nothing to do: Shop Manager moves the page/); assert.equal(named.stdout.trim().split("\n").length, 1)
+  const left = await run(sandbox.env, root, "start"); assert.match(left.stdout, /left as it is\. Shop Manager moves it, with picks\.mjs start --move/); assert.equal((await read()).pid, old.pid)
+  assert.match((await run(sandbox.env, root, "status")).stdout, /Shop Manager moves it to/)
   assert.equal(linked.stdout.trim().split("\n").length, 1, "only the link goes where a script reads it")
   assert.equal((await read()).pid, old.pid)
-  assert.match((await run(sandbox.env, root, "start")).stdout, /^Started/); const next = await read()
+  assert.match((await run(sandbox.env, root, "start", "--move")).stdout, /^Started/); const next = await read()
   assert.deepEqual([next.version, next.pid === old.pid], [now, false])
   assert.equal((await run(sandbox.env, root, "link", topic)).stderr.includes("still runs"), false)
   await run(sandbox.env, root, "stop")
+})
+
+test("PS-19 everything goes out with its length, so one that is cut off can be told", async () => {
+  for (const route of ["/picks/homepage-hero/data", "/picks", "/picks/_home"]) { const r = await fetch(`http://localhost:${port}${route}`, { headers: { "accept-encoding": "identity" } }); assert.equal(Number(r.headers.get("content-length")), (await r.arrayBuffer()).byteLength, route) }
+  const [img] = Object.keys((await get("/picks/homepage-hero/data")).data.pictures), r = await fetch(`http://localhost:${port}/picks/homepage-hero/files/${img}`), body = await r.arrayBuffer()
+  assert.deepEqual([Number(r.headers.get("content-length")), r.headers.get("transfer-encoding")], [body.byteLength, null])
 })

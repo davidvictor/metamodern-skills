@@ -162,13 +162,14 @@ export function deliveryFor(project) {
   }
   const destination = async (id, set, seq) => (set.done || set.parked ? null : requestInfo(id, set, seq));
 
-  function messageFor(id, round, seq) {
+  function messageFor(id, round, seq, kept = []) {
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the ${project.skill} skill. `
       + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
       + `Record this exact revision with: node ${CLI} record ${id} --seq=${seq} . `
       + 'It ends with a command that saves one or two sentences for them: what you understood and what happens next. Run that before you start the work. '
       + 'Do not apply a newer draft. Leave unanswered questions open. '
+      + (kept.length ? `What they wrote on ${kept.map(key => `"${key}"`).join(' and ')} is only a comment. Reply to it, and keep the question open. ` : '')
       + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here.`;
   }
 
@@ -185,7 +186,7 @@ export function deliveryFor(project) {
     } else {
       const touched = item => ['picks', 'explore', 'more', 'no', 'marks', 'notes'].some(k => saved[k]?.[item.id]) || saved.none?.includes(item.id) || optionNotes(item, saved).length > 0;
       const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard, ask: set.ask, branch: set.branch, pictures };
-      const note = { at: new Date(), message: messageFor(id, round, seq), from: await historyLength(app, threadId) };
+      const note = { at: new Date(), message: messageFor(id, round, seq, saved.keepOpen), from: await historyLength(app, threadId) };
       await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
       try { await writeFile(stem + '.json', JSON.stringify(snapshot, null, 2), { mode: 0o600 }); }
       catch (error) { await unlink(pending); throw error; }
