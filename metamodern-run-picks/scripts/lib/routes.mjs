@@ -39,7 +39,7 @@ import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
 import { broughtBy, broughtNone, commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
-import { answered, canceledAt, canceledStamp, clean, comparisonProblem, hasFeedback, lookedStamp, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
+import { answered, canceledAt, canceledStamp, clean, commentProblem, comparisonProblem, hasFeedback, lookedStamp, movesOn, onlyComment, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -626,7 +626,7 @@ export function site(project, onPhone = phonePictures()) {
           return [q.id, { ok: !!is && is.hash === q.play.hash, size: is?.size ?? null, phone: !!is && !!await allow.play(q) }];
         })));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, groupsAnswers: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, groupsAnswers: true, keepsComments: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
@@ -685,7 +685,7 @@ export function site(project, onPhone = phonePictures()) {
       }
       if (what === 'answers' && post) {
         const body = await readBody(req), { seq } = body;
-        let round, refused;
+        let round, refused, keeps;
         const wrote = await writeAnswers(id, dir, async (was, set) => {
           round = set.round ?? 1;
           const before = was.rounds?.[round], current = before?.seq ?? 0;
@@ -707,6 +707,23 @@ export function site(project, onPhone = phonePictures()) {
           if (Object.keys(prints).length) next.prints = prints;
           const problem = comparisonProblem(source, next);
           if (problem) return refuse(problem);
+          // A comment that was sent is never part of the next answer too. Without a conversation, saving is all there is to sending.
+          if (before) {
+            const kept = (before.keepOpen ?? []).length > 0, owner = kept && await delivery.requestInfo(id, set, before.seq);
+            if (kept && (!owner || owner.delivery)) movesOn(source, next, before);
+            else {
+              if (before.said) next.said = before.said;
+              // A page that doesn't know about this sends the same words again, and they are still only a comment.
+              if (kept && body.keepOpen === undefined) next.keepOpen = before.keepOpen.filter(key => source.questions.some(q => q.id === key && onlyComment(q, { ...next, keepOpen: [key] }) && JSON.stringify([next.notes[key], next.marks[key]]) === JSON.stringify([before.notes?.[key], before.marks?.[key]])));
+            }
+          }
+          if (body.keepOpen !== undefined) {
+            const wrong = commentProblem(source, next, body.keepOpen);
+            if (wrong) return refuse(wrong);
+            next.keepOpen = [...new Set(body.keepOpen)];
+          }
+          if (!next.keepOpen?.length) delete next.keepOpen;
+          keeps = next.keepOpen;
           Object.assign(next, { seq, savedAt: new Date().toISOString() });
           // A draft brings nothing to anyone. That is written down when it is sent.
           if (!await delivery.draftFile(id, round)) next.sentIn = broughtBy(source, next, before, { sent: false });
@@ -714,7 +731,7 @@ export function site(project, onPhone = phonePictures()) {
         });
         if (refused) return json(res, 409, refused);
         // Answering takes a cancel back, so a page that keeps track needs to know what is still canceled for its next save. This is as of this save. A later cancel is news to it.
-        return json(res, 200, { saved: true, round, seq, ...(body.expectedCanceled !== undefined && { canceled: canceledStamp(wrote) }) });
+        return json(res, 200, { saved: true, round, seq, ...(keeps && { keepOpen: keeps }), ...(body.expectedCanceled !== undefined && { canceled: canceledStamp(wrote) }) });
       }
       return send(res, 404, 'Not found');
     } catch (error) {

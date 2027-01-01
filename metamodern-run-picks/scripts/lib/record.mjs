@@ -13,7 +13,7 @@ import { logDecision } from './log.mjs';
 import { printOf, samePrint } from './looks.mjs';
 import { drawCuts } from './marks.mjs';
 import { pictureStamp } from './routes.mjs';
-import { answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksOf, nameOf, openQuestions, optionNotes } from './rules.mjs';
+import { answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksOf, nameOf, onlyComment, openQuestions, optionNotes, saidBefore } from './rules.mjs';
 
 const LIMIT = 128 * 1024;
 const indent = (text, pad) => String(text).replace(/\n/g, '\n' + pad);
@@ -61,8 +61,9 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   const cuts = [];
   console.log(`${Q.title} · round ${R} · last saved ${when(rd.savedAt)}`);
   for (const q of Q.questions) {
-    if (!answered(q, rd)) continue;
+    if (!answered(q, rd) && !onlyComment(q, rd)) continue;
     console.log(`- ${q.title}: ${q.kind === 'look' ? 'feedback on what was shown' : describe(q, rd)}`);
+    if (onlyComment(q, rd)) console.log('  Reply to this. It answers nothing, so the question stays open, and you still wait for the answer.');
     if (rd.notes?.[q.id]) console.log(`  Note: ${indent(rd.notes[q.id], '    ')}`);
     for (const c of optionNotes(q, rd)) console.log(`  Note on ${letter(q, c.v)}: ${indent(c.text, '    ')}`);
     for (const m of marksOf(rd, q.id)) {
@@ -104,6 +105,7 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
       if (note) out.push(`  - Note: ${indent(note, '    ')}`);
       for (const c of optionNotes(q, saved)) out.push(`  - Note on ${letter(q, c.v)}: ${indent(c.text, '    ')}`);
       for (const m of marks) out.push(`  - ${markPlace(q, m)}: ${indent(m.text, '    ')}`);
+      for (const s of saidBefore(q, saved)) for (const [text, where] of [...Object.entries(s.notes ?? {}).map(([key, text]) => [text, key === q.id ? '' : ' on ' + letter(q, key.slice(q.id.length + 1))]), ...(s.marks ?? []).map(m => [m.text, ', ' + markPlace(q, m)])]) out.push(`  - Comment${where}, sent ${when(s.at)}: ${indent(text, '    ')}`);
     }
     for (const [key, note] of Object.entries(saved.notes ?? {})) if (!byId.has(key.split(':')[0])) out.push(`- **${fieldName(key)}:** ${indent(note, '  ')}`);
     if (r === R) for (const h of Q.heard ?? []) if (saved.notWhatIMeant?.includes(h.id)) out.push(`- **Not what I meant:** ${h.said} (${h.id})`);

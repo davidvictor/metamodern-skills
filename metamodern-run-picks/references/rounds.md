@@ -87,6 +87,15 @@ An app that sends each question by itself can let the answers of one round arriv
 - `GET <topic>/round/<round>?seq=<seq>` says where one revision is, at any time. They wait in a file, so a stopped server loses none.
 - Without `group`, everything goes at once, as always. Taps on "Looks good" have their own message.
 
+### A comment that answers nothing yet
+
+An app can send words without an answer, for example to ask something first. It puts the question's ID in `keepOpen` when it saves: `{"round": 1, "expectedSeq": 10, "seq": 20, "notes": {"color": "What about green?"}, "keepOpen": ["color"]}`. Notes on options and picture comments count too. `/data` says `keepsComments: true` when this works. Then `/send` as always.
+
+- The question stays open and in every list. In `/_decisions` the row has `comment: true`.
+- **Reply to it, and go on waiting.** `picks record` says "only a comment, still open".
+- The next answer doesn't have it again. Picks moves what was sent to `said` in the round, and the record keeps it. A save with only the same words is refused.
+- It is refused with `409` when the question also has an answer, has no new words, or is a look.
+
 ### Looks good
 
 A tap on finished work is saved in `answers.json` under `looked`, apart from the round, so it never sends answers the person hasn't finished. Picks waits ten seconds after the last tap in a topic, then tells the conversation once for all of them. An Undo within that time tells nobody. A later one says the thing is open again. The page shows where the message is, and offers Check when nobody can confirm it arrived.

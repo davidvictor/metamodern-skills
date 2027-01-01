@@ -156,7 +156,8 @@ export function deliveryFor(project) {
   async function newIn(id, round, seq, set, saved) {
     const before = Math.max(0, ...(await readdir(folder(id, round))).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n < seq));
     const was = before ? (await read(path.join(folder(id, round), before + '.json')))?.answers : null;
-    return [...set.questions, ...(set.noteFields ?? [])].map(item => item.id).filter(key => words(saved, key) !== words(was, key));
+    // A comment that was sent isn't in the next answer any more. That is nothing new.
+    return [...set.questions, ...(set.noteFields ?? [])].map(item => item.id).filter(key => words(saved, key) !== words(was?.keepOpen?.includes(key) ? null : was, key));
   }
   /** Puts everything that waits in a round into one message, in the newest revision's name, and claims it. A stop at any point loses nothing and tells nothing
    * twice: the newest one's note names the others before they let go of their own, and the next try goes on from there. */
@@ -212,6 +213,7 @@ export function deliveryFor(project) {
   const destination = async (id, set, seq) => (set.done || set.parked ? null : requestInfo(id, set, seq));
 
   function messageFor(id, round, seq, brings = []) {
+    const kept = [...new Set(brings.flatMap(one => one.kept ?? []))];
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the ${project.skill} skill. `
       + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
@@ -220,6 +222,7 @@ export function deliveryFor(project) {
       + (brings.length > 1 ? `This message brings ${brings.length} answers. New in each: ${brings.map(one => `revision ${one.seq}: ${one.about.join(', ') || 'nothing'}`).join('; ')}. `
         + `Recording revision ${seq} records them all. Then save a sentence or two for each of the others too, with --seq=<its revision> in that last command. ` : '')
       + 'Do not apply a newer draft. Leave unanswered questions open. '
+      + (kept.length ? `What they wrote on ${kept.map(key => `"${key}"`).join(' and ')} is only a comment. Reply to it, and keep the question open. ` : '')
       + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here.`;
   }
 
@@ -250,11 +253,11 @@ export function deliveryFor(project) {
         const first = others.length ? (await read(groupFile(id, round, others[0].seq)))?.sendAt : null;
         await mkdir(groups, { recursive: true, mode: 0o700 });
         await whole(stem + '.json', snapshot);
-        await whole(groupFile(id, round, seq), { at: new Date(now), sendAt: first ?? new Date(now + GROUP).toISOString(), brings: [{ seq, about }] });
+        await whole(groupFile(id, round, seq), { at: new Date(now), sendAt: first ?? new Date(now + GROUP).toISOString(), brings: [{ seq, about, ...(saved.keepOpen?.length && { kept: saved.keepOpen }) }] });
         // A yes to a step never waits.
         return group && !yes ? 'waiting' : gathered();
       }
-      const note = { at: new Date(), message: messageFor(id, round, seq), from: await historyLength(app, threadId) };
+      const note = { at: new Date(), message: messageFor(id, round, seq, [{ seq, kept: saved.keepOpen }]), from: await historyLength(app, threadId) };
       await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
       try { await writeFile(stem + '.json', JSON.stringify(snapshot, null, 2), { mode: 0o600 }); }
       catch (error) { await unlink(pending); throw error; }
