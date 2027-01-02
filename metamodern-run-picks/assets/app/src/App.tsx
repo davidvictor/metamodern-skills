@@ -7,7 +7,7 @@ import { ConfirmCancel, RowMenu, remove } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, closeCancel, change, copy, hasFeedback, loadHistory, reloadSaved, sendPicks, setNotWhatIMeant, standPicks, tapLook, useStore, view } from "./store";
 import type { SetEntry } from "./store";
-import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours, plain } from "./logic";
+import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours, plain, saidBefore } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
 import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, Telling, fileSrc, openIn } from "./Question";
 import { Home } from "./Home";
@@ -430,6 +430,10 @@ function SettledList({ settled, v, onOpen }: { settled: Question[]; v: SetView; 
   </div>)}</div>;
 }
 
+/** Comments on finished work that went out before the one that is there now. */
+export function SaidBefore({ q, rd }: { q: Question; rd?: Round }) {
+  return <>{saidBefore(q, rd).flatMap(s => [...Object.values(s.notes), ...s.marks.map(m => `On ${whereOf(q, m)}: ${m.text}`)]).map((text, i) => <span className="done-n" key={i} data-said-before>{text} · Sent before</span>)}</>;
+}
 function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gallery) => void }) {
   const answer = v.earlier(q)?.rd, gone = canceledAt(v.A, q.id), now = q.kind === "look" && v.looks[q.id];
   const note = answer?.notes?.[q.id];
@@ -441,6 +445,7 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
     {answer && optionNotes(q, answer).map(n => <span className="done-n" key={n.v}>{letter(q, n.v)}: {n.text}</span>)}
     {now && !gone && <Telling id={q.id} />}
     {now && S.lookError?.id === q.id && <span className="looked-bad" role="alert">{S.lookError.text}</span>}
+    {q.kind === "look" && <SaidBefore q={q} rd={answer} />}
     {note && <span className="done-n">{note}</span>}
     {!!marks.length && <div className="marknotes" aria-label="Earlier picture comments">{marks.map((m, i) => {
       const stamp = S.PICS[m.picture];

@@ -273,7 +273,7 @@ export function setNote(id: string, text: string) {
 }
 const commentsIn = (rd?: Round): Record<string, Mark[]> => Object.fromEntries((rd?.keepOpen ?? []).map(id => [id, rd?.marks?.[id] ?? []]));
 /** The marks that were sent on a question before this answer, as comments. */
-export const marksSent = (id: string): Mark[] => [...marksBefore(id, S.A?.rounds?.[S.R]), ...(S.commented[id] ?? [])];
+export const marksSent = (id: string): Mark[] => S.Q?.questions.some(q => q.id === id && q.kind === "look") ? [] : [...marksBefore(id, S.A?.rounds?.[S.R]), ...(S.commented[id] ?? [])];
 /** A question's marks, all its pictures at once. Numbers follow the order made on each picture and close up after a delete. */
 export function setMarks(id: string, list: Mark[]) {
   const seen: Record<string, number> = {};

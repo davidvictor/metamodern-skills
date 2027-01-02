@@ -39,7 +39,7 @@ import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
 import { broughtBy, broughtNone, commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
-import { answered, canceledAt, canceledStamp, clean, commentProblem, comparisonProblem, hasFeedback, lookedStamp, movesOn, onlyComment, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
+import { answered, canceledAt, canceledStamp, clean, commentProblem, comparisonProblem, hasFeedback, lookedStamp, movesOn, onlyComment, openQuestions, picturesOf, playable, replacedLooks, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -626,7 +626,7 @@ export function site(project, onPhone = phonePictures()) {
           return [q.id, { ok: !!is && is.hash === q.play.hash, size: is?.size ?? null, phone: !!is && !!await allow.play(q) }];
         })));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, groupsAnswers: true, keepsComments: true, numbersOn: true, staleMarks: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, groupsAnswers: true, keepsComments: true, numbersOn: true, staleMarks: true, keepsReplaced: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
@@ -668,14 +668,16 @@ export function site(project, onPhone = phonePictures()) {
           // try does both. A repeat never takes back what they put back since.
           // Neither a picture that fails nor a slow drive may hold up an answer. What can't be read in time stays on the list, and isn't noted.
           const [marks, shown] = recipient.delivery ? [{}] : await Promise.all([within(1500, sentWith(home, set, was, saved, body.prints), {}), printed(home, source, saved)]), took = Object.keys(marks).length > 0;
-          const before = (await savedAnswers(dir)).rounds?.[body.round], sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went: await wentOut(id, body.round, before?.seq) });
-          const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...saved, sentIn } } };
+          const before = (await savedAnswers(dir)).rounds?.[body.round], went = !recipient.delivery && await wentOut(id, body.round, before?.seq), sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went });
+          // A comment on finished work that this one takes the place of stays, as one that was sent before.
+          const replaced = recipient.delivery ? [] : replacedLooks(source, saved, before, went), all = replaced.length ? { ...saved, said: [...saved.said ?? [], ...replaced] } : saved;
+          const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...all, sentIn } } };
           if (!recipient.delivery) await publish(took ? { ...kept, looked: { ...was.looked, ...marks } } : kept);
-          try { delivered = await delivery.deliver(id, source, saved, body.mode, shown, { group: body.group === true && body.mode === 'steer' && openQuestions(set, kept).length > 0 }); }
+          try { delivered = await delivery.deliver(id, source, all, body.mode, shown, { group: body.group === true && body.mode === 'steer' && openQuestions(set, kept).length > 0 }); }
           finally {
             // Nothing is left of a send that failed. A receipt that can't be read, or one cut off halfway, may still have gone.
             const nobody = !recipient.delivery && !delivered && await delivery.peek(id, body.round, body.seq).then(it => !it.delivery, () => false);
-            if (nobody || (took && !delivered)) await publish(nobody ? { ...kept, rounds: { ...kept.rounds, [body.round]: { ...saved, sentIn: broughtNone(sentIn, saved.seq) } } } : kept).catch(() => {});
+            if (nobody || (took && !delivered)) await publish(nobody ? { ...kept, rounds: { ...kept.rounds, [body.round]: { ...all, sentIn: broughtNone(sentIn, saved.seq) } } } : kept).catch(() => {});
           }
           return was;
         });

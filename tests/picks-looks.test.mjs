@@ -549,3 +549,54 @@ test("PL-26 whether a drive is away is read right on other systems and when a dr
   try { assert.deepEqual([await driveAway(path.join(shut, "a.svg")), await driveAway(path.join(drives, "Work/b.svg")), await driveAway(path.join(drives, "Work/gone.svg"))], [true, true, false]) } finally { await fs.chmod(shut, 0o700) }
   assert.equal(await driveAway(path.join(shut, "a.svg")), false)
 })
+
+const cart = (text, x = 0.5) => ({ picture: "img/cart.svg", kind: "point", x, y: 0.5, of: [10, 10], text }), notes = text => ({ notes: { cart: text } }), round = async () => (await read("answers")).rounds[1]
+const save = async (seq, before, data) => { const r = await post(port, "/picks/sheet/answers", { round: 1, expectedSeq: before, seq, ...data }); assert.equal(r.status, 200, JSON.stringify(r.data)) }
+const sends = async seq => { const r = await post(port, "/picks/sheet/send", { round: 1, seq, mode: "steer", stamp: (await get("sheet/data")).stamp }); await server.pages.delivery.settled(); return r.data.delivery }
+const both = async (seq, before, data) => { await save(seq, before, data); assert.ok(await sends(seq)) }, earlier = async () => ((await round()).said ?? []).map(s => [s.seq, s.notes.cart ?? null, s.marks.map(m => m.text)])
+
+test("PL-27 a second comment on finished work doesn't take the first one's place, and the agent can record each", async () => {
+  const data = await get("sheet/data"), stamp = data.pictures["img/cart.svg"], print = data.looks.cart.print; assert.equal(data.keepsReplaced, true)
+  await both(10, 0, { ...notes("Make it calmer"), marks: { cart: [{ ...cart("This line"), stamp }] }, prints: { cart: print } })
+  await both(20, 10, { ...notes("And larger"), marks: { cart: [{ ...cart("That corner", 0.2), stamp }] }, prints: { cart: print } })
+  const rd = await round(); assert.deepEqual([rd.notes.cart, rd.marks.cart.map(m => [m.text, m.n]), rd.said.length, rd.said[0].question, rd.said[0].print], ["And larger", [["That corner", 1]], 1, "cart", print]); assert.deepEqual(await earlier(), [[10, "Make it calmer", ["This line"]]])
+  const [line] = (await get("_decisions")).decisions; assert.deepEqual([line.seq, line.lines.length, line.lines[0].words, "said" in line], [20, 1, ["Make it calmer", "This line", "And larger", "That corner"], false])
+  assert.deepEqual((await get("sheet/round/1?seq=20")).answers.said.length, 1); assert.equal((await told()).length, 2)
+  const first = await run(mine, root, "record", "sheet", "--seq=10"); assert.equal(first.code, 0, first.stderr)
+  assert.match(first.stdout, /revision 10\. A newer one, revision 20, comes in a message of its own/); assert.match(first.stdout, /The cart: a comment, sent .*, revision 10\. Reply to it\.\n {2}Note: Make it calmer\n {2}picture 1, point 1 .*: This line/); assert.match(first.stdout, /reply sheet --seq=10 <</); assert.doesNotMatch(first.stdout, /larger|corner|Still open/)
+  assert.match(first.stdout, /marks\/r1-cart-picture1-point1\.png/); for (const words of ["Make it calmer", "This line", "And larger", "That corner"]) assert.match(await fs.readFile(path.join(topic, "picks.md"), "utf8"), new RegExp(words))
+  const second = await run(mine, root, "record", "sheet", "--seq=20"); assert.equal(second.code, 0, second.stderr); assert.match(second.stdout, /Note: And larger/); assert.match(second.stdout, /marks\/r1-cart-picture1-comment2-point1\.png/); assert.doesNotMatch(second.stdout, /calmer|This line/)
+  const received = async seq => (await get(`sheet/round/1?seq=${seq}`)).received?.seq; assert.deepEqual([await received(10), await received(20)], [10, 20])
+  assert.notEqual((await run(mine, root, "record", "sheet", "--seq=15")).code, 0)
+})
+
+test("PL-28 the newest alone shows both, and the same words again are one more", async () => {
+  await both(10, 0, notes("First")); await both(20, 10, notes("Second")); await both(30, 20, { ...notes("First"), picks: { color: "a" } }); assert.deepEqual([(await round()).notes.cart, await earlier()], ["First", [[10, "First", []], [20, "Second", []]]])
+  const { stdout } = await run(mine, root, "record", "sheet", "--seq=30"); assert.match(stdout, /revision 10\. Reply to it\.\n {2}Note: First\n- The cart: a comment, sent .*, revision 20\. Reply to it\.\n {2}Note: Second\n- The cart: feedback on what was shown\n {2}Note: First/)
+  // Another answer takes them along, and adds nothing.
+  await both(40, 30, { ...notes("First"), picks: { color: "b" } }); assert.equal((await earlier()).length, 2)
+})
+
+test("PL-29 taking a comment back, adding to it and correcting a draft keep nothing behind", async () => {
+  const two = { marks: { cart: [cart("One"), cart("Two", 0.2)] } }
+  await both(10, 0, { ...notes("Calmer"), ...two }); await both(20, 10, { ...notes("Calmer"), marks: { cart: [...two.marks.cart, cart("Three", 0.8)] } }); assert.deepEqual(await earlier(), [], "one more spot")
+  await both(30, 20, { ...notes("Calmer"), marks: { cart: [cart("Two", 0.2)] } }); assert.deepEqual(await earlier(), [], "two spots taken back"); await both(40, 30, { picks: { color: "a" } }); assert.deepEqual([await earlier(), (await round()).notes.cart], [[], undefined], "all of it")
+  // Written, and written over before it went.
+  await save(50, 40, { ...notes("Dra"), picks: { color: "a" } }); await both(60, 50, { ...notes("Draft"), picks: { color: "a" } }); assert.deepEqual(await earlier(), [])
+  await save(70, 60, { picks: { color: "a" } }); await save(80, 70, { ...notes("Oth"), picks: { color: "a" } }); await both(90, 80, { ...notes("Other"), picks: { color: "a" } }); assert.deepEqual(await earlier(), [[60, "Draft", []]], "it is compared with the one that was sent, not with what was typed on the way")
+})
+
+test("PL-30 a comment that reached nobody is only corrected, and isn't shown to the agent with the one before it", async () => {
+  await both(10, 0, notes("First")); await save(20, 10, notes("Secret"))
+  // Nothing can be written beside the answer, so it doesn't go.
+  const state = path.join(loadProject(root).state, "requests/sheet/1"); await fs.chmod(state, 0o500); const failed = await sends(20).catch(() => null); await fs.chmod(state, 0o700); assert.ok(!failed)
+  assert.deepEqual([(await round()).notes.cart, await earlier()], ["Secret", [[10, "First", []]]], "what was tried is in the saved answer")
+  const { code, stdout, stderr } = await run(mine, root, "record", "sheet", "--seq=10"); assert.equal(code, 0, stderr); assert.match(stdout, /Note: First/); assert.doesNotMatch(stdout, /Secret|Wrote|20/); assert.doesNotMatch(await fs.readFile(path.join(topic, "picks.md"), "utf8").catch(() => ""), /Secret/)
+  await both(30, 20, notes("Third")); assert.deepEqual([(await round()).notes.cart, await earlier()], ["Third", [[10, "First", []]]])
+})
+
+test("PL-31 the page shows both, and a comment from before this was kept is kept from now on", async () => {
+  await both(10, 0, notes("First")); const file = path.join(topic, "answers.json"), all = await read("answers"); delete all.rounds[1].sentIn; await fs.writeFile(file, JSON.stringify(all))
+  await both(20, 10, notes("Second")); assert.deepEqual(await earlier(), [[10, "First", []]])
+  const { looked, before } = (await looks()).cart; assert.deepEqual([looked.how, !!before], ["comment", false]); assert.equal((await row()).look, 1)
+})

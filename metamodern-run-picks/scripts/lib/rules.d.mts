@@ -52,7 +52,7 @@ export type Round = {
   /** Questions whose words are only a comment, so they wait on. */
   keepOpen?: string[];
   /** Comments that were sent before this answer. The server writes it. */
-  said?: { question: string; seq?: number; at?: string; notes: Record<string, string>; marks: Mark[] }[];
+  said?: { question: string; seq?: number; at?: string; notes: Record<string, string>; marks: Mark[]; print?: string }[];
 };
 /** Someone looked at a finished thing: one tap, a comment, or it left the list with an answer or in the one clearing, which says nothing about whether they liked it, or they put it back by hand. */
 export type Looked = { print: string; at: string; how: "good" | "comment" | "answered" | "cleared" | "open"; was?: Looked | null };

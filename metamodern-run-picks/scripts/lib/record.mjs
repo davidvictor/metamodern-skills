@@ -42,14 +42,18 @@ function atomicWrite(file, contents) {
 export async function record(project, topic, { seq, log = true, reply } = {}) {
   const { id, home, dir } = topic, delivery = deliveryFor(project);
   const Q = readQuestions(dir), A = readAnswers(dir), R = Q.round ?? 1, rd = A.rounds?.[R];
-  const request = await delivery.requestInfo(id, Q, rd?.seq), words = reply === undefined ? null : shortWords(reply, 'The reply');
+  // An earlier comment on finished work has a message of its own, and can be recorded after a newer one took its place.
+  const older = rd && seq !== undefined && String(rd.seq) !== String(seq) ? Q.questions.filter(q => q.kind === 'look' && saidBefore(q, rd).some(s => String(s.seq) === String(seq))) : [], at = older.length ? Number(seq) : rd?.seq;
+  const request = await delivery.requestInfo(id, Q, at), words = reply === undefined ? null : shortWords(reply, 'The reply');
+  // A newer one that reached nobody yet is still private, so the record waits for it.
+  const hidden = older.length > 0 && !!request && !(await delivery.requestInfo(id, Q, rd.seq))?.delivery;
   if (request) {
     if (!rd || !request.delivery) throw Error('This round has not been submitted to this conversation. Draft picks are still private.');
     if (!await delivery.mine(id, R)) throw Error(`Only the conversation that asked (${request.name}) can record this submission.`);
     if (seq === undefined) throw Error('A connected round needs --seq=<the delivered revision>. Read that submission first.');
   }
   if (!rd) throw Error(`Nothing is saved for round ${R} yet.`);
-  if (seq !== undefined && String(rd.seq) !== String(seq)) throw Error(request?.detail === 'grouping' ? `${project.person} is still answering. Their newer answers arrive here in one message within two minutes, with this one in it. Wait for that message and record the revision it names.` : 'The saved revision has changed. Read the matching submission first.');
+  if (!older.length && seq !== undefined && String(rd.seq) !== String(seq)) throw Error(request?.detail === 'grouping' ? `${project.person} is still answering. Their newer answers arrive here in one message within two minutes, with this one in it. Wait for that message and record the revision it names.` : 'The saved revision has changed. Read the matching submission first.');
   for (const [round, saved] of Object.entries(A.rounds ?? {})) {
     const problem = comparisonProblem(Q, saved, { historical: Number(round) < R });
     if (problem) throw Error(`Round ${round}. ${problem}`);
@@ -61,14 +65,16 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   const cuts = [], marksDir = path.join(home, 'working/marks'), shownFile = path.join(project.state, 'shown', `${id}.${R}`);
   // Without a conversation there is no receipt, so a small note says what the last record showed.
   const shownTo = request ? await delivery.recordedBefore(id, R, rd.seq) : existsSync(shownFile) ? Number(readFileSync(shownFile, 'utf8')) || 0 : 0;
-  console.log(`${Q.title} · round ${R} · last saved ${when(rd.savedAt)}`);
-  for (const q of Q.questions) {
+  console.log(`${Q.title} · round ${R} · ${older.length ? `revision ${at}${hidden ? '' : `. A newer one, revision ${rd.seq}, comes in a message of its own. Record that one too`}` : `last saved ${when(rd.savedAt)}`}`);
+  for (const q of older.length ? older : Q.questions) {
     // Comments sent before this answer that no earlier record showed, such as ones that came in the same message.
-    const came = saidBefore(q, rd).filter(s => !(s.seq <= shownTo));
+    const sent = saidBefore(q, rd), came = sent.filter(s => (older.length ? s.seq === at : !(s.seq <= shownTo)));
     if (!answered(q, rd) && !onlyComment(q, rd) && !came.length) continue;
     const before = marksBefore(q.id, rd), every = [...before, ...marksOf(rd, q.id)].filter(m => !m.stale);
+    // Each comment on finished work starts at 1 again, so the ones after the first have their own names.
+    const nth = m => { const i = sent.findIndex(s => s.marks?.includes(m)), n = (i < 0 ? sent.length : i) + 1; return q.kind === 'look' && n > 1 ? '-comment' + n : ''; };
     // A name belongs to one picture, also when an option gets another file.
-    const plain = m => `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}`, alike = m => every.filter(x => plain(x) === plain(m));
+    const plain = m => `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}${nth(m)}`, alike = m => every.filter(x => plain(x) === plain(m));
     const named = m => { const version = versionNumber(m, alike(m)), whole = plain(m) + (version > 1 ? '-v' + version : ''); return { whole, base: `${whole}-${m.kind}${m.n}` }; };
     const show = (m, pad = '  ') => {
       if (m.stale) { console.log(`${pad}${markPlace(q, m)}: ${indent(m.text, pad + '  ')}\n${pad}  ${STALE}`); return; }
@@ -94,7 +100,8 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     }
     // The whole picture has every number on it, also the ones from before, as long as it's still that picture.
     const shown = new Set(came.flatMap(s => s.marks ?? []));
-    for (const m of before) if (!m.stale && !shown.has(m) && pictureStamp(path.join(home, m.picture)) === m.stamp && marksOf(rd, q.id).some(x => sameVersion(x, m))) {
+    if (older.length) continue;
+    for (const m of q.kind === 'look' ? [] : before) if (!m.stale && !shown.has(m) && pictureStamp(path.join(home, m.picture)) === m.stamp && marksOf(rd, q.id).some(x => sameVersion(x, m))) {
       const { whole, base } = named(m);
       cuts.push({ picture: m.picture, whole: whole + '-all', base, mark: m });
     }
@@ -105,17 +112,18 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     for (const c of optionNotes(q, rd)) console.log(`  Note on ${letter(q, c.v)}: ${indent(c.text, '    ')}`);
     for (const m of marksOf(rd, q.id)) show(m);
   }
-  for (const [key, note] of Object.entries(rd.notes ?? {})) if (!byId.has(key.split(':')[0])) console.log(`- ${fieldName(key)}: ${indent(note, '  ')}`);
-  for (const h of Q.heard ?? []) if (rd.notWhatIMeant?.includes(h.id)) console.log(`- NOT WHAT I MEANT, ${h.id}. Read this first.\n  Said: ${indent(h.said, '    ')}\n  What changed: ${indent(h.did, '    ')}`);
+  const tell = older.length ? () => {} : line => console.log(line);
+  for (const [key, note] of Object.entries(rd.notes ?? {})) if (!byId.has(key.split(':')[0])) tell(`- ${fieldName(key)}: ${indent(note, '  ')}`);
+  for (const h of Q.heard ?? []) if (rd.notWhatIMeant?.includes(h.id)) tell(`- NOT WHAT I MEANT, ${h.id}. Read this first.\n  Said: ${indent(h.said, '    ')}\n  What changed: ${indent(h.did, '    ')}`);
   // Only what they liked as it is now. A picture replaced since then still waits for a look.
   const good = new Set();
   for (const q of Q.questions) if (q.kind === 'look' && A.looked?.[q.id]?.how === 'good' && samePrint(A.looked[q.id].print, await printOf(home, q))) good.add(q.id);
   const fine = Q.questions.filter(q => (q.round ?? 1) === R && good.has(q.id));
-  if (fine.length) console.log('Looks good, which is a look and never a go: ' + fine.map(q => q.title).join(' · '));
+  if (fine.length) tell('Looks good, which is a look and never a go: ' + fine.map(q => q.title).join(' · '));
   const waiting = openQuestions(Q, A);
   const canceled = Q.questions.filter(q => canceledAt(A, q.id));
-  if (waiting.length) console.log('Still open: ' + waiting.map(q => q.title).join(' · '));
-  if (canceled.length) console.log(`Canceled by ${project.person}. Don't wait for these or ask them again: ` + canceled.map(q => q.title).join(' · '));
+  if (waiting.length) tell('Still open: ' + waiting.map(q => q.title).join(' · '));
+  if (canceled.length) tell(`Canceled by ${project.person}. Don't wait for these or ask them again: ` + canceled.map(q => q.title).join(' · '));
 
   // ---------- The record ----------
   const heading = `# ${Q.title}: picks\n\nWhat ${project.person} answered on the picks page \`${id}\`, newest round first. Written from the saved answers by the metamodern-run-picks skill. A pick sets direction. It doesn't approve a release.`;
@@ -127,7 +135,7 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
       const d = q.kind === 'look' ? '' : describe(q, saved), marks = marksOf(saved, q.id), note = saved.notes?.[q.id];
       if (d) out.push(`- **${q.title}:** ${d}${(q.round ?? 1) < r ? ' (changed from an earlier round)' : ''}`);
       else if ((q.round ?? 1) === r && q.kind !== 'look' && !q.replacedBy) out.push(`- **${q.title}:** ${canceledAt(A, q.id) ? 'canceled' : 'not answered'}`);
-      else if (note || marks.length || optionNotes(q, saved).length) out.push(`- **${q.title}:**${liked(q, r) ? ' looks good' : ''}`);
+      else if (note || marks.length || optionNotes(q, saved).length || (q.kind === 'look' && saidBefore(q, saved).length)) out.push(`- **${q.title}:**${liked(q, r) ? ' looks good' : ''}`);
       else if (liked(q, r)) out.push(`- **${q.title}:** looks good`);
       for (const v of saved.explore?.[q.id] ?? []) out.push(`  - ${isLetter(v) ? v.toUpperCase() : v} · ${nameOf(q, v)}`);
       if (note) out.push(`  - Note: ${indent(note, '    ')}`);
@@ -181,12 +189,13 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     await exclusive(dir, () => {
       if (!isDeepStrictEqual(readQuestions(dir), Q) || !isDeepStrictEqual(readAnswers(dir), A)) throw Error('The questions or answers changed while recording. Read them again first.');
       if (pending) for (const name of readdirSync(pending)) renameSync(path.join(pending, name), path.join(marksDir, name));
-      writeRecord();
+      if (!hidden) writeRecord();
     });
   } finally { if (pending) rmSync(pending, { recursive: true, force: true }); }
   if (!request && (rd.keepOpen?.length || rd.said?.length)) { mkdirSync(path.dirname(shownFile), { recursive: true, mode: 0o700 }); atomicWrite(shownFile, String(rd.seq)); }
-  console.log('Wrote ' + path.relative(project.root, file));
+  if (!hidden) console.log('Wrote ' + path.relative(project.root, file));
 
+  if (older.length) log = false;
   if (log && project.log?.endsWith('.mjs')) {
     // The project keeps its own decision log. It gets what was answered, and says what it did.
     const answers = Q.questions.filter(q => q.kind !== 'look' && answered(q, rd)).map(q => ({ title: q.title, answer: describe(q, rd) }));
@@ -201,15 +210,15 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   }
   let said = null;
   if (request) {
-    const told = await delivery.markRecorded(id, R, rd.seq).then(() => true, () => console.warn('The record was written. The page could not be told.'));
-    if (told) try { said = (words ? await delivery.say(id, { reply: words }, rd.seq) : await delivery.receivedOf(id, R, rd.seq))?.reply ?? null; }
+    const told = await delivery.markRecorded(id, R, at).then(() => true, () => console.warn('The record was written. The page could not be told.'));
+    if (told) try { said = (words ? await delivery.say(id, { reply: words }, at) : await delivery.receivedOf(id, R, at))?.reply ?? null; }
     catch (error) { console.warn(`The answer is recorded, so don't record it again. Only your words weren't saved: ${error.message}`); }
   }
   // Once for each, and never for the one just recorded. It comes along with something they do anyway, so it wakes nobody.
-  const open = request ? await delivery.unclosed({ but: { id, round: R, seq: rd.seq } }).catch(() => []) : [];
+  const open = request ? await delivery.unclosed({ but: { id, round: R, seq: at } }).catch(() => []) : [];
   if (open.length) console.log(`\nYou recorded ${open.length === 1 ? 'this answer' : 'these answers'} earlier and never told ${project.person} what came of ${open.length === 1 ? 'it' : 'them'}. This is the only reminder. `
     + `If it's done, say what you did in one sentence. If not, go on and say it then.\n${open.map(one => `\n- ${one.id}, round ${one.round}, revision ${one.seq}, recorded ${when(one.at)}:\n${sayCommand(one.id, ` --seq=${one.seq} --did`)}`).join('\n')}`);
   // The last line, because every agent reads that one.
   console.log(said ? `\nSaved for ${project.person}: "${said.text}"\nNow say the same in this conversation, before you start.`
-    : `${request ? `\nTo save your words with this answer, put them in place of the dots:\n${sayCommand(id)}\n` : ''}\nNow tell ${project.person} in one or two sentences what you understood and what happens next, before you start.${request ? ' Save the same words with the command above.' : ''}`);
+    : `${request ? `\nTo save your words with this answer, put them in place of the dots:\n${sayCommand(id, older.length ? ` --seq=${at}` : '')}\n` : ''}\nNow tell ${project.person} in one or two sentences what you understood and what happens next, before you start.${request ? ' Save the same words with the command above.' : ''}`);
 }
