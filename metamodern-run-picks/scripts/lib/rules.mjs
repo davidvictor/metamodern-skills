@@ -52,10 +52,11 @@ const versionOf = m => JSON.stringify([m.picture, m.stamp ?? '', m.of ?? null]);
 /** What makes a mark the same comment, whatever its number. With the picture it was made on: the same words in the same place on a new picture are a new comment. */
 const sameMark = m => JSON.stringify([m.picture, m.stamp, m.of, m.kind, m.x, m.y, m.w, m.h, m.text]);
 const sameSpot = m => JSON.stringify([m.kind, m.x, m.y, m.w, m.h, m.text]);
-/** Finds a mark among the ones sent on its question, or nothing. One that comes back after its picture changed doesn't say which picture it was on, or has another name for it, so its place and words tell. */
+/** Finds a mark among the ones sent on its question, or nothing. One that comes back after its picture changed doesn't say which picture it was on, or has another name for it, so its place and words tell.
+ * The same words in the same place on two options are two comments, so it never stands for one on another option. */
 const sentAmong = before => {
-  const exact = new Map(before.map(m => [sameMark(m), m])), spots = new Map(before.map(m => [sameSpot(m), m]));
-  return m => exact.get(sameMark(m)) ?? (m.stale ? spots.get(sameSpot(m)) : undefined);
+  const exact = new Map(before.map(m => [sameMark(m), m])), fits = (b, m) => sameSpot(b) === sameSpot(m) && (b.picture === m.picture || !m.option || !b.option || b.option === m.option);
+  return m => exact.get(sameMark(m)) ?? (m.stale ? before.find(b => fits(b, m)) : undefined);
 };
 /** The marks sent before on a question, in the order they were sent. */
 export const marksBefore = (id, rd) => (rd?.said ?? []).filter(s => s.question === id).flatMap(s => s.marks ?? []);

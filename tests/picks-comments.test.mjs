@@ -193,4 +193,6 @@ test("PC-14 a comment that went out isn't sent again when its picture has change
   }
   // Other words there, or the same words somewhere else, are new.
   await answer(40, 30, { marks: { color: [late(on, "img/a.svg"), late({ ...on, text: "And this" }, "img/a.svg"), late({ ...on, x: 0.6 }, "img/a.svg")] } }); assert.deepEqual((await round()).marks.color.map(m => [m.text, m.x]), [["And this", 0.5], ["This corner", 0.6]])
+  // The same words in the same place on another option are another comment, also beside the one that was sent.
+  await answer(50, 40, { marks: { color: [late(on, "img/a.svg"), late(on, "img/b.svg")] } }); assert.deepEqual((await round()).marks.color.map(m => [m.text, m.option, m.n]), [["This corner", "b", 1]])
 })
