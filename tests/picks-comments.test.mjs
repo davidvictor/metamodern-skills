@@ -168,8 +168,10 @@ test("PC-12 a spot on a picture that changed keeps its words, and nothing is mad
   const { stdout } = await run(env, root, "record", "sheet", "--seq=11"), record = await fs.readFile(path.join(topic, "picks.md"), "utf8")
   for (const text of [stdout, record]) { assert.equal(text.split(line).length, 4, text); assert.match(text, /a picture that was here before, point 1 at 25% across, 50% down: On the old one\n/); assert.ok(text.includes(`: Move this up\n    ${line}\n`), text) }
   assert.equal(stdout.split("Cut-outs: ").length, 2); assert.match(stdout, /: As it is now\n {4}Cut-outs: working\/marks\/r1-shown-picture1-point3\.png/); assert.doesNotMatch(stdout, /Careful/)
+  // Any name is only a name.
+  await answer(15, 11, { marks: { shown: ["__proto__", "constructor", "constructor"].map(picture => spot("Odd", { picture })) } }); assert.deepEqual((await round()).marks.shown.map(m => m.n), [1, 1, 2])
   // Without a spot, or on the picture as it is, there is no such line. An ordinary spot still needs its picture.
-  await answer(20, 11, { notes: { shown: "Nice" }, prints: { shown: old } }); await sendIt(20); assert.doesNotMatch((await run(env, root, "record", "sheet", "--seq=20")).stdout, /spot may be/)
+  await answer(20, 15, { notes: { shown: "Nice" }, prints: { shown: old } }); await sendIt(20); assert.doesNotMatch((await run(env, root, "record", "sheet", "--seq=20")).stdout, /spot may be/)
   assert.equal((await answer(30, 20, { marks: { shown: [{ ...mark("No picture"), picture: "img/gone.svg" }] } })).status, 409)
 })
 

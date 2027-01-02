@@ -246,7 +246,7 @@ export function clean(set, body) {
   for (const [id, list] of Object.entries(object(body.marks))) {
     const q = byId.get(id);
     if (!q || !Array.isArray(list)) continue;
-    const pictures = picturesOf(q), out = [], seen = {};
+    const pictures = picturesOf(q), out = [], seen = Object.create(null);
     for (const m of list.slice(0, 200)) {
       // An app says that the picture changed after someone put this on it. Its words always count, also when that picture is gone. Nothing here can say which picture it was, so it has no size, pixels or version.
       const stale = m?.stale === true && typeof m.picture === 'string' && m.picture !== '' && m.picture.length <= 400;
