@@ -271,6 +271,7 @@ export function setNote(id: string, text: string) {
   wroteOn(id);
   changed(true);
 }
+const commentsIn = (rd?: Round): Record<string, Mark[]> => Object.fromEntries((rd?.keepOpen ?? []).map(id => [id, rd?.marks?.[id] ?? []]));
 /** The marks that were sent on a question before this answer, as comments. */
 export const marksSent = (id: string): Mark[] => [...marksBefore(id, S.A?.rounds?.[S.R]), ...(S.commented[id] ?? [])];
 /** A question's marks, all its pictures at once. Numbers follow the order made on each picture and close up after a delete. */
@@ -370,6 +371,8 @@ async function sendSaved(seq: number, mode: SendMode) {
     if (!response.ok || !result.delivery) throw Error("No receipt");
     // Finished work that went with the answer stays where it is on this visit, with Put back.
     for (const id of waiting) S.tapped.add(id);
+    // A comment that was saved before and has gone out now keeps its number.
+    if (S.A.rounds?.[S.R]?.seq === seq) S.commented = commentsIn(S.A.rounds[S.R]);
     if (seq === lastSeq && S.recipient) S.recipient = { ...S.recipient, delivery: result.delivery, detail: undefined };
   } catch {
     S.sendError = "Your picks are saved, but couldn’t be sent. Try again, or copy them from the menu.";
@@ -453,8 +456,7 @@ export function load(first: boolean): Promise<void> {
     S.hiddenSettled = d.settledCount ?? 0;
     S.history = full ? "loaded" : "idle";
     S.recipient = d.recipient ?? null; S.received = d.received ?? null;
-    const went = !S.recipient || !!S.recipient.delivery;
-    S.commented = Object.fromEntries((went ? S.A.rounds?.[S.R]?.keepOpen ?? [] : []).map(id => [id, S.A.rounds?.[S.R]?.marks?.[id] ?? []]));
+    S.commented = !S.recipient || S.recipient.delivery ? commentsIn(S.A.rounds?.[S.R]) : {};
     S.sendError = "";
     const server = S.A.rounds?.[S.R];
     S.cur = fromRound(server); S.wrote = {};

@@ -13,7 +13,7 @@ import { logDecision } from './log.mjs';
 import { printOf, samePrint } from './looks.mjs';
 import { drawCuts } from './marks.mjs';
 import { pictureStamp } from './routes.mjs';
-import { answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksBefore, marksOf, nameOf, onlyComment, openQuestions, optionNotes, saidBefore, sameVersion, versionNumber } from './rules.mjs';
+import { STALE, answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksBefore, marksOf, nameOf, onlyComment, openQuestions, optionNotes, saidBefore, sameVersion, versionNumber } from './rules.mjs';
 
 const LIMIT = 128 * 1024;
 const indent = (text, pad) => String(text).replace(/\n/g, '\n' + pad);
@@ -66,11 +66,12 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     // Comments sent before this answer that no earlier record showed, such as ones that came in the same message.
     const came = saidBefore(q, rd).filter(s => !(s.seq <= shownTo));
     if (!answered(q, rd) && !onlyComment(q, rd) && !came.length) continue;
-    const before = marksBefore(q.id, rd), every = [...before, ...marksOf(rd, q.id)];
+    const before = marksBefore(q.id, rd), every = [...before, ...marksOf(rd, q.id)].filter(m => !m.stale);
     // A name belongs to one picture, also when an option gets another file.
     const plain = m => `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}`, alike = m => every.filter(x => plain(x) === plain(m));
     const named = m => { const version = versionNumber(m, alike(m)), whole = plain(m) + (version > 1 ? '-v' + version : ''); return { whole, base: `${whole}-${m.kind}${m.n}` }; };
     const show = (m, pad = '  ') => {
+      if (m.stale) { console.log(`${pad}${markPlace(q, m)}: ${indent(m.text, pad + '  ')}\n${pad}  ${STALE}`); return; }
       const { whole, base } = named(m);
       const px = m.kind === 'area' ? `pixels ${m.px.slice(0, 2).join(', ')} to ${m.px.slice(2).join(', ')}` : `pixel ${m.px.join(', ')}`;
       const now = pictureStamp(path.join(home, m.picture)), piece = pieceUnder(home, m);
@@ -93,7 +94,7 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     }
     // The whole picture has every number on it, also the ones from before, as long as it's still that picture.
     const shown = new Set(came.flatMap(s => s.marks ?? []));
-    for (const m of before) if (!shown.has(m) && pictureStamp(path.join(home, m.picture)) === m.stamp && marksOf(rd, q.id).some(x => sameVersion(x, m))) {
+    for (const m of before) if (!m.stale && !shown.has(m) && pictureStamp(path.join(home, m.picture)) === m.stamp && marksOf(rd, q.id).some(x => sameVersion(x, m))) {
       const { whole, base } = named(m);
       cuts.push({ picture: m.picture, whole: whole + '-all', base, mark: m });
     }
@@ -131,8 +132,8 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
       for (const v of saved.explore?.[q.id] ?? []) out.push(`  - ${isLetter(v) ? v.toUpperCase() : v} · ${nameOf(q, v)}`);
       if (note) out.push(`  - Note: ${indent(note, '    ')}`);
       for (const c of optionNotes(q, saved)) out.push(`  - Note on ${letter(q, c.v)}: ${indent(c.text, '    ')}`);
-      for (const m of marks) out.push(`  - ${markPlace(q, m)}: ${indent(m.text, '    ')}`);
-      for (const s of saidBefore(q, saved)) for (const [text, where] of [...Object.entries(s.notes ?? {}).map(([key, text]) => [text, key === q.id ? '' : ' on ' + letter(q, key.slice(q.id.length + 1))]), ...(s.marks ?? []).map(m => [m.text, ', ' + markPlace(q, m)])]) out.push(`  - Comment${where}, sent ${when(s.at)}: ${indent(text, '    ')}`);
+      for (const m of marks) out.push(`  - ${markPlace(q, m)}: ${indent(m.text, '    ')}${m.stale ? '\n    ' + STALE : ''}`);
+      for (const s of saidBefore(q, saved)) for (const [text, where, stale] of [...Object.entries(s.notes ?? {}).map(([key, text]) => [text, key === q.id ? '' : ' on ' + letter(q, key.slice(q.id.length + 1))]), ...(s.marks ?? []).map(m => [m.text, ', ' + markPlace(q, m), m.stale])]) out.push(`  - Comment${where}, sent ${when(s.at)}: ${indent(text, '    ')}${stale ? '\n    ' + STALE : ''}`);
     }
     for (const [key, note] of Object.entries(saved.notes ?? {})) if (!byId.has(key.split(':')[0])) out.push(`- **${fieldName(key)}:** ${indent(note, '  ')}`);
     if (r === R) for (const h of Q.heard ?? []) if (saved.notWhatIMeant?.includes(h.id)) out.push(`- **Not what I meant:** ${h.said} (${h.id})`);

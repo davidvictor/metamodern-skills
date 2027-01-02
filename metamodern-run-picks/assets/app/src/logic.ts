@@ -1,5 +1,5 @@
 /* What the page works out for itself. What counts as an answer, and how one reads, comes from the server's own rules. */
-import { answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
+import { STALE, answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
 export { answered, canceledAt, canceledStamp, lookedStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, openQuestions, opts, sourceLink, step, triedOn, whereOf } from "../../../scripts/lib/rules.mjs";
@@ -121,7 +121,7 @@ export class SetView {
       const b = this.band(q);
       if (b !== "open" && b !== "changing") continue;
       const note = this.cur.notes[q.id];
-      const marks = marksOf(this.cur, q.id).map(m => "  " + markPlace(q, m) + ": " + ind(m.text, "    "));
+      const marks = marksOf(this.cur, q.id).map(m => "  " + markPlace(q, m) + ": " + ind(m.text, "    ") + (m.stale ? "\n    " + STALE : ""));
       if (q.kind === "look") { if (note) lines.push("- " + q.title + ", note: " + ind(note, "  ")); else if (marks.length) lines.push("- " + q.title + ", notes on the pictures:"); lines.push(...marks); continue; }
       const d = describe(q, this.cur);
       lines.push("- " + q.title + ": " + (d || "not answered yet") + (b === "changing" ? " (changed from round " + this.earlier(q)!.round + ")" : ""));

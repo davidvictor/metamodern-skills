@@ -149,7 +149,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
   ];
   const open = (trigger: HTMLButtonElement, key: string, focus?: Mark) => onOpen({ trigger, shots, start: Math.max(0, shots.findIndex(s => s.key === key)), title: q.title, q, focus });
   const marks = marksOf(c, q.id);
-  const on = (img: string) => marks.filter(m => m.picture === img);
+  const on = (img: string) => marks.filter(m => m.picture === img && !m.stale);
   const keyOf = (m: Mark) => { const s = shots.find(s => s.img === m.picture && (m.option == null ? s.option == null : s.option === m.option)) ?? shots.find(s => s.img === m.picture); return s?.key ?? ""; };
   const tag = band === "changing" ? "Changing" : (q.round || 1) === S.R ? "New" : "Still open";
   const e = band === "changing" ? v.earlier(q) : null;
@@ -190,7 +190,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
       </ToggleGroup>
     </div>}
     {!!marks.length && <div className="marknotes" aria-label="Your notes on the pictures">
-      {marks.map((m, i) => <button type="button" key={i} className="marknote" data-marknote={m.option ?? m.picture} data-n={m.n} onClick={e => open(e.currentTarget, keyOf(m), m)}>
+      {marks.map((m, i) => m.stale ? <span key={i} className="done-n" data-stale>{m.text} · Picture changed</span> : <button type="button" key={i} className="marknote" data-marknote={m.option ?? m.picture} data-n={m.n} onClick={e => open(e.currentTarget, keyOf(m), m)}>
         <span className="pin st sm">{m.n}</span>
         <span className="marknote-w">on {whereOf(q, m)}</span><span className="muted" aria-hidden>·</span>
         <span className="marknote-t">{m.text}</span>

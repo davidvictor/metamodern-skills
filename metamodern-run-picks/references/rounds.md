@@ -102,6 +102,7 @@ An app can send words without an answer, for example to ask something first. It 
 - It is refused with `409` when the question also has an answer, has no new words, or is a look.
 - **Points on a picture are numbered on.** After two comments on a picture, the first point in the answer is point 3, in the message, the record, the cut-outs and on the page. `n` is always set here, never taken from an app. A new version of the picture starts at 1, and its cut-outs have `-v2` in their names. `/data` says `numbersOn: true`.
 - `picks record` also shows the comments that came before the answer and that no earlier record showed.
+- **A spot on a picture that changed since** comes from an app with `stale: true`, and `/data` says `staleMarks: true`. Its words count, also when that picture is gone. It's saved without `px`, `of` and `stamp`, gets no cut-out, and the record says that the spot may be somewhere else. Go by the words.
 
 ### Looks good
 
