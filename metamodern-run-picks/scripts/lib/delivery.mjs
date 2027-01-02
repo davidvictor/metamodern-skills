@@ -170,7 +170,7 @@ export function deliveryFor(project) {
     const was = before ? (await read(path.join(folder(id, round), before + '.json')).catch(() => null))?.answers : null;
     // A comment that was sent isn't in the next answer any more. That is nothing new.
     return [...[...set.questions, ...(set.noteFields ?? [])].map(item => item.id).filter(key => words(saved, key) !== words(was?.keepOpen?.includes(key) ? null : was, key)),
-      ...(set.heard ?? []).map(h => h.id).filter(key => !!saved?.notWhatIMeant?.includes(key) !== !!was?.notWhatIMeant?.includes(key))];
+      ...(set.heard ?? []).map(h => h.id).filter(key => !!saved?.notWhatIMeant?.includes(key) !== !!was?.notWhatIMeant?.includes(key)).map(key => 'heard:' + key)];
   }
   /** Puts everything that waits in a round into one message, in the newest revision's name, and claims it. A stop at any point loses nothing and tells nothing
    * twice: the newest one's note names the others before they let go of their own, and the next try goes on from there. */
@@ -525,6 +525,8 @@ export function deliveryFor(project) {
     if (held.length) await exclusive(dir, async () => { for (const one of await older()) { await mark(path.join(dir, String(one.seq))); await unlink(groupFile(id, round, one.seq)); } });
   }
 
+  /** The newest revision of a round that was recorded before this one, or 0. Its record showed everything up to there. */
+  const recordedBefore = async (id, round, seq) => Math.max(0, ...(await readdir(folder(id, round)).catch(() => [])).map(name => Number(/^(\d+)\.recorded\.json$/.exec(name)?.[1] ?? 0)).filter(n => n < seq));
   /** What this conversation recorded in this project and never said the end of, oldest first. Each is given once. Only what was recorded since Picks asks for it, and
    * only the last answer of a round, because the ones before it are part of it. One from the last two hours may still be under way. */
   async function unclosed({ but, most = 5, clock = Date.now() } = {}) {
@@ -608,7 +610,7 @@ export function deliveryFor(project) {
     return receivedOf(id, one.round, one.seq);
   }
 
-  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, peek, owned, where, sweep, settled, markRecorded, receivedOf, receiptsOf, unclosed, say };
+  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, peek, owned, where, sweep, settled, markRecorded, receivedOf, receiptsOf, recordedBefore, unclosed, say };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */

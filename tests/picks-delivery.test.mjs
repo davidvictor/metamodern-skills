@@ -864,10 +864,11 @@ test("PD-44 a reply shows with the one question its send was about, and with non
   // "Not what I meant" beside an answer, also on something with the same name as the question. The reply may be about that.
   const set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")); await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify({ ...set, heard: [{ id: "h1", said: "Blue", did: "Made it blue" }, { id: "third", said: "Big", did: "Made it big" }] }))
   const aboutOf = async seq => JSON.parse(await fs.readFile(path.join(loadProject(root).state, `requests/homepage-hero/1/${seq}.json`), "utf8")).about
-  await answer(20, 14, { picks: { opening: "b", third: "b" }, notes: { second: "Hm" }, notWhatIMeant: ["h1"] }, {}); await recorded(20, "Not blue then."); assert.deepEqual([await aboutOf(20), await receipts(20)], [["third", "h1"], [["second", 14, null]]])
-  await answer(21, 20, { picks: { opening: "b", third: "a" }, notes: { second: "Hm" }, notWhatIMeant: ["h1", "third"] }, {}); await recorded(21, "Smaller."); assert.deepEqual([await aboutOf(21), await receipts(21)], [["third", "third"], [["second", 14, null]]])
+  await answer(20, 14, { picks: { opening: "b", third: "b" }, notes: { second: "Hm" }, notWhatIMeant: ["h1"] }, {}); await recorded(20, "Not blue then."); assert.deepEqual([await aboutOf(20), await receipts(20)], [["third", "heard:h1"], [["second", 14, null]]])
+  await answer(21, 20, { picks: { opening: "b", third: "a" }, notes: { second: "Hm" }, notWhatIMeant: ["h1", "third"] }, {}); await recorded(21, "Smaller."); assert.deepEqual([await aboutOf(21), await receipts(21)], [["third", "heard:third"], [["second", 14, null]]])
+  await answer(22, 21, { picks: { opening: "b", third: "a" }, notes: { second: "Hm" }, notWhatIMeant: ["h1"] }, {}); await recorded(22, "Fine then."); assert.deepEqual([await aboutOf(22), await receipts(22)], [["heard:third"], [["second", 14, null]]], "a correction alone is never the question's")
   // Other settings of a prototype are another answer, also with the same pick.
-  const now = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")), tried = bounce => ({ third: { hash: "x", choices: { a: { knobs: { bounce } } } } }), said = { picks: { opening: "b", third: "a" }, notes: { second: "Hm" }, notWhatIMeant: ["h1", "third"] }
+  const now = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")), tried = bounce => ({ third: { hash: "x", choices: { a: { knobs: { bounce } } } } }), said = { picks: { opening: "b", third: "a" }, notes: { second: "Hm" }, notWhatIMeant: ["h1"] }
   for (const [seq, more] of [[30, { tried: tried(0.35) }], [31, { tried: tried(0.5), picks: { ...said.picks, opening: "a" } }]]) await server.pages.delivery.deliver("homepage-hero", now, { ...said, ...more, seq }, "steer")
   assert.deepEqual([await aboutOf(30), await aboutOf(31)], [["third"], ["opening", "third"]])
 })

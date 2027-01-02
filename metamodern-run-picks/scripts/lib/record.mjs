@@ -13,7 +13,7 @@ import { logDecision } from './log.mjs';
 import { printOf, samePrint } from './looks.mjs';
 import { drawCuts } from './marks.mjs';
 import { pictureStamp } from './routes.mjs';
-import { answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksOf, nameOf, onlyComment, openQuestions, optionNotes, saidBefore } from './rules.mjs';
+import { answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksBefore, marksOf, nameOf, onlyComment, openQuestions, optionNotes, saidBefore, versionNumber } from './rules.mjs';
 
 const LIMIT = 128 * 1024;
 const indent = (text, pad) => String(text).replace(/\n/g, '\n' + pad);
@@ -58,24 +58,40 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   const fieldName = key => (Q.noteFields ?? []).find(f => f.id === key)?.short ?? key;
 
   // ---------- This round, for the agent ----------
-  const cuts = [];
+  const cuts = [], shownTo = request ? await delivery.recordedBefore(id, R, rd.seq) : 0;
   console.log(`${Q.title} · round ${R} · last saved ${when(rd.savedAt)}`);
   for (const q of Q.questions) {
+    // Comments sent before this answer that no earlier record showed, such as ones that came in the same message.
+    const came = saidBefore(q, rd).filter(s => !(s.seq <= shownTo));
+    if (!answered(q, rd) && !onlyComment(q, rd) && !came.length) continue;
+    const before = marksBefore(q.id, rd), every = [...before, ...marksOf(rd, q.id)];
+    const show = (m, pad = '  ') => {
+      const version = versionNumber(m, every), whole = `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}${version > 1 ? '-v' + version : ''}`, base = `${whole}-${m.kind}${m.n}`;
+      const px = m.kind === 'area' ? `pixels ${m.px.slice(0, 2).join(', ')} to ${m.px.slice(2).join(', ')}` : `pixel ${m.px.join(', ')}`;
+      const now = pictureStamp(path.join(home, m.picture)), piece = pieceUnder(home, m);
+      console.log(`${pad}${markPlace(q, m)} (${px} of ${m.of.join(' by ')}): ${indent(m.text, pad + '  ')}`);
+      console.log(`${pad}  Cut-outs: working/marks/${base}.png and ${base}-clean.png. The whole: ${whole}-all.png`);
+      if (piece) console.log(`${pad}  Part under it: ${piece}`);
+      if (!now || (m.stamp && now !== m.stamp)) console.log(`${pad}  Careful: ${now ? 'the picture changed after this comment was made' : 'the picture is gone'}. Look at the cut-out before acting on it.`);
+      cuts.push({ picture: m.picture, whole: whole + '-all', base, mark: m });
+    };
+    for (const s of came) {
+      console.log(`- ${q.title}: a comment, sent ${when(s.at)}${s.seq ? `, revision ${s.seq}` : ''}. Reply to it.`);
+      for (const [key, text] of Object.entries(s.notes ?? {})) console.log(`  Note${key === q.id ? '' : ' on ' + letter(q, key.slice(q.id.length + 1))}: ${indent(text, '    ')}`);
+      for (const m of s.marks ?? []) show(m);
+    }
+    // The whole picture has every number on it, also the ones from before, as long as it's still that picture.
+    const shown = new Set(came.flatMap(s => s.marks ?? []));
+    for (const m of before) if (!shown.has(m) && pictureStamp(path.join(home, m.picture)) === m.stamp && marksOf(rd, q.id).some(x => x.picture === m.picture && x.stamp === m.stamp && String(x.of) === String(m.of))) {
+      const version = versionNumber(m, every), whole = `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}${version > 1 ? '-v' + version : ''}`;
+      cuts.push({ picture: m.picture, whole: whole + '-all', base: `${whole}-${m.kind}${m.n}`, mark: m });
+    }
     if (!answered(q, rd) && !onlyComment(q, rd)) continue;
     console.log(`- ${q.title}: ${q.kind === 'look' ? 'feedback on what was shown' : describe(q, rd)}`);
     if (onlyComment(q, rd)) console.log('  Reply to this. It answers nothing, so the question stays open, and you still wait for the answer.');
     if (rd.notes?.[q.id]) console.log(`  Note: ${indent(rd.notes[q.id], '    ')}`);
     for (const c of optionNotes(q, rd)) console.log(`  Note on ${letter(q, c.v)}: ${indent(c.text, '    ')}`);
-    for (const m of marksOf(rd, q.id)) {
-      const whole = `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}`, base = `${whole}-${m.kind}${m.n}`;
-      const px = m.kind === 'area' ? `pixels ${m.px.slice(0, 2).join(', ')} to ${m.px.slice(2).join(', ')}` : `pixel ${m.px.join(', ')}`;
-      const now = pictureStamp(path.join(home, m.picture)), piece = pieceUnder(home, m);
-      console.log(`  ${markPlace(q, m)} (${px} of ${m.of.join(' by ')}): ${indent(m.text, '    ')}`);
-      console.log(`    Cut-outs: working/marks/${base}.png and ${base}-clean.png. The whole: ${whole}-all.png`);
-      if (piece) console.log(`    Part under it: ${piece}`);
-      if (!now || (m.stamp && now !== m.stamp)) console.log(`    Careful: ${now ? 'the picture changed after this comment was made' : 'the picture is gone'}. Look at the cut-out before acting on it.`);
-      cuts.push({ picture: m.picture, whole: whole + '-all', base, mark: m });
-    }
+    for (const m of marksOf(rd, q.id)) show(m);
   }
   for (const [key, note] of Object.entries(rd.notes ?? {})) if (!byId.has(key.split(':')[0])) console.log(`- ${fieldName(key)}: ${indent(note, '  ')}`);
   for (const h of Q.heard ?? []) if (rd.notWhatIMeant?.includes(h.id)) console.log(`- NOT WHAT I MEANT, ${h.id}. Read this first.\n  Said: ${indent(h.said, '    ')}\n  What changed: ${indent(h.did, '    ')}`);

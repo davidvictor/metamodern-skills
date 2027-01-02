@@ -100,6 +100,8 @@ An app can send words without an answer, for example to ask something first. It 
 - **Reply to it, and go on waiting.** `picks record` says "only a comment, still open".
 - The next answer doesn't have it again. Picks moves what was sent to `said` in the round, and the record keeps it. A save with only the same words is refused.
 - It is refused with `409` when the question also has an answer, has no new words, or is a look.
+- **Points on a picture are numbered on.** After two comments on a picture, the first point in the answer is point 3, in the message, the record, the cut-outs and on the page. `n` is always set here, never taken from an app. A new version of the picture starts at 1, and its cut-outs have `-v2` in their names. `/data` says `numbersOn: true`.
+- `picks record` also shows the comments that came before the answer and that no earlier record showed.
 
 ### Looks good
 

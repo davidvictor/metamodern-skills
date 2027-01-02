@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
+import { movesOn } from "../metamodern-run-picks/scripts/lib/rules.mjs"
 import { startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
@@ -96,4 +97,32 @@ test("PC-07 Decided names each line's question, and the questions with a comment
   let [row] = (await get("_decisions")).decisions; assert.deepEqual([row.lines.map(l => l.questionId), "said" in row], [["color"], false])
   await answer(20, 10, { picks: { size: "a" } }); await sendIt(20);
   [row] = (await get("_decisions")).decisions; assert.deepEqual([row.seq, row.lines.map(l => l.questionId), row.said], [20, ["size"], ["color"]])
+})
+
+test("PC-08 points on one version of a picture are numbered on through comments and the answer, and another version or question starts at 1", async () => {
+  const stamp = async () => (await get("sheet/data")).pictures["img/a.svg"], now = await stamp(), at = (x, text, more) => ({ ...mark(text), x, stamp: now, ...more }), numbers = async () => (await round()).marks.color?.map(m => m.n)
+  assert.equal((await get("sheet/data")).numbersOn, true)
+  await answer(10, 0, { marks: { color: [at(0.1, "First", { n: 7 })] }, keepOpen: ["color"] }); await sendIt(10); assert.deepEqual(await numbers(), [1], "never a number somebody sent along")
+  // A page that holds the old one sends it again with the new one.
+  await answer(20, 10, { marks: { color: [at(0.1, "First"), at(0.4, "Second")] }, keepOpen: ["color"] }); assert.deepEqual(await numbers(), [2]); await sendIt(20)
+  await answer(30, 20, { picks: { color: ["a"] }, marks: { color: [at(0.7, "Third"), at(0.8, "Newer", { stamp: "9:9" }), at(0.9, "Fourth")], size: [at(0.5, "Other question")] } }); await sendIt(30)
+  const rd = await round(); assert.deepEqual([rd.said.map(s => s.marks.map(m => m.n)), rd.marks.color.map(m => m.n), rd.marks.size?.map(m => m.n) ?? []], [[[1], [2]], [3, 1, 4], rd.marks.size ? [1] : []])
+  const kept = JSON.parse(await fs.readFile(path.join(loadProject(root).state, "requests/sheet/1/30.json"), "utf8")); assert.deepEqual(kept.answers.marks.color.map(m => m.n), [3, 1, 4])
+  // None was recorded yet, so the agent sees all of them, each once and with its own number. A new version has files of its own.
+  const env = { ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, { stdout } = await run(env, root, "record", "sheet", "--seq=30")
+  for (const words of [/a comment, sent .*, revision 10\. Reply to it\.\n {2}.*point 1 at 10%.*: First/, /revision 20\. Reply to it\.\n {2}.*point 2 at 40%.*: Second/, /point 3 at 70%.*: Third/, /point 4 at 90%.*: Fourth/, /point 1 at 80%.*: Newer/, /-a-v2-point1\.png/]) assert.match(stdout, words)
+  for (const words of ["First", "Second", "Third"]) assert.equal(stdout.split(": " + words + "\n").length, 2, words)
+  const files = [...stdout.matchAll(/Cut-outs: (\S+)/g)].map(m => m[1]); assert.equal(new Set(files).size, files.length)
+  const record = await fs.readFile(path.join(topic, "picks.md"), "utf8"); for (const n of [1, 2, 3]) assert.match(record, new RegExp(`point ${n} at`))
+  // Recorded once, the comments don't come again with the next answer.
+  await answer(40, 30, { picks: { color: ["b"] }, marks: { color: [at(0.2, "Fifth")] } }); await sendIt(40); assert.deepEqual(await numbers(), [3], "what is taken out of an answer leaves no gap, because only comments that were sent keep theirs")
+  const next = (await run(env, root, "record", "sheet", "--seq=40")).stdout; assert.doesNotMatch(next, /a comment, sent/); assert.match(next, /point 3 at 20%/)
+})
+
+test("PC-09 an app can work out a save with the numbers on, or as an older page made it, and the marks stay the same objects", () => {
+  const set = { questions: [{ id: "color", kind: "one", options: [] }] }, before = { seq: 1, keepOpen: ["color"], notes: {}, marks: { color: [{ ...mark("First"), stamp: "1", n: 1 }] } }
+  for (const [more, n] of [[[], 2], [[true], 2], [[false], 1]]) {
+    const fresh = { ...mark("Second"), stamp: "1", n: 1 }, next = { notes: {}, marks: { color: [fresh] } }; movesOn(set, next, before, true, ...more)
+    assert.equal(next.marks.color[0], fresh); assert.equal(fresh.n, n); assert.equal(next.said[0].marks[0].n, 1)
+  }
 })

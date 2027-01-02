@@ -7,7 +7,8 @@ import { ChevronLeft, ChevronRight, Minus, MousePointer2, Pencil, Plus, Square, 
 import { Button } from "@/components/arc/button/button";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
-import { S, setMarks, useStore } from "./store";
+import { S, marksSent, setMarks, useStore } from "./store";
+import { nextNumber } from "../../../scripts/lib/rules.mjs";
 import { marksOf } from "./logic";
 import type { Mark, Question } from "./logic";
 
@@ -339,7 +340,7 @@ export function Viewer({ gallery, onClose }: { gallery: Gallery; onClose: () => 
     else style.top = Math.max(-12, top - 34);
     return style;
   };
-  const n = draft ? (draft.idx == null ? here.length + 1 : all[draft.idx]?.n ?? 0) : 0;
+  const n = draft ? (draft.idx == null ? (shot.img && nat ? nextNumber({ picture: shot.img, stamp: S.PICS[shot.img] ?? "", of: nat }, all, marksSent(q?.id ?? "")) : here.length + 1) : all[draft.idx]?.n ?? 0) : 0;
   const activeLocal = draft ? localOf(draft.idx) : hover != null ? localOf(hover) : null;
   const over = moving ? { [localOf(moving.idx)]: { kind: all[moving.idx].kind, x: moving.x, y: moving.y, w: all[moving.idx].w, h: all[moving.idx].h } } : undefined;
 

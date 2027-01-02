@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.46.11 — 2027-01-01
+
+- `metamodern-run-picks` 0.15.11: points on a picture keep counting through comments and the answer.
+  - Two comments sent with `keepOpen` and an answer on the same version of a picture are points 1, 2 and 3 everywhere. Another version, picture or question starts at 1. `/data` has `numbersOn`. Tests: PC-08, PC-09.
+  - `picks record` shows comments that came in the same message as the answer, once. Cut-outs on a new version of a picture have names of their own. Test: PC-08.
+  - "Not what I meant" on something with the same ID as a question is never taken for the question. Test: PD-44.
+
 ## 1.46.10 — 2027-01-01
 
 - `metamodern-run-picks` 0.15.10: an answer that was never closed comes up once, and a reply can be shown with its own question.
