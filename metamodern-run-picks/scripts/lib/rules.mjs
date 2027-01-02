@@ -51,15 +51,21 @@ export const saidBefore = (q, rd) => (rd?.said ?? []).filter(s => s.question ===
 const versionOf = m => JSON.stringify([m.picture, m.stamp ?? '', m.of ?? null]);
 /** What makes a mark the same comment, whatever its number. With the picture it was made on: the same words in the same place on a new picture are a new comment. */
 const sameMark = m => JSON.stringify([m.picture, m.stamp, m.of, m.kind, m.x, m.y, m.w, m.h, m.text]);
+const sameSpot = m => JSON.stringify([m.kind, m.x, m.y, m.w, m.h, m.text]);
+/** Finds a mark among the ones sent on its question, or nothing. One that comes back after its picture changed doesn't say which picture it was on, or has another name for it, so its place and words tell. */
+const sentAmong = before => {
+  const exact = new Map(before.map(m => [sameMark(m), m])), spots = new Map(before.map(m => [sameSpot(m), m]));
+  return m => exact.get(sameMark(m)) ?? (m.stale ? spots.get(sameSpot(m)) : undefined);
+};
 /** The marks sent before on a question, in the order they were sent. */
 export const marksBefore = (id, rd) => (rd?.said ?? []).filter(s => s.question === id).flatMap(s => s.marks ?? []);
 /** Numbers a question's marks on from the ones sent before on the same version of a picture, so no two points on it have the same number. On another version they start at 1.
  * One that is itself among those keeps its number. The marks stay the same objects. Without any sent before, they keep the numbers they have. */
 export function numberOn(marks, before) {
   if (!before.length) return;
-  const last = new Map(), sent = new Map(before.map(m => [sameMark(m), m.n]));
+  const last = new Map(), sent = sentAmong(before);
   for (const m of before) last.set(versionOf(m), Math.max(last.get(versionOf(m)) ?? 0, m.n ?? 0));
-  for (const m of marks) if (sent.has(sameMark(m))) m.n = sent.get(sameMark(m)); else last.set(versionOf(m), m.n = (last.get(versionOf(m)) ?? 0) + 1);
+  for (const m of marks) if (sent(m)) m.n = sent(m).n; else last.set(versionOf(m), m.n = (last.get(versionOf(m)) ?? 0) + 1);
 }
 /** The number the next mark on this version of a picture gets. */
 export const nextNumber = (m, marks, before) => Math.max(0, ...[...marks, ...before].filter(x => (before.length ? versionOf(x) === versionOf(m) : x.picture === m.picture)).map(x => x.n ?? 0)) + 1;
@@ -78,7 +84,7 @@ export function movesOn(set, next, before, sent, continueNumbers = true) {
   if (!said.length) return;
   for (const { question, notes, marks } of said) {
     for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
-    const old = new Set(marks.map(sameMark)), left = (next.marks[question] ?? []).filter(m => !old.has(sameMark(m)));
+    const sent = sentAmong(marks), left = (next.marks[question] ?? []).filter(m => !sent(m));
     if (left.length) next.marks[question] = left; else delete next.marks[question];
   }
   next.said = said;

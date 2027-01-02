@@ -171,8 +171,9 @@ test("PC-12 a spot on a picture that changed keeps its words, and nothing is mad
   // Any name is only a name.
   await answer(15, 11, { marks: { shown: ["__proto__", "constructor", "constructor"].map(picture => spot("Odd", { picture })) } }); assert.deepEqual((await round()).marks.shown.map(m => m.n), [1, 1, 2])
   // Without a spot, or on the picture as it is, there is no such line. An ordinary spot still needs its picture.
-  await answer(20, 15, { notes: { shown: "Nice" }, prints: { shown: old } }); await sendIt(20); assert.doesNotMatch((await run(env, root, "record", "sheet", "--seq=20")).stdout, /spot may be/)
-  assert.equal((await answer(30, 20, { marks: { shown: [{ ...mark("No picture"), picture: "img/gone.svg" }] } })).status, 409)
+  assert.equal((await answer(20, 15, { notes: { shown: "Nice" }, prints: { shown: old } })).status, 200); assert.equal((await sendIt(20)).status, 200)
+  const plain = await run(env, root, "record", "sheet", "--seq=20"); assert.equal(plain.code, 0); assert.match(plain.stdout, /Note: Nice/); assert.doesNotMatch(plain.stdout, /spot may be/)
+  const refused = await answer(30, 20, { marks: { shown: [{ ...mark("No picture"), picture: "img/gone.svg" }] } }); assert.equal(refused.status, 409); assert.match(JSON.stringify(refused.data), /could not be saved/)
 })
 
 test("PC-13 a comment with such a spot goes out once, and a later answer counts on beside it", async () => {
@@ -180,4 +181,16 @@ test("PC-13 a comment with such a spot goes out once, and a later answer counts 
   await answer(10, 0, { marks: { color: [spot("Old spot")] }, keepOpen: ["color"] }); await sendIt(10); await answer(20, 10, { picks: { color: ["a"] }, marks: { color: [spot("Old spot"), spot("Another"), { ...mark("New"), stamp: now }] } }); await sendIt(20)
   const rd = await round(); assert.deepEqual([rd.said[0].marks.map(m => [m.n, m.text, m.stale]), rd.marks.color.map(m => [m.n, m.text])], [[[1, "Old spot", true]], [[2, "Another"], [1, "New"]]])
   const { stdout } = await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "record", "sheet", "--seq=20"); assert.equal(stdout.split("the spot may be somewhere else").length, 3); assert.match(stdout, /: New\n {4}Cut-outs: working\/marks\/r1-color-a-point1\.png/)
+})
+
+test("PC-14 a comment that went out isn't sent again when its picture has changed since, whatever the picture is called then", async () => {
+  const now = (await get("sheet/data")).pictures["img/a.svg"], on = { ...mark("This corner"), stamp: now }, box = { ...mark("This part"), kind: "area", x: 0.1, y: 0.1, w: 0.3333333, h: 0.2, stamp: now }
+  const late = (m, picture) => { const { of, stamp, ...rest } = m; return { ...rest, picture, stale: true } }
+  await answer(10, 0, { marks: { color: [on, box] }, keepOpen: ["color"] }); await sendIt(10)
+  for (const [seq, before, picture] of [[20, 10, "img/a.svg"], [30, 20, "earlier-picture-1"]]) {
+    assert.equal((await answer(seq, before, { picks: { size: "a" }, marks: { color: [late(on, picture), late(box, picture)] } })).status, 200)
+    const rd = await round(); assert.deepEqual([rd.marks.color, rd.said.length, rd.said[0].marks.map(m => m.n)], [undefined, 1, [1, 2]]); assert.equal(await open(), 1, "the comment answers nothing")
+  }
+  // Other words there, or the same words somewhere else, are new.
+  await answer(40, 30, { marks: { color: [late(on, "img/a.svg"), late({ ...on, text: "And this" }, "img/a.svg"), late({ ...on, x: 0.6 }, "img/a.svg")] } }); assert.deepEqual((await round()).marks.color.map(m => [m.text, m.x]), [["And this", 0.5], ["This corner", 0.6]])
 })

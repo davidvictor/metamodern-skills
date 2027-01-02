@@ -445,7 +445,7 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
     {!!marks.length && <div className="marknotes" aria-label="Earlier picture comments">{marks.map((m, i) => {
       const stamp = S.PICS[m.picture];
       const unavailable = m.stale ? "Picture changed" : !stamp ? "Picture unavailable" : m.stamp && stamp !== m.stamp ? "Picture changed" : "";
-      if (unavailable) return <span key={i} className="done-n">{m.text} · {unavailable}</span>;
+      if (unavailable) return <span key={i} className="done-n">On {whereOf(q, m)}: {m.text} · {unavailable}</span>;
       return <button type="button" className="marknote" key={i} onClick={e => onOpen({
         trigger: e.currentTarget, title: q.title, start: 0, savedMarks: marks.filter(mark => mark.picture === m.picture && !mark.stale && (!mark.stamp || mark.stamp === stamp)),
         shots: [{ key: m.picture, src: fileSrc(m.picture), img: m.picture, title: plain(q.title), short: whereOf(q, m) }],
