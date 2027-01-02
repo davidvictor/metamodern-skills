@@ -70,7 +70,7 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     // Comments sent before this answer that no earlier record showed, such as ones that came in the same message.
     const sent = saidBefore(q, rd), came = sent.filter(s => (older.length ? s.seq === at : !(s.seq <= shownTo)));
     if (!answered(q, rd) && !onlyComment(q, rd) && !came.length) continue;
-    const before = marksBefore(q.id, rd), every = [...before, ...marksOf(rd, q.id)].filter(m => !m.stale);
+    const before = q.kind === 'look' ? sent.flatMap(s => s.marks) : marksBefore(q.id, rd), every = [...before, ...marksOf(rd, q.id)].filter(m => !m.stale);
     // Each comment on finished work starts at 1 again, so the ones after the first have their own names.
     const nth = m => { const i = sent.findIndex(s => s.marks?.includes(m)), n = (i < 0 ? sent.length : i) + 1; return q.kind === 'look' && n > 1 ? '-comment' + n : ''; };
     // A name belongs to one picture, also when an option gets another file.

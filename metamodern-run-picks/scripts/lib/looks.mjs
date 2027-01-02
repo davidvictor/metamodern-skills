@@ -149,18 +149,22 @@ export async function commentPrints(home, set, next, before, seen) {
 /** Which submission brought each comment on finished work as it is now. A round is sent whole, so an older comment goes along with every later answer, and a
  * reply to that one is not about it. `before` is the round as it was last sent or saved in answers.json, and `next` the one that takes its place.
  * `sent` is false where no conversation is connected. `went` says that `before` left for its conversation. A failed send leaves `seq` null, so the next one brings it.
- * What nobody can tell, such as for a comment from before this was kept, is left out. It is never guessed. */
-export function broughtBy(set, next, before, { sent, went }) {
+ * What nobody can tell, such as for a comment from before this was kept, is left out. It is never guessed.
+ * `earlier` has the comments that were sent before and that another one took the place of, and `replaced` are the ones this answer adds. They stay, also when the last one is taken back. An entry with only these says nothing about the comment that is there now. */
+export function broughtBy(set, next, before, { sent, went, replaced = [] }) {
   const out = {}, now = { seq: sent ? next.seq : null, at: next.savedAt };
   for (const q of (set.questions ?? []).filter(q => q.kind === 'look' && answered(q, next))) {
-    const was = before?.sentIn?.[q.id], same = words(q, next) === words(q, before) && next.prints?.[q.id] === before?.prints?.[q.id];
+    const was = before?.sentIn?.[q.id]?.at ? before.sentIn[q.id] : undefined, same = words(q, next) === words(q, before) && next.prints?.[q.id] === before?.prints?.[q.id];
     if (!same || (sent && was?.seq === null)) { out[q.id] = now; continue; }
     if (was && (!sent || was.seq !== before.seq || before.seq === next.seq || went)) out[q.id] = was;
   }
+  const earlier = Object.fromEntries(Object.entries(before?.sentIn ?? {}).filter(([, it]) => it.earlier?.length).map(([id, it]) => [id, it.earlier]));
+  for (const one of replaced) if (!earlier[one.question]?.some(had => had.seq === one.seq)) earlier[one.question] = [...earlier[one.question] ?? [], one];
+  for (const [id, list] of Object.entries(earlier)) out[id] = { ...out[id], earlier: list };
   return out;
 }
 /** The same, when submission `seq` told nobody after all. */
-export const broughtNone = (sentIn, seq) => Object.fromEntries(Object.entries(sentIn).map(([id, it]) => [id, it.seq === seq ? { ...it, seq: null } : it]));
+export const broughtNone = (sentIn, seq) => Object.fromEntries(Object.entries(sentIn).map(([id, it]) => [id, it.at && it.seq === seq ? { ...it, seq: null } : it]));
 /** What the person wrote about one thing: their notes, and their comments on its pictures. */
 const wordsOn = (q, answers) => Object.keys(answers.rounds ?? {}).sort((a, b) => a - b).map(r => answers.rounds[r]).flatMap(rd => [rd.notes?.[q.id], ...marksOf(rd, q.id).map(m => m.text)]).filter(Boolean);
 /** Every thing someone looked at in one topic, one row each, with what they wrote. A comment from before prints were kept counts too. */

@@ -21,6 +21,8 @@ export async function since(kept, file) {
 }
 /** The receipts of single questions, or nothing at all when there are none or they can't be read. The answer itself never depends on them. */
 const receipts = async (delivery, id, round, seq) => { const list = delivery ? await delivery.receiptsOf(id, round, seq).catch(() => []) : []; return list.length ? { questionReceipts: list } : {}; };
+/** Comments on finished work that were sent before this answer and that it took the place of. They are beside the answer, which stays as it was sent. */
+const replacedIn = (last, seq) => { const list = Object.values(last?.sentIn ?? {}).flatMap(it => it.earlier ?? []).filter(one => seq === null || one.seq < seq); return list.length ? { replaced: list } : {}; };
 /** One saved answer, or null when there is no such one. `ask` is { round, seq, canceled }. Without a seq it is the last one saved in that round.
  * A canceled row is asked for by the time it was canceled, because an answer that was let go has no seq anybody was told. */
 export async function savedRound(project, { id, dir }, ask, delivery) {
@@ -42,7 +44,7 @@ export async function savedRound(project, { id, dir }, ask, delivery) {
   if (!kept && (last?.seq ?? null) !== seq) return null;
   const saved = kept?.answers ?? last;
   return { ...base, ...(kept ? { asked: 'sent', noteFields: kept.noteFields, heard: kept.heard, ask: kept.ask } : { ...today, ask: all.ask }), seq, at: saved.savedAt ?? null, canceled: canceledAt(answers, roundKey(round)),
-    questions: kept?.questions ?? about(saved), answers: saved, ...(seq === null ? { delivery: null } : { ...await delivery.peek(id, round, seq), received: await delivery.receivedOf(id, round, seq), ...await receipts(kept && delivery, id, round, seq) }), kept: kept?.pictures ?? null };
+    questions: kept?.questions ?? about(saved), answers: saved, ...replacedIn(last, seq), ...(seq === null ? { delivery: null } : { ...await delivery.peek(id, round, seq), received: await delivery.receivedOf(id, round, seq), ...await receipts(kept && delivery, id, round, seq) }), kept: kept?.pictures ?? null };
 }
 /** Every picture a saved answer is about: what the questions showed, what a comment is on, and the cut-outs of what was heard. */
 export const picturesIn = ({ questions, answers, heard }) => [...new Set([...questions.flatMap(q => [...picturesOf(q).keys(), ...marksOf(answers, q.id).filter(m => !m.stale).map(m => m.picture)]), ...(heard ?? []).map(h => h.cut)].filter(Boolean))];

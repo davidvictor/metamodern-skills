@@ -45,8 +45,8 @@ const wrote = (q, rd) => noted(q, rd) || marksOf(rd, q.id).length > 0;
 export const onlyComment = (q, rd) => !!rd && (rd.keepOpen ?? []).includes(q.id) && !chose(q.id, rd) && wrote(q, rd);
 /** Whether a round answers a question: they chose something, or left a note or a picture comment that isn't only a comment. */
 export const answered = (q, rd) => !!rd && (chose(q.id, rd) || (wrote(q, rd) && !(rd.keepOpen ?? []).includes(q.id)));
-/** Comments already sent in this round, which a later save moved out of the answer. */
-export const saidBefore = (q, rd) => (rd?.said ?? []).filter(s => s.question === q.id);
+/** Comments already sent in this round that the answer doesn't have any more: on a question ones that left it open, and on finished work ones that another took the place of. */
+export const saidBefore = (q, rd) => (q.kind === 'look' ? rd?.sentIn?.[q.id]?.earlier ?? [] : (rd?.said ?? []).filter(s => s.question === q.id));
 /** One version of a picture. The same file with other contents is another one. */
 const versionOf = m => JSON.stringify([m.picture, m.stamp ?? '', m.of ?? null]);
 /** What makes a mark the same comment, whatever its number. With the picture it was made on: the same words in the same place on a new picture are a new comment. */
@@ -86,20 +86,21 @@ export const nextNumber = (m, marks, before) => Math.max(0, ...[...marks, ...bef
 export const sameVersion = (a, b) => versionOf(a) === versionOf(b);
 /** Which of the pictures these marks are on a mark is on, counted from 1 in the order they were commented on. Names of files use it, so a comment on a new picture never takes the place of an older one. */
 export const versionNumber = (m, all) => [...new Set(all.map(versionOf))].indexOf(versionOf(m)) + 1;
-/** Comments on finished work that went out and that this answer would put others in the place of, as they belong in `said`. An app can open a thing again and write a second comment without the first,
- * and both count. Only leaving words out, with nothing new beside them, is taking them back. One that nobody was sent is only corrected. `went` says that `before` left for its conversation. */
-export function replacedLooks(set, next, before, went) {
-  if (!before || before.seq === next.seq) return [];
-  return (set.questions ?? []).filter(q => q.kind === 'look').flatMap(({ id }) => {
-    const brought = before.sentIn?.[id], note = before.notes?.[id], marks = before.marks?.[id] ?? [], now = next.marks?.[id] ?? [], text = next.notes?.[id];
-    if (brought ? !brought.seq : !went) return [];
-    const same = alreadySent(now, marks), still = new Set(same.values()), gone = marks.filter(m => !still.has(m)), lost = note && note !== text;
-    if (!(text && text !== note) && same.size === now.length) return [];
-    return lost || gone.length ? [{ question: id, seq: brought?.seq ?? before.seq, at: brought?.at ?? before.savedAt, notes: lost ? { [id]: note } : {}, marks: gone, ...(before.prints?.[id] && { print: before.prints[id] }) }] : [];
+/** Comments on finished work that went out and that this answer would put others in the place of, as `earlier` in `sentIn` keeps them. An app can open a thing again and write a second comment without the first,
+ * and both count. Only leaving words out, with nothing new beside them, is taking them back. `went` has the answers that went out in this round or may have, the newest first. One that surely reached nobody isn't
+ * among them, so a comment in it is only corrected. */
+export function replacedLooks(set, next, went) {
+  const [last] = went, words = (id, rd) => JSON.stringify([rd.notes?.[id] ?? null, rd.marks?.[id] ?? [], rd.prints?.[id] ?? null]);
+  return !last ? [] : (set.questions ?? []).filter(q => q.kind === 'look').flatMap(({ id }) => {
+    const note = last.notes?.[id], marks = last.marks?.[id] ?? [], now = next.marks?.[id] ?? [], text = next.notes?.[id];
+    const still = new Set(alreadySent(now, marks).values()), gone = marks.filter(m => !still.has(m)), lost = !!note && note !== text;
+    if ((!text || text === note) && still.size === now.length) return [];
+    // The message that brought it is the first one that had it like this.
+    const other = went.findIndex(rd => words(id, rd) !== words(id, last)), first = went[(other < 0 ? went.length : other) - 1];
+    return lost || gone.length ? [{ question: id, seq: first.seq, at: first.savedAt, notes: lost ? { [id]: note } : {}, marks: gone, ...(last.prints?.[id] && { print: last.prints[id] }) }] : [];
   });
 }
 /** Takes the words that were sent already out of a new answer, and keeps them in `said`. What is new or changed stays in the answer. `sent` says whether the last save went out.
- * A comment on finished work that was replaced is only carried along: nobody sends it again, so the same words after it are new, with the numbers they have.
  * A page that is still open holds the old words, so this looks at everything in `said`, on every save.
  * `continueNumbers: false` gives a save as it was before 0.15.11, for an app that compares its copy with what an older page saved. */
 export function movesOn(set, next, before, sent, continueNumbers = true) {
@@ -108,9 +109,8 @@ export function movesOn(set, next, before, sent, continueNumbers = true) {
     said.push({ question: q.id, seq: before.seq, at: before.savedAt, notes: Object.fromEntries(keys(q).filter(k => before.notes?.[k]).map(k => [k, before.notes[k]])), marks: before.marks?.[q.id] ?? [] });
   }
   if (!said.length) return;
-  const looks = new Set((set.questions ?? []).filter(q => q.kind === 'look').map(q => q.id));
-  for (const { question, notes } of said) if (!looks.has(question)) for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
-  for (const id of new Set(said.map(s => s.question).filter(id => !looks.has(id)))) {
+  for (const { notes } of said) for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
+  for (const id of new Set(said.map(s => s.question))) {
     // What is moved out of the last answer right now isn't kept in it.
     const q = (set.questions ?? []).find(q => q.id === id), pictures = q ? picturesOf(q) : new Map(), kept = said.some(s => s.question === id && s.seq === before.seq) ? [] : before.marks?.[id] ?? [];
     const is = alreadySent(next.marks[id] ?? [], marksBefore(id, { said }), kept, picture => pictures.has(picture)), left = (next.marks[id] ?? []).filter(m => !is.has(m));
@@ -118,7 +118,7 @@ export function movesOn(set, next, before, sent, continueNumbers = true) {
   }
   next.said = said;
   // What was sent is out of them by now, so each of these is a new one.
-  if (continueNumbers) for (const [id, marks] of Object.entries(next.marks)) if (!looks.has(id)) countOn(marks, marksBefore(id, next), new Map());
+  if (continueNumbers) for (const [id, marks] of Object.entries(next.marks)) countOn(marks, marksBefore(id, next), new Map());
 }
 /** What is wrong with the questions a save wants to keep open, or null. */
 export function commentProblem(set, rd, ids) {

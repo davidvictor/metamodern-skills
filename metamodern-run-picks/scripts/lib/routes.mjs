@@ -23,7 +23,7 @@
  *         GET  _home, _decisions, _board    the three tabs of the home page
  *         POST _later, _rules         puts something off, and turns a rule on or off */
 import { existsSync, lstatSync, statSync } from 'node:fs';
-import { readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { appLink, onlyHere } from './app-link.mjs';
 import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from './brand.mjs';
@@ -161,6 +161,19 @@ export function site(project, onPhone = phonePictures()) {
   });
   /** Whether it is certain that an answer went, or waits to go, to its conversation. One that can't be confirmed isn't.
    * An older receipt that can't be read, or not in time, never holds up the answer being sent now. */
+  /** The answers of a round that went out before this one, or may have, the newest first, as Picks kept them when they were sent. One that surely reached nobody is left out. What can't be read,
+   * or not in time, never holds up an answer: then the last saved one counts, because in doubt it went. */
+  const wentBefore = async (id, round, { seq }, before) => {
+    const list = await within(1500, (async () => {
+      const all = (await readdir(path.join(project.state, 'requests', id, String(round))).catch(() => [])).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n && n < seq).sort((a, b) => b - a), out = [];
+      for (const n of all.slice(0, 200)) {
+        const kept = await copyOf(project, id, round, n);
+        if (kept && (await delivery.peek(id, round, n).catch(() => ({ delivery: 'unknown' }))).delivery) out.push(kept.answers);
+      }
+      return out;
+    })(), null).catch(() => null);
+    return list ?? (before && before.seq < seq ? [before] : []);
+  };
   const wentOut = (id, round, seq) => within(1500, (async () => !!seq && !['unconfirmed', null].includes((await delivery.peek(id, round, seq)).delivery))(), false);
   /** The topic as it is saved now, for work that has to come after every save before it. */
   let listed = { at: -Infinity, missing: [] };
@@ -668,16 +681,14 @@ export function site(project, onPhone = phonePictures()) {
           // try does both. A repeat never takes back what they put back since.
           // Neither a picture that fails nor a slow drive may hold up an answer. What can't be read in time stays on the list, and isn't noted.
           const [marks, shown] = recipient.delivery ? [{}] : await Promise.all([within(1500, sentWith(home, set, was, saved, body.prints), {}), printed(home, source, saved)]), took = Object.keys(marks).length > 0;
-          const before = (await savedAnswers(dir)).rounds?.[body.round], went = !recipient.delivery && await wentOut(id, body.round, before?.seq), sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went });
-          // A comment on finished work that this one takes the place of stays, as one that was sent before.
-          const replaced = recipient.delivery ? [] : replacedLooks(source, saved, before, went), all = replaced.length ? { ...saved, said: [...saved.said ?? [], ...replaced] } : saved;
-          const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...all, sentIn } } };
+          const before = (await savedAnswers(dir)).rounds?.[body.round], sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went: await wentOut(id, body.round, before?.seq), replaced: replacedLooks(source, saved, await wentBefore(id, body.round, saved, before)) });
+          const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...saved, sentIn } } };
           if (!recipient.delivery) await publish(took ? { ...kept, looked: { ...was.looked, ...marks } } : kept);
-          try { delivered = await delivery.deliver(id, source, all, body.mode, shown, { group: body.group === true && body.mode === 'steer' && openQuestions(set, kept).length > 0 }); }
+          try { delivered = await delivery.deliver(id, source, saved, body.mode, shown, { group: body.group === true && body.mode === 'steer' && openQuestions(set, kept).length > 0 }); }
           finally {
             // Nothing is left of a send that failed. A receipt that can't be read, or one cut off halfway, may still have gone.
             const nobody = !recipient.delivery && !delivered && await delivery.peek(id, body.round, body.seq).then(it => !it.delivery, () => false);
-            if (nobody || (took && !delivered)) await publish(nobody ? { ...kept, rounds: { ...kept.rounds, [body.round]: { ...all, sentIn: broughtNone(sentIn, saved.seq) } } } : kept).catch(() => {});
+            if (nobody || (took && !delivered)) await publish(nobody ? { ...kept, rounds: { ...kept.rounds, [body.round]: { ...saved, sentIn: broughtNone(sentIn, saved.seq) } } } : kept).catch(() => {});
           }
           return was;
         });
