@@ -13,7 +13,7 @@ import { logDecision } from './log.mjs';
 import { printOf, samePrint } from './looks.mjs';
 import { drawCuts } from './marks.mjs';
 import { pictureStamp } from './routes.mjs';
-import { answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksBefore, marksOf, nameOf, onlyComment, openQuestions, optionNotes, saidBefore, versionNumber } from './rules.mjs';
+import { answered, canceledAt, comparisonProblem, describe, isLetter, letter, markPlace, marksBefore, marksOf, nameOf, onlyComment, openQuestions, optionNotes, saidBefore, sameVersion, versionNumber } from './rules.mjs';
 
 const LIMIT = 128 * 1024;
 const indent = (text, pad) => String(text).replace(/\n/g, '\n' + pad);
@@ -58,21 +58,32 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   const fieldName = key => (Q.noteFields ?? []).find(f => f.id === key)?.short ?? key;
 
   // ---------- This round, for the agent ----------
-  const cuts = [], shownTo = request ? await delivery.recordedBefore(id, R, rd.seq) : 0;
+  const cuts = [], marksDir = path.join(home, 'working/marks'), shownFile = path.join(project.state, 'shown', `${id}.${R}`);
+  // Without a conversation there is no receipt, so a small note says what the last record showed.
+  const shownTo = request ? await delivery.recordedBefore(id, R, rd.seq) : existsSync(shownFile) ? Number(readFileSync(shownFile, 'utf8')) || 0 : 0;
   console.log(`${Q.title} · round ${R} · last saved ${when(rd.savedAt)}`);
   for (const q of Q.questions) {
     // Comments sent before this answer that no earlier record showed, such as ones that came in the same message.
     const came = saidBefore(q, rd).filter(s => !(s.seq <= shownTo));
     if (!answered(q, rd) && !onlyComment(q, rd) && !came.length) continue;
     const before = marksBefore(q.id, rd), every = [...before, ...marksOf(rd, q.id)];
+    // A name belongs to one picture, also when an option gets another file.
+    const plain = m => `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}`, alike = m => every.filter(x => plain(x) === plain(m));
+    const named = m => { const version = versionNumber(m, alike(m)), whole = plain(m) + (version > 1 ? '-v' + version : ''); return { whole, base: `${whole}-${m.kind}${m.n}` }; };
     const show = (m, pad = '  ') => {
-      const version = versionNumber(m, every), whole = `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}${version > 1 ? '-v' + version : ''}`, base = `${whole}-${m.kind}${m.n}`;
+      const { whole, base } = named(m);
       const px = m.kind === 'area' ? `pixels ${m.px.slice(0, 2).join(', ')} to ${m.px.slice(2).join(', ')}` : `pixel ${m.px.join(', ')}`;
       const now = pictureStamp(path.join(home, m.picture)), piece = pieceUnder(home, m);
       console.log(`${pad}${markPlace(q, m)} (${px} of ${m.of.join(' by ')}): ${indent(m.text, pad + '  ')}`);
+      const changed = !now || (m.stamp && now !== m.stamp);
+      // Only the picture it was made on can show what it points at. A cut-out from then stays as it is.
+      if (changed && (before.includes(m) || alike(m).some(x => !sameVersion(x, m)))) {
+        console.log(`${pad}  Careful: ${now ? 'the picture changed after this comment was made' : 'the picture is gone'}. ${existsSync(path.join(marksDir, base + '.png')) ? `The cut-out from then: working/marks/${base}.png` : 'There is no cut-out from then, so go by the words and the place'}.`);
+        return;
+      }
       console.log(`${pad}  Cut-outs: working/marks/${base}.png and ${base}-clean.png. The whole: ${whole}-all.png`);
       if (piece) console.log(`${pad}  Part under it: ${piece}`);
-      if (!now || (m.stamp && now !== m.stamp)) console.log(`${pad}  Careful: ${now ? 'the picture changed after this comment was made' : 'the picture is gone'}. Look at the cut-out before acting on it.`);
+      if (changed) console.log(`${pad}  Careful: ${now ? 'the picture changed after this comment was made' : 'the picture is gone'}. Look at the cut-out before acting on it.`);
       cuts.push({ picture: m.picture, whole: whole + '-all', base, mark: m });
     };
     for (const s of came) {
@@ -82,9 +93,9 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     }
     // The whole picture has every number on it, also the ones from before, as long as it's still that picture.
     const shown = new Set(came.flatMap(s => s.marks ?? []));
-    for (const m of before) if (!shown.has(m) && pictureStamp(path.join(home, m.picture)) === m.stamp && marksOf(rd, q.id).some(x => x.picture === m.picture && x.stamp === m.stamp && String(x.of) === String(m.of))) {
-      const version = versionNumber(m, every), whole = `r${R}-${q.id}-${m.option ?? 'picture' + pictureNumber(q, m)}${version > 1 ? '-v' + version : ''}`;
-      cuts.push({ picture: m.picture, whole: whole + '-all', base: `${whole}-${m.kind}${m.n}`, mark: m });
+    for (const m of before) if (!shown.has(m) && pictureStamp(path.join(home, m.picture)) === m.stamp && marksOf(rd, q.id).some(x => sameVersion(x, m))) {
+      const { whole, base } = named(m);
+      cuts.push({ picture: m.picture, whole: whole + '-all', base, mark: m });
     }
     if (!answered(q, rd) && !onlyComment(q, rd)) continue;
     console.log(`- ${q.title}: ${q.kind === 'look' ? 'feedback on what was shown' : describe(q, rd)}`);
@@ -159,7 +170,6 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   }
 
   // Draw away from the saved cut-outs, then publish everything together. A newer save can arrive while they are drawn.
-  const marksDir = path.join(home, 'working/marks');
   let pending;
   try {
     if (cuts.length) {
@@ -173,6 +183,7 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
       writeRecord();
     });
   } finally { if (pending) rmSync(pending, { recursive: true, force: true }); }
+  if (!request && (rd.keepOpen?.length || rd.said?.length)) { mkdirSync(path.dirname(shownFile), { recursive: true, mode: 0o700 }); atomicWrite(shownFile, String(rd.seq)); }
   console.log('Wrote ' + path.relative(project.root, file));
 
   if (log && project.log?.endsWith('.mjs')) {

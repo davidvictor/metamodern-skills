@@ -71,6 +71,7 @@ export function onlyComment(q: Question, rd: Rd): boolean;
 export function marksBefore(id: string, rd: Rd | { said?: Round["said"] }): Mark[];
 export function numberOn(marks: Mark[], before: Mark[]): void;
 export function nextNumber(m: Pick<Mark, "picture" | "stamp" | "of">, marks: Mark[], before: Mark[]): number;
+export function sameVersion(a: Pick<Mark, "picture" | "stamp" | "of">, b: Pick<Mark, "picture" | "stamp" | "of">): boolean;
 export function versionNumber(m: Mark, all: Mark[]): number;
 export function saidBefore(q: Question, rd: Rd): NonNullable<Round["said"]>;
 export function hasFeedback(rd: Rd): boolean;

@@ -44,6 +44,7 @@ export const S = {
   failed: false,
   recipient: null as Recipient | null,
   received: null as Received | null,
+  commented: {} as Record<string, Mark[]>,       // marks in the saved answer that went out as a comment already
   sending: false,
   sendError: "",
   copyText: "" as string,      // shown in a box when the clipboard refuses
@@ -271,7 +272,7 @@ export function setNote(id: string, text: string) {
   changed(true);
 }
 /** The marks that were sent on a question before this answer, as comments. */
-export const marksSent = (id: string): Mark[] => marksBefore(id, S.A?.rounds?.[S.R]);
+export const marksSent = (id: string): Mark[] => [...marksBefore(id, S.A?.rounds?.[S.R]), ...(S.commented[id] ?? [])];
 /** A question's marks, all its pictures at once. Numbers follow the order made on each picture and close up after a delete. */
 export function setMarks(id: string, list: Mark[]) {
   const seen: Record<string, number> = {};
@@ -452,6 +453,8 @@ export function load(first: boolean): Promise<void> {
     S.hiddenSettled = d.settledCount ?? 0;
     S.history = full ? "loaded" : "idle";
     S.recipient = d.recipient ?? null; S.received = d.received ?? null;
+    const went = !S.recipient || !!S.recipient.delivery;
+    S.commented = Object.fromEntries((went ? S.A.rounds?.[S.R]?.keepOpen ?? [] : []).map(id => [id, S.A.rounds?.[S.R]?.marks?.[id] ?? []]));
     S.sendError = "";
     const server = S.A.rounds?.[S.R];
     S.cur = fromRound(server); S.wrote = {};

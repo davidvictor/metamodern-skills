@@ -8,12 +8,12 @@ import { Button } from "@/components/arc/button/button";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
 import { S, marksSent, setMarks, useStore } from "./store";
-import { nextNumber } from "../../../scripts/lib/rules.mjs";
+import { nextNumber, sameVersion } from "../../../scripts/lib/rules.mjs";
 import { marksOf } from "./logic";
 import type { Mark, Question } from "./logic";
 
 export type Shot = { key: string; src: string; short: string; title: string; img?: string; option?: string | null };
-export type Gallery = { trigger: HTMLButtonElement; shots: Shot[]; start: number; title: string; q?: Question; savedMarks?: Mark[]; focus?: { picture: string; n: number } };
+export type Gallery = { trigger: HTMLButtonElement; shots: Shot[]; start: number; title: string; q?: Question; savedMarks?: Mark[]; focus?: Mark };
 
 const I = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
@@ -93,7 +93,7 @@ export function Viewer({ gallery, onClose }: { gallery: Gallery; onClose: () => 
     const width = innerWidth;
     // Opened from a listed note: open that note. Otherwise the close button takes focus.
     const f = gallery.focus;
-    const i = f ? marksOf(S.cur, q?.id ?? "").findIndex(m => m.picture === f.picture && m.n === f.n) : -1;
+    const i = f ? marksOf(S.cur, q?.id ?? "").findIndex(m => m.n === f.n && sameVersion(m, f)) : -1;
     if (i > -1) { const m = marksOf(S.cur, q!.id)[i]; setDraft({ idx: i, kind: m.kind, x: m.x, y: m.y, w: m.w, h: m.h, text: m.text }); }
     else closeBtn.current?.focus();
     const root = document.documentElement;
