@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.46.15 — 2027-01-02
+
+- `metamodern-run-picks` 0.15.15: a comment that left a question open is always shown to the agent.
+  - Recording an older message with a comment on finished work also shows the comments on questions that came in it. Test: PL-37.
+  - A finished thing whose last comment was taken back still shows the ones before it in later rounds.
+  - `/round` has as `replaced` only what that answer or one before it took the place of. Test: PL-38.
+  - An earlier comment stays when Picks' own copies can't be listed, or not in time, and when taking it back didn't go out. Tests: PL-39, PL-40.
+  - Random sessions with comments on questions. Test: PC-17.
+
 ## 1.46.14 — 2027-01-02
 
 - `metamodern-run-picks` 0.15.14: a second comment on finished work doesn't take the first one's place.

@@ -644,3 +644,31 @@ test("PL-36 an earlier comment stays when Picks' own copy of it is damaged or go
   await save(40, 30, notes("Secret")); await fs.chmod(folder, 0o500); const went = await sends(40).catch(() => null); await fs.chmod(folder, 0o700); assert.ok(!went); await assert.rejects(fs.access(copy(40)))
   await both(50, 40, notes("Five")); assert.deepEqual((await earlier()).map(([, text]) => text), ["One", "Two", "Three"])
 })
+
+test("PL-40 an earlier comment stays when everything Picks wrote for the round is gone but who asked", async () => {
+  const folder = path.join(loadProject(root).state, "requests/sheet/1"); await both(10, 0, notes("One"))
+  for (const name of await fs.readdir(folder)) if (/^\d+\./.test(name)) await fs.rm(path.join(folder, name))
+  await both(20, 10, notes("Two")); assert.deepEqual(await earlier(), [[10, "One", []]])
+})
+
+test("PL-37 recording the older message first doesn't hide a comment on a question that came in it", async () => {
+  await both(10, 0, { notes: { cart: "First", color: "Is red too loud?" }, keepOpen: ["color"] }); await both(20, 10, { ...notes("Second"), picks: { color: "a" } })
+  const first = await run(mine, root, "record", "sheet", "--seq=10"); assert.equal(first.code, 0, first.stderr); assert.match(first.stdout, /Color: a comment, sent .*, revision 10\. Reply to it\.\n {2}Note: Is red too loud\?/); assert.match(first.stdout, /Note: First/); assert.doesNotMatch(first.stdout, /Second|Red/)
+  const second = (await run(mine, root, "record", "sheet", "--seq=20")).stdout; assert.match(second, /Note: Second/); assert.match(second, /Color: .*Red/); assert.doesNotMatch(second, /too loud/)
+})
+
+test("PL-38 an answer shows as replaced only what it or one before it took the place of", async () => {
+  const replaced = async seq => ((await get(`sheet/round/1?seq=${seq}`)).replaced ?? []).map(s => s.notes.cart)
+  await both(10, 0, notes("A")); await both(20, 10, { ...notes("A"), picks: { color: "a" } }); await both(30, 20, { ...notes("B"), picks: { color: "a" } }); await both(40, 30, { ...notes("B"), picks: { color: "b" } })
+  assert.deepEqual([await replaced(10), await replaced(20), await replaced(30), await replaced(40)], [[], [], ["A"], ["A"]])
+  // One kept by 0.15.14 doesn't say by which.
+  const file = path.join(topic, "answers.json"), all = await read("answers"); delete all.rounds[1].sentIn.cart.earlier[0].by; await fs.writeFile(file, JSON.stringify(all)); assert.deepEqual(await replaced(30), ["A"])
+})
+
+test("PL-39 an earlier comment stays when the folder with Picks' own copies can't be read, and after taking back failed", async () => {
+  const folder = path.join(loadProject(root).state, "requests/sheet/1"), fails = async seq => { await fs.chmod(folder, 0o500); const went = await sends(seq).catch(() => null); await fs.chmod(folder, 0o700); assert.ok(!went) }
+  await both(10, 0, notes("One")); await save(20, 10, { picks: { color: "a" } }); await fails(20); await both(30, 20, notes("Two")); assert.deepEqual(await earlier(), [[10, "One", []]])
+  // It can be written in and opened by name, but not listed.
+  await save(40, 30, notes("Three")); await fs.chmod(folder, 0o300); try { assert.ok(await sends(40)) } finally { await fs.chmod(folder, 0o700) }
+  assert.deepEqual((await earlier()).map(([, text]) => text), ["One", "Two"])
+})
