@@ -396,7 +396,7 @@ test("PT-19 a yes to a step says which button they pressed, as it was then, and 
   await ask(go("own", { goLabel: "Yes, publish it\u2026!" }), go("plain"), go("word", { for: "publish" }), go("no", { goLabel: "Publish", notYetLabel: "Wait" }), go("note", { goLabel: "Publish" }))
   await answer(10, 0, { color: "a", own: "go", plain: "go", word: "go", no: "notyet" }, { notes: { note: "Later" } }); assert.deepEqual((await get("_decisions")).decisions, [], "a draft is no decision"); await sendIt(10)
   const sent = await lines(); assert.deepEqual(sent.map(l => l.goLabel), [undefined, "Yes, publish it\u2026!", "Go", undefined, undefined, undefined])
-  assert.deepEqual([sent[1].answer, sent[2].answer, Object.keys(sent[1]).sort()], ["Yes, publish it\u2026!: publish the page to the test address", "Go: publish the page to the test address", ["answer", "goLabel", "title", "words"]])
+  assert.deepEqual([sent[1].answer, sent[2].answer, Object.keys(sent[1]).sort()], ["Yes, publish it\u2026!: publish the page to the test address", "Go: publish the page to the test address", ["answer", "goLabel", "questionId", "title", "words"]])
   // Go by itself, and a Go the project wrote.
   const set = await read(), defaults = async () => (await lines()).map(l => [l.goLabel, l.goLabelDefault]).filter(([label]) => label); assert.deepEqual(await defaults(), [["Yes, publish it\u2026!", undefined], ["Go", true]])
   await ask(go("wrote", { goLabel: "Go" }), go("named", { options: [{ v: "go", name: "Go" }, { v: "notyet", name: "Not yet" }] }), go("plain")); await answer(11, 10, { wrote: "go", named: "go", plain: "go" }); await sendIt(11)
@@ -414,7 +414,7 @@ test("PT-19 a yes to a step says which button they pressed, as it was then, and 
 test("PT-20 words in a named field are in the list, apart from the answers, as they were sent", async () => {
   const base = await read(), fields = more => ({ ...base, noteFields: [{ id: "else", label: "Anything else?", short: "Else" }, { id: "next", label: "What comes next" }, { id: "bare" }, { id: "blank", label: " " }], ...more }), rows = async (ask = "?named=1") => (await get("_decisions" + ask)).decisions
   await write(fields()); await answer(10, 0, { color: "a" }, { notes: { color: "Warmer", else: "Two lines\n\u201cas typed\u201d", bare: "No label", blank: "No label" } }); assert.deepEqual(await rows(), [], "a draft is no decision"); await sendIt(10)
-  const [row] = await rows(); assert.deepEqual([row.namedNotes, row.lines], [[{ title: "Anything else?", words: ["Two lines\n\u201cas typed\u201d"] }], [{ title: "Which color?", answer: "A \u00b7 Red", words: ["Warmer"] }]])
+  const [row] = await rows(); assert.deepEqual([row.namedNotes, row.lines], [[{ title: "Anything else?", words: ["Two lines\n\u201cas typed\u201d"] }], [{ questionId: "color", title: "Which color?", answer: "A \u00b7 Red", words: ["Warmer"] }]])
   // Another label today changes nothing, and a later draft isn't there.
   await write(fields({ noteFields: [{ id: "else", label: "Other" }] })); await answer(11, 10, { color: "a" }, { notes: { else: "Not sent" } }); assert.deepEqual((await rows())[0].namedNotes, row.namedNotes)
   // Nothing but named notes, in the order of the page.

@@ -823,3 +823,96 @@ test("PD-41 Not yet is no yes, and a comment on something answered since is stil
   await sweep(121_000); const [{ message }] = await told()
   assert.doesNotMatch(message, /keep the question open/); assert.match(message, /Before they answered "opening", they also sent a comment on it, which is under "said"/)
 })
+
+const receipts = async seq => ((await get(`/picks/homepage-hero/round/1?seq=${seq}`)).data.questionReceipts ?? []).map(({ questionId, received }) => [questionId, received.seq, received.reply?.text ?? null])
+const recorded = async (seq, text) => { assert.equal((await run(mine, root, "record", "homepage-hero", `--seq=${seq}`)).code, 0); if (text) assert.equal((await words(`reply homepage-hero --seq=${seq}`, text)).code, 0) }
+
+test("PD-42 the clock can jump while a message is on its way, and it's still sent once", async () => {
+  await connect(); await sandbox.live({ claude: [{ ...shop, status: "idle" }], history: await history(), pause: 2500 })
+  await save(10, 0, { picks: { opening: "a" } })
+  const sending = send(10), pending = path.join(loadProject(root).state, "requests/homepage-hero/1/10.pending")
+  for (let i = 0; i < 200 && !await exists(pending); i++) await new Promise(done => setTimeout(done, 10))
+  const old = new Date(Date.now() - 600_000); await new Promise(done => setTimeout(done, 300)); await fs.utimes(pending, old, old)
+  await server.pages.delivery.sweep(Date.now() + 200_000); assert.equal(await state(), "waiting", "nor does a look at the page take it"); await server.pages.delivery.sweep(Date.now() + 240_000)
+  assert.equal((await sending).data.delivery, "sent"); await server.pages.delivery.settled(); await sweep(500_000)
+  assert.equal((await told()).length, 1)
+})
+
+test("PD-43 a claim a stopped server left is found by itself, has its minute of doubt, and goes once", async () => {
+  await connect(); await idle(); await save(10, 0, { picks: { opening: "a" } }); await sandbox.live({ claude: [{ ...shop, status: "busy" }], history: await history() }); await send(10)
+  // It stopped right after it took the message from the inbox.
+  const inbox = path.join(sandbox.home, ".metamodern/picks/inbox"), [name] = await fs.readdir(inbox), pending = path.join(loadProject(root).state, "requests/homepage-hero/1/10.pending")
+  await fs.rename(path.join(inbox, name), pending); await idle()
+  await sweep(); assert.equal(await exists(pending), true, "one that may be on its way is left alone")
+  const old = new Date(Date.now() - 200_000); await fs.utimes(pending, old, old); await sweep(31_000)
+  assert.equal(await exists(pending), false); assert.equal((await told()).length, 0, "it gets its minute first")
+  await sweep(95_000); await sweep(130_000); assert.equal((await told()).length, 1); assert.equal(await one(10), "sent")
+  await sweep(500_000); assert.equal((await told()).length, 1)
+})
+
+test("PD-44 a reply shows with the one question its send was about, and with none when it could be about several", async () => {
+  await three(); await connect(); await idle()
+  await answer(10, 0, { picks: { opening: "a" } }, {}); await recorded(10, "Opening it is."); await answer(11, 10, { picks: { opening: "a", second: "b" } }, {}); await recorded(11, "And second.")
+  assert.deepEqual(await receipts(11), [["opening", 10, "Opening it is."], ["second", 11, "And second."]]); assert.deepEqual(await receipts(10), [["opening", 10, "Opening it is."]])
+  await answer(12, 11, { picks: { opening: "b", second: "b", third: "a" } }, {}); await recorded(12, "Both.")
+  assert.deepEqual(await receipts(12), [["second", 11, "And second."]], "the older one on opening isn't shown in its place")
+  await answer(13, 12, { picks: { opening: "b", third: "a" } }, {}); await recorded(13, "Gone."); assert.deepEqual(await receipts(13), [], "nor for one taken back")
+  // A send from before they said what they were about.
+  const file = path.join(loadProject(root).state, "requests/homepage-hero/1/13.json"), { about, ...old } = JSON.parse(await fs.readFile(file, "utf8")); assert.deepEqual(about, ["second"]); await fs.writeFile(file, JSON.stringify(old))
+  await answer(14, 13, { picks: { opening: "b", third: "a" }, notes: { second: "Hm" } }, {}); assert.deepEqual(await receipts(14), [], "not recorded yet"); await recorded(14)
+  assert.deepEqual(await receipts(14), [["second", 14, null]]); assert.equal("questionReceipts" in (await get("/picks/homepage-hero/round/1?seq=13")).data, false)
+  // "Not what I meant" beside an answer, also on something with the same name as the question. The reply may be about that.
+  const set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")); await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify({ ...set, heard: [{ id: "h1", said: "Blue", did: "Made it blue" }, { id: "third", said: "Big", did: "Made it big" }] }))
+  const aboutOf = async seq => JSON.parse(await fs.readFile(path.join(loadProject(root).state, `requests/homepage-hero/1/${seq}.json`), "utf8")).about
+  await answer(20, 14, { picks: { opening: "b", third: "b" }, notes: { second: "Hm" }, notWhatIMeant: ["h1"] }, {}); await recorded(20, "Not blue then."); assert.deepEqual([await aboutOf(20), await receipts(20)], [["third", "h1"], [["second", 14, null]]])
+  await answer(21, 20, { picks: { opening: "b", third: "a" }, notes: { second: "Hm" }, notWhatIMeant: ["h1", "third"] }, {}); await recorded(21, "Smaller."); assert.deepEqual([await aboutOf(21), await receipts(21)], [["third", "third"], [["second", 14, null]]])
+  // Other settings of a prototype are another answer, also with the same pick.
+  const now = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")), tried = bounce => ({ third: { hash: "x", choices: { a: { knobs: { bounce } } } } }), said = { picks: { opening: "b", third: "a" }, notes: { second: "Hm" }, notWhatIMeant: ["h1", "third"] }
+  for (const [seq, more] of [[30, { tried: tried(0.35) }], [31, { tried: tried(0.5), picks: { ...said.picks, opening: "a" } }]]) await server.pages.delivery.deliver("homepage-hero", now, { ...said, ...more, seq }, "steer")
+  assert.deepEqual([await aboutOf(30), await aboutOf(31)], [["third"], ["opening", "third"]])
+})
+
+test("PD-45 comments on one question each keep their own receipt, also in a group", async () => {
+  await three(); await connect(); await idle(); const stamp = async () => (await get("/picks/homepage-hero/stamp")).data.stamp
+  for (const [seq, before, text] of [[10, 0, "Green?"], [11, 10, "Or gold?"]]) { await save(seq, before, { notes: { opening: text }, keepOpen: ["opening"] }); await post(port, "/picks/homepage-hero/send", { round: 1, seq, mode: "steer", group: true, stamp: await stamp() }) }
+  await answer(12, 11, { picks: { second: "a" } }); await sweep(121_000); assert.equal((await told()).length, 1); await recorded(12, "Second."); for (const seq of [10, 11]) await words(`reply homepage-hero --seq=${seq}`, `On ${seq}.`)
+  assert.deepEqual(await receipts(12), [["opening", 10, "On 10."], ["opening", 11, "On 11."], ["second", 12, "Second."]])
+  // In the next round, a comment on a question from before, and then an answer to a new one.
+  const file = path.join(topic, "questions.json"), set = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...set, round: 2, questions: [...set.questions, { ...set.questions[0], id: "fresh", round: 2 }] })); await connect()
+  for (const [seq, before, data] of [[20, 0, { notes: { third: "Smaller?" }, keepOpen: ["third"] }], [21, 20, { picks: { fresh: "a" } }]]) { assert.equal((await post(port, "/picks/homepage-hero/answers", { round: 2, expectedSeq: before, seq, ...data })).status, 200); await post(port, "/picks/homepage-hero/send", { round: 2, seq, mode: "steer", stamp: await stamp() }); await recorded(seq, `On ${seq}.`) }
+  assert.deepEqual((await get("/picks/homepage-hero/round/2?seq=21")).data.questionReceipts.map(r => [r.questionId, r.received.reply.text]), [["fresh", "On 21."], ["third", "On 20."]])
+})
+
+test("PD-46 None asks for new ones in Picks' words, once, and a round that is over calls nothing open", async () => {
+  await three(); await connect(); await idle(); const last = async () => (await told()).at(-1).message, line = /They chose none of the options on "opening"\. Make new ones, and go by their comment if they wrote one\./
+  await answer(10, 0, { none: ["opening"], notes: { opening: "Quieter" } }, {}); assert.match(await last(), line); assert.doesNotMatch(await last(), /Quieter/)
+  await answer(11, 10, { none: ["opening"], notes: { opening: "Quieter" }, picks: { second: "a" } }, {}); assert.doesNotMatch(await last(), /none of the options/, "it's no news the second time")
+  await answer(12, 11, { none: ["opening", "second"], notes: { opening: "Quieter" } }); await answer(13, 12, { none: ["opening"], notes: { opening: "Quieter" }, picks: { second: "b" } }); await sweep(121_000)
+  assert.match(await last(), /brings 2 answers/); assert.doesNotMatch(await last(), /none of the options/, "they took it back before it went out")
+  await save(14, 13, { none: ["opening"], notes: { opening: "Quieter", third: "Why?" }, picks: { second: "b" }, keepOpen: ["third"] }); await post(port, "/picks/homepage-hero/send", { round: 1, seq: 14, mode: "steer", group: true, stamp: (await get("/picks/homepage-hero/stamp")).data.stamp })
+  await answer(15, 14, { none: ["opening"], notes: { opening: "Quieter" }, picks: { second: "b", third: "a" } })
+  const file = path.join(topic, "questions.json"), set = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...set, round: 2 })); await sweep()
+  assert.match(await last(), /They sent a comment on "third"\. Reply to it\./); assert.doesNotMatch(await last(), /keep the question open|still has/)
+  // The same when they pause the topic.
+  await fs.writeFile(file, JSON.stringify(set)); await save(16, 15, { picks: { third: "a" }, notes: { second: "Hm?" }, keepOpen: ["second"] }); await post(port, "/picks/homepage-hero/send", { round: 1, seq: 16, mode: "steer", group: true, stamp: (await get("/picks/homepage-hero/stamp")).data.stamp })
+  await fs.writeFile(file, JSON.stringify({ ...set, parked: "2027-01-01T00:00:00Z" })); await sweep(); assert.match(await last(), /revision 16/); assert.doesNotMatch(await last(), /keep the question open|still has/)
+})
+
+test("PD-47 an answer nobody closed is brought up once, with the next one recorded, and never one from before or still under way", async () => {
+  await three(); await connect(); await idle(); const state = loadProject(root).state, file = seq => path.join(state, `requests/homepage-hero/1/${seq}.recorded.json`)
+  const age = async (seq, more) => { const note = JSON.parse(await fs.readFile(file(seq), "utf8")); await fs.writeFile(file(seq), JSON.stringify({ ...note, at: new Date(Date.now() - 3 * 3_600_000), ...more })) }
+  await answer(10, 0, { picks: { opening: "a" } }, {}); await recorded(10)
+  const next = async () => { const f = path.join(topic, "questions.json"), set = JSON.parse(await fs.readFile(f, "utf8")); await fs.writeFile(f, JSON.stringify({ ...set, round: set.round + 1 })); await run(mine, root, "connect", "homepage-hero", "Shop homepage"); await run(mine, root, "stop") }
+  const round = async (r, seq) => { assert.equal((await post(port, "/picks/homepage-hero/answers", { round: r, expectedSeq: 0, seq, picks: { opening: "b" } })).status, 200); await post(port, "/picks/homepage-hero/send", { round: r, seq, mode: "steer", stamp: (await get("/picks/homepage-hero/stamp")).data.stamp }); return (await run(mine, root, "record", "homepage-hero", `--seq=${seq}`)).stdout }
+  await next(); assert.doesNotMatch(await round(2, 20), /never told/, "it may still be under way")
+  await age(10); await next(); const said = await round(3, 30)
+  assert.match(said, /You recorded this answer earlier and never told Sam what came of it\. This is the only reminder[^]*\n- homepage-hero, round 1, revision 10, recorded /); assert.match(said, /reply homepage-hero --seq=10 --did <<'EOF'/); assert.doesNotMatch(said, /revision 20/)
+  await next(); assert.doesNotMatch(await round(4, 40), /never told/, "only once")
+  for (const [r, seq, more] of [[2, 20, { closes: undefined }], [3, 30, {}]]) { const f = path.join(state, `requests/homepage-hero/${r}/${seq}.recorded.json`), note = JSON.parse(await fs.readFile(f, "utf8")); await fs.writeFile(f, JSON.stringify({ ...note, at: new Date(Date.now() - 3 * 3_600_000), ...more })) }
+  assert.equal((await words("reply homepage-hero --seq=30 --did", "Done.")).code, 0)
+  await next(); assert.doesNotMatch(await round(5, 50), /never told/, "not one from before Picks asked, and not one that was closed")
+  // Recorded again much later, it isn't its own reminder. Two at once have a command each.
+  for (const [r, seq] of [[4, 40], [5, 50]]) { const f = path.join(state, `requests/homepage-hero/${r}/${seq}.recorded.json`), note = JSON.parse(await fs.readFile(f, "utf8")); await fs.writeFile(f, JSON.stringify({ ...note, at: new Date(Date.now() - (60 - seq / 10) * 3_600_000) })) }
+  const again = (await run(mine, root, "record", "homepage-hero", "--seq=50")).stdout; assert.match(again, /--seq=40 --did/); assert.doesNotMatch(again, /--seq=50 --did/)
+  await fs.unlink(path.join(state, "requests/homepage-hero/4/40.reminded.json")); await next(); const both = await round(6, 60); assert.match(both, /these answers[^]*--seq=40 --did[^]*--seq=50 --did/)
+})

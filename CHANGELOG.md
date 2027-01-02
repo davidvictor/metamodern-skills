@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.46.10 — 2027-01-01
+
+- `metamodern-run-picks` 0.15.10: an answer that was never closed comes up once, and a reply can be shown with its own question.
+  - `picks record` names earlier answers of the same conversation that have no `--did`, two hours after they were recorded, once each. Answers from before this version are left alone. Test: PD-47.
+  - The message about "None of these" asks for new options, in Picks' words. Test: PD-46.
+  - `/round` has `questionReceipts`, and `/_decisions` has `questionId` on each line and `said` on a row. Tests: PD-44, PD-45, PC-07.
+  - A message a stopped server had claimed is found without anyone opening the page, and never one that is still on its way, also when the computer slept in between. Tests: PD-42, PD-43.
+  - When a round ends while answers wait, the message calls no question open that may have been answered. Test: PD-46.
+
 ## 1.46.9 — 2027-01-01
 
 - `metamodern-run-picks` 0.15.9: an app can let answers wait for each other, and send a comment that answers nothing yet. Both only happen when an app asks for it. Picks' own page works as before.

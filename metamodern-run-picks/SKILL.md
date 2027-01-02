@@ -98,7 +98,7 @@ What each answer means:
 | Keep going | Develop this option further. It is not chosen yet. |
 | Keep both | Carry both on, whole. Do not ask them to choose between the two again. |
 | No | Drop this option. Do not bring it back. |
-| None of these | Make new options from the notes. |
+| None of these | Make new options from the notes. The message says so too. |
 | Explore both, Explore options | Make a matching first version of each named path, then bring them back to compare. |
 | Note or picture comment alone | It counts as an answer. Act on it. |
 | Go | Do exactly the step named in `for`, once. Nothing more. |

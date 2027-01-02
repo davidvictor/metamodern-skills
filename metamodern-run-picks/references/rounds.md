@@ -63,6 +63,7 @@ Keep the quotes around `EOF`. Then amounts, backticks and apostrophes arrive as 
 
 - The words belong to the answer you recorded last, or to the one `--seq` names. An answer the person changes afterward starts without them, and the old words stay with the old answer.
 - An answer that isn't recorded gets none. When a newer one has been sent, read and record that first.
+- **An answer you recorded and never closed comes up once.** When you record another one in the project, `picks record` names those older than two hours that have no `--did`, with the command for it. It wakes nobody, and asks only once.
 - They are kept with the receipts, never in `answers.json`. They are no answer and no decision, and an answer in progress never changes because of them.
 
 In `/_decisions`, a line about a question they are still exploring has `furtherNames` and `noNames`: the names of the ideas that go further and of those that don't, in the order they were shown. Either can be empty. Both are left out when nothing was said about an idea, or one has no name here.
@@ -76,6 +77,10 @@ A row in `/_decisions` also has `chosen` when there is a picture of what they ch
 Apps that read Picks get `received` with `seq`, `at` (when it was recorded), `reply` and `did`, each with `text` and `at`. It is in `/data` for the answer shown, in the rows of `/_home` and `/_list` for the last one sent, in the rows of `/_decisions` for the answer each is about, and in `/round`. Something the person let go of has none there. `/stamp` has a short `received` that changes with it. No other stamp does.
 
 A row in `/_looked` about a comment has `saved`, with the `round` and the `seq` of the submission that brought the comment as it is now: its words, its places in the picture and the version it is on. Its `at` is from then too. A later answer in the same round doesn't move it, so a reply to that one is never shown as a reply to this. `saved.exact` is `true` when that is certain. An older Picks gives `saved` without it, and then the `seq` may be a later answer's, so don't show its reply. `saved` is left out when nobody was told yet, and when nothing can say, as for a comment sent before 0.15.6.
+
+Each entry in `lines` has `questionId`. A row has `said` when the round has comments, sent earlier with `keepOpen`, that the newest answer doesn't have any more: the IDs of their questions. Their words are in `answers.said` in `/round`.
+
+`/round/<round>?seq=<seq>` has `questionReceipts`, a list of `{questionId, received}`, when a reply belongs to one question for certain: for the send that last changed a question, and for every comment sent on it with `keepOpen`, and only when that send was about this one question. Words in a named field count as something of their own. A question whose last change came with others is left out, and so is everything sent before Picks kept what a send was about. So a question can be there more than once, each time with another `received.seq`.
 
 ### Answers that wait for each other
 

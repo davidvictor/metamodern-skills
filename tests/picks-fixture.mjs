@@ -21,7 +21,7 @@ export async function makeHome() {
 import fs from "node:fs"; import readline from "node:readline"
 const args = process.argv.slice(2), live = JSON.parse(fs.readFileSync(process.env.PICKS_STATE, "utf8"))
 const log = entry => fs.appendFileSync(process.env.PICKS_LOG, JSON.stringify(entry) + "\\n"), say = data => console.log(JSON.stringify(data))
-// live.slow hangs the list, live.mute drops the answer to a message, live.decline refuses it, and live.hold accepts it without showing it.
+// live.pause takes that long to take a message, live.slow hangs the list, live.mute drops the answer to a message, live.decline refuses it, and live.hold accepts it without showing it.
 const arrive = message => live.history && !live.hold && fs.appendFileSync(live.history, JSON.stringify({ type: "queue-operation", operation: "enqueue", content: "<cross-session-message>\\n" + message }) + "\\n")
 if (args[0] === "agents") live.slow ? setTimeout(() => {}, 60000) : say(live.claude ?? [])
 else if (args[0] === "-p") { log({ resumed: args[2], message: args.at(-1), cwd: process.cwd() }); say({ session_id: args[2], type: "system" }); if (!live.silent) say({ session_id: args[2], type: "assistant" }) }
@@ -34,6 +34,7 @@ else for await (const line of readline.createInterface({ input: process.stdin })
   else if (method === "thread/turns/list") reply({ data: live.turns ?? [] })
   else if (method === "tools/call" && params.name === "ListAgents") text({ sections: [{ source: "peers", rows: (live.claude ?? []).map(s => ({ name: s.name, ref: "abc123", status: s.status })) }] })
   else if (method === "tools/call") {
+    if (live.pause) await new Promise(done => setTimeout(done, live.pause))
     log({ told: params.arguments.to, message: params.arguments.message })
     if (live.mute) process.exit(1)
     if (live.decline) text({ success: false, message: "Too many messages to this session just now" })

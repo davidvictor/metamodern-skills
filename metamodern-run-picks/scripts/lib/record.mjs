@@ -177,6 +177,10 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
     if (told) try { said = (words ? await delivery.say(id, { reply: words }, rd.seq) : await delivery.receivedOf(id, R, rd.seq))?.reply ?? null; }
     catch (error) { console.warn(`The answer is recorded, so don't record it again. Only your words weren't saved: ${error.message}`); }
   }
+  // Once for each, and never for the one just recorded. It comes along with something they do anyway, so it wakes nobody.
+  const open = request ? await delivery.unclosed({ but: { id, round: R, seq: rd.seq } }).catch(() => []) : [];
+  if (open.length) console.log(`\nYou recorded ${open.length === 1 ? 'this answer' : 'these answers'} earlier and never told ${project.person} what came of ${open.length === 1 ? 'it' : 'them'}. This is the only reminder. `
+    + `If it's done, say what you did in one sentence. If not, go on and say it then.\n${open.map(one => `\n- ${one.id}, round ${one.round}, revision ${one.seq}, recorded ${when(one.at)}:\n${sayCommand(one.id, ` --seq=${one.seq} --did`)}`).join('\n')}`);
   // The last line, because every agent reads that one.
   console.log(said ? `\nSaved for ${project.person}: "${said.text}"\nNow say the same in this conversation, before you start.`
     : `${request ? `\nTo save your words with this answer, put them in place of the dots:\n${sayCommand(id)}\n` : ''}\nNow tell ${project.person} in one or two sentences what you understood and what happens next, before you start.${request ? ' Save the same words with the command above.' : ''}`);

@@ -30,7 +30,7 @@ test("PC-01 a comment goes to the conversation and leaves its question open, whi
   for (const words of [{ notes: { color: "What about green?" } }, { notes: { "color:b": "Too dark" } }, { marks: { color: [mark("This corner")] } }]) {
     const before = seq; seq += 10
     const r = await answer(seq, before, { ...words, keepOpen: ["color"] }); assert.deepEqual([r.status, r.data.keepOpen], [200, ["color"]])
-    assert.ok((await sendIt(seq)).data.delivery); assert.equal(await open(), 2, JSON.stringify(words))
+    const sent = await sendIt(seq); assert.equal(sent.status, 200); assert.ok(sent.data.delivery); assert.equal(await open(), 2, JSON.stringify(words))
   }
   const calls = await fs.readFile(sandbox.env.PICKS_LOG, "utf8"); assert.match(calls, /What they wrote on \\"color\\" is only a comment/)
   const kept = JSON.parse(await fs.readFile(path.join(loadProject(root).state, "requests/sheet/1/10.json"), "utf8")); assert.deepEqual([kept.answers.notes, kept.answers.keepOpen], [{ color: "What about green?" }, ["color"]])
@@ -89,4 +89,11 @@ test("PC-06 the same words in the same place on a new picture are a new comment"
   assert.deepEqual((await round()).marks.color.map(m => m.stamp), ["2:2"])
   await answer(30, 20, { picks: { color: ["a"] }, marks: { color: [on("2:2"), on("2:2", [80, 40])] } })
   assert.deepEqual((await round()).marks.color.map(m => m.of), [[80, 40]], "beside an answer it isn't dropped either")
+})
+
+test("PC-07 Decided names each line's question, and the questions with a comment the newest answer doesn't have", async () => {
+  await answer(10, 0, { notes: { color: "What about green?" }, keepOpen: ["color"] }); await sendIt(10)
+  let [row] = (await get("_decisions")).decisions; assert.deepEqual([row.lines.map(l => l.questionId), "said" in row], [["color"], false])
+  await answer(20, 10, { picks: { size: "a" } }); await sendIt(20);
+  [row] = (await get("_decisions")).decisions; assert.deepEqual([row.seq, row.lines.map(l => l.questionId), row.said], [20, ["size"], ["color"]])
 })
