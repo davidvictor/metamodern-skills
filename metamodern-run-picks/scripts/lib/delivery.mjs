@@ -13,6 +13,8 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const STALE = 180_000;
 /** How long to leave a send that may have arrived before looking again, and how long it's still worth it. */
 const DOUBT = 60_000, DAY = 86_400_000;
+/** How long work on an answer may take before Picks asks what came of it. */
+const UNDER_WAY = 7_200_000;
 /** How long answers of one round wait for each other, when an app asks for it. Counted from the first one. */
 const GROUP = 120_000;
 const inbox = () => path.join(stateHome(), 'inbox');
@@ -178,13 +180,31 @@ export function deliveryFor(project) {
       // A revision whose own file was damaged may be known from another one.
       const notes = await Promise.all(all.map(one => waits(id, round, one.seq))), brings = [...new Map(notes.flatMap(note => note.brings).sort((a, b) => !!a.about - !!b.about).map(one => [one.seq, one])).values()].sort((a, b) => a.seq - b.seq);
       const files = places(owner.thread, id, round, newest), own = groupFile(id, round, newest);
-      await whole(own, { ...notes.at(-1), at: new Date(), brings, message: messageFor(id, round, newest, brings), from: await historyLength(owner.app, owner.thread) });
+      // None of these that they took back again before it went out is no news.
+      const last = (await read(files.stem + '.json').catch(() => null))?.answers, now = brings.map(one => ({ ...one, none: one.none?.filter(key => last?.none?.includes(key)) }));
+      await whole(own, { ...notes.at(-1), at: new Date(), brings, message: messageFor(id, round, newest, now), from: await historyLength(owner.app, owner.thread) });
       for (const { seq } of all.slice(0, -1)) {
         await whole(path.join(folder(id, round), seq + '.with.json'), { seq: newest });
         await unlink(groupFile(id, round, seq));
       }
-      return await claim(own, files.pending) ? files : null;
+      const release = hold(files.pending);
+      if (await claim(own, files.pending)) return { ...files, release };
+      release();
+      return null;
     });
+  }
+  /** The messages this server is bringing right now. Their claims are never a stopped server's, however old the clock makes them look, such as after the computer slept. */
+  const bringing = new Map();
+  const hold = pending => {
+    bringing.set(pending, (bringing.get(pending) ?? 0) + 1);
+    let held = true;
+    return () => { if (!held) return; held = false; const n = bringing.get(pending) - 1; if (n) bringing.set(pending, n); else bringing.delete(pending); };
+  };
+  /** Takes a claim a stopped server left. It may just have been sent, so it gets its time of doubt from now. */
+  async function leftOver(pending, unsure) {
+    if (!await claim(pending, unsure)) return false;
+    await utimes(unsure, new Date(), new Date()).catch(() => {});
+    return true;
   }
   const looked = new Map();
   /** Where one revision is, with a short reason when the person can do something about it. */
@@ -200,9 +220,9 @@ export function deliveryFor(project) {
     const queued = await read(stem + '.queued.json');
     if (queued) return { delivery: queued.t3 && await turnedUp(owner, queued, stem, stem + '.queued.json') ? 'sent' : 'queued' };
     const claimed = await stat(pending).catch(() => null);
-    if (claimed && Date.now() - claimed.mtimeMs <= STALE) return { delivery: 'waiting' };
+    if (claimed && (bringing.has(pending) || Date.now() - claimed.mtimeMs <= STALE)) return { delivery: 'waiting' };
     // A server that stopped halfway leaves its claim behind. The message may have gone.
-    if (claimed) await claim(pending, unsure);
+    if (claimed) await leftOver(pending, unsure);
     const note = await read(unsure);
     if (!note) return {};
     // It can still turn up.
@@ -233,7 +253,7 @@ export function deliveryFor(project) {
   function messageFor(id, round, seq, brings = []) {
     const open = stillOpen(id, round), kept = [...new Set(brings.flatMap(one => one.kept ?? []))], named = keys => keys.map(key => `"${key}"`).join(' and ');
     // A later answer in the same message can have settled what they first only wrote about.
-    const waiting = kept.filter(key => !open || open.includes(key)), settled = kept.filter(key => !waiting.includes(key));
+    const waiting = kept.filter(key => open?.includes(key)), settled = open ? kept.filter(key => !waiting.includes(key)) : [], none = [...new Set(brings.flatMap(one => one.none ?? []))];
     return `${project.person} submitted picks for "${id}", round ${round}, revision ${seq}, in ${project.root}. `
       + `Read the complete submission in ${path.join(folder(id, round), seq + '.json')}. Follow the ${project.skill} skill. `
       + 'Check every choice, typed note, comment on an option and picture comment, and open the marked pictures. '
@@ -244,6 +264,9 @@ export function deliveryFor(project) {
       + 'Do not apply a newer draft. Leave unanswered questions open. '
       + (!open ? '' : open.length ? `This round still has ${open.length} open question${open.length === 1 ? '' : 's'}: ${open.join(', ')}. Start on what is answered, unless it depends on an open one. ` : 'Nothing is open any more. ')
       + (waiting.length ? `What they wrote on ${named(waiting)} is only a comment. Reply to it, and keep the question open. ` : '')
+      // The round is over, or can't be read. Then nobody can tell whether it was answered since.
+      + (!open && kept.length ? `They sent a comment on ${named(kept)}. Reply to it. ` : '')
+      + (none.length ? `They chose none of the options on ${named(none)}. Make new ones, and go by their comment if they wrote one. ` : '')
       + (settled.length ? `Before they answered ${named(settled)}, they also sent a comment on it, which is under "said". Reply to that too. ` : '')
       + `Then tell ${project.person} the same in this conversation, with the number of notes and picture comments. The Picks page sent this and cannot read what you write here.`;
   }
@@ -257,34 +280,39 @@ export function deliveryFor(project) {
     // Only a tap on Resend repeats what may already be there. A repeat of the first tap never does.
     const again = delivery === 'unconfirmed' && mode === 'again';
     if (delivery && delivery !== 'waiting' && !again) return delivery;
-    /** Sends everything that waits in this round now. Whoever was quicker has it already. */
-    const gathered = async () => {
-      const taken = await gather(owner, id, round);
-      return taken ? hand(owner, ownerFile(id, round), taken, mode, { first: false, now: false, look: false }) : (await destination(id, set, seq)).delivery;
-    };
-    if (recipient.detail === 'grouping') return group ? 'waiting' : gathered();
-    if (delivery) {
-      if (!await claim(again ? files.unsure : files.signal, pending)) return (await destination(id, set, seq)).delivery;
-    } else {
-      const touched = item => ['picks', 'explore', 'more', 'no', 'marks', 'notes'].some(k => saved[k]?.[item.id]) || saved.none?.includes(item.id) || optionNotes(item, saved).length > 0;
-      const snapshot = { id, round, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard, ask: set.ask, branch: set.branch, pictures };
-      const others = await grouped(id, round);
-      if (group || others.length) {
-        const about = await newIn(id, round, seq, set, saved), yes = set.questions.some(q => q.kind === 'go' && about.includes(q.id) && has(saved.picks?.[q.id]) && saved.picks[q.id] !== 'notyet'), now = Date.now();
-        // The first one sets the time for all.
-        const notes = (await Promise.all(others.map(one => waits(id, round, one.seq)))).filter(Boolean), damaged = notes.some(note => note.damaged), first = notes.find(note => !note.damaged)?.sendAt;
-        await mkdir(groups, { recursive: true, mode: 0o700 });
-        await whole(stem + '.json', snapshot);
-        await whole(groupFile(id, round, seq), { at: new Date(now), sendAt: first ?? new Date(now + GROUP).toISOString(), brings: [{ seq, about, ...(saved.keepOpen?.length && { kept: saved.keepOpen }) }] });
-        // A yes to a step never waits, and nothing waits beside a file that can't be read.
-        return group && !yes && !damaged ? 'waiting' : gathered();
+    const release = hold(pending);
+    try {
+      /** Sends everything that waits in this round now. Whoever was quicker has it already. */
+      const gathered = async () => {
+        const taken = await gather(owner, id, round);
+        return taken ? hand(owner, ownerFile(id, round), taken, mode, { first: false, now: false, look: false }) : (await destination(id, set, seq)).delivery;
+      };
+      if (recipient.detail === 'grouping') return group ? 'waiting' : await gathered();
+      if (delivery) {
+        if (!await claim(again ? files.unsure : files.signal, pending)) return (await destination(id, set, seq)).delivery;
+      } else {
+        const touched = item => ['picks', 'explore', 'more', 'no', 'marks', 'notes'].some(k => saved[k]?.[item.id]) || saved.none?.includes(item.id) || optionNotes(item, saved).length > 0;
+        // What is new in it, for whoever asks later which answer a reply is about. When that can't be told, it is left out, and nothing waits for it.
+        const about = await newIn(id, round, seq, set, saved).catch(() => null), none = (about ?? []).filter(key => saved.none?.includes(key) && set.questions.some(q => q.id === key && (q.kind === 'one' || q.kind === 'several')));
+        const snapshot = { id, round, about: about ?? undefined, answers: saved, questions: set.questions.filter(item => (item.round ?? 1) === round || touched(item)), noteFields: set.noteFields, heard: set.heard, ask: set.ask, branch: set.branch, pictures };
+        const others = await grouped(id, round);
+        if (group || others.length) {
+          const yes = set.questions.some(q => q.kind === 'go' && (about ?? [q.id]).includes(q.id) && has(saved.picks?.[q.id]) && saved.picks[q.id] !== 'notyet'), now = Date.now();
+          // The first one sets the time for all.
+          const notes = (await Promise.all(others.map(one => waits(id, round, one.seq)))).filter(Boolean), damaged = notes.some(note => note.damaged), first = notes.find(note => !note.damaged)?.sendAt;
+          await mkdir(groups, { recursive: true, mode: 0o700 });
+          await whole(stem + '.json', snapshot);
+          await whole(groupFile(id, round, seq), { at: new Date(now), sendAt: first ?? new Date(now + GROUP).toISOString(), brings: [{ seq, about, ...(saved.keepOpen?.length && { kept: saved.keepOpen }), ...(none.length && { none }) }] });
+          // A yes to a step never waits, and nothing waits beside a file that can't be read.
+          return group && !yes && !damaged ? 'waiting' : await gathered();
+        }
+        const note = { at: new Date(), message: messageFor(id, round, seq, [{ seq, kept: saved.keepOpen, none }]), from: await historyLength(app, threadId) };
+        await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
+        try { await writeFile(stem + '.json', JSON.stringify(snapshot, null, 2), { mode: 0o600 }); }
+        catch (error) { await unlink(pending); throw error; }
       }
-      const note = { at: new Date(), message: messageFor(id, round, seq, [{ seq, kept: saved.keepOpen }]), from: await historyLength(app, threadId) };
-      await writeFile(pending, JSON.stringify(note), { flag: 'wx', mode: 0o600 });
-      try { await writeFile(stem + '.json', JSON.stringify(snapshot, null, 2), { mode: 0o600 }); }
-      catch (error) { await unlink(pending); throw error; }
-    }
-    return hand(owner, ownerFile(id, round), files, mode === 'again' ? 'steer' : mode, { first: !delivery, now: !!delivery, look: again });
+      return await hand(owner, ownerFile(id, round), files, mode === 'again' ? 'steer' : mode, { first: !delivery, now: !!delivery, look: again });
+    } finally { release(); }
   }
 
   /** Brings a short message about finished work the person looked at. It has a place of its own beside the round's submissions, and the same receipts.
@@ -331,14 +359,18 @@ export function deliveryFor(project) {
     if (kept) return { delivery: 'waiting', detail: WHY.find(why => kept[why]) };
     for (const delivery of ['recorded', 'steered', 'sent', 'queued']) if (await read(`${stem}.${delivery}.json`)) return { delivery };
     const claimed = await stat(pending).catch(() => null);
-    if (claimed) return { delivery: Date.now() - claimed.mtimeMs <= STALE ? 'waiting' : 'unconfirmed' };
+    if (claimed) return { delivery: bringing.has(pending) || Date.now() - claimed.mtimeMs <= STALE ? 'waiting' : 'unconfirmed' };
     return { delivery: await read(unsure) ? 'unconfirmed' : null };
   }
   const owned = async (id, round) => !!await ownerOf(id, round);
   const where = async (id, round, seq) => { const owner = await ownerOf(id, round); return owner ? stateOf(owner, id, round, seq) : {}; };
 
   /** Takes a claimed submission to its conversation, then leaves one receipt or puts it back in the inbox. */
-  async function hand(owner, ownedIn, { stem, pending, unsure, signal }, mode, { first, look, quiet, now }) {
+  async function hand(owner, ownedIn, files, mode, how) {
+    const release = files.release ?? hold(files.pending);
+    try { return await bring(owner, ownedIn, files, mode, how); } finally { release(); }
+  }
+  async function bring(owner, ownedIn, { stem, pending, unsure, signal }, mode, { first, look, quiet, now }) {
     await utimes(pending, new Date(), new Date());
     const note = await read(pending), { at, message, from, looks, tries = 0, held, look: doubt, retried } = note, check = look || doubt;
     let { t3, items } = note;
@@ -420,8 +452,10 @@ export function deliveryFor(project) {
         if (place !== key) continue;
         const files = places(thread, id, Number(round), Number(seq)), owner = await ownerOf(id, Number(round));
         const kept = await stat(files.signal).catch(() => null), note = kept && await read(files.signal);
-        if (owner?.thread !== thread || !note || clock - kept.mtimeMs < pause(note.tries ?? 0) || !await claim(files.signal, files.pending)) continue;
-        const job = hand(owner, ownerFile(id, Number(round)), files, 'steer', { now: true, quiet: true }).catch(() => {}).finally(() => going.delete(job)); // Already logged and kept.
+        if (owner?.thread !== thread || !note || clock - kept.mtimeMs < pause(note.tries ?? 0)) continue;
+        const release = hold(files.pending);
+        if (!await claim(files.signal, files.pending).catch(error => { release(); throw error; })) { release(); continue; }
+        const job = hand(owner, ownerFile(id, Number(round)), { ...files, release }, 'steer', { now: true, quiet: true }).catch(() => {}).finally(() => going.delete(job)); // Already logged and kept.
         going.add(job);
       }
     } finally { sweeping = false; }
@@ -445,6 +479,11 @@ export function deliveryFor(project) {
    * If it isn't there, it goes back in the inbox, once. The recorder takes a revision only once, so a late copy changes nothing. */
   async function lookAgain(clock) {
     const requests = path.join(project.state, 'requests'), kept = await readdir(requests, { recursive: true }).catch(() => []);
+    // A server that stopped between claiming a message and sending it leaves the claim. Nobody may be looking at the page to notice.
+    for (const [i, file] of kept.entries()) if (file.endsWith('.pending')) try {
+      const at = path.join(requests, file), unsure = file.slice(0, -8) + '.unconfirmed.json';
+      if (!bringing.has(at) && clock - (await stat(at)).mtimeMs > STALE && !bringing.has(at) && await leftOver(at, path.join(requests, unsure))) kept[i] = unsure;
+    } catch (error) { if (error.code !== 'ENOENT') console.error(new Date().toISOString(), 'delivery', file, error.message); }
     for (const file of kept) {
       const [, id, round, seq] = /^([^/\\]+)[/\\](\d+)[/\\](\d+)\.unconfirmed\.json$/.exec(file) ?? [];
       if (!id) continue;
@@ -471,13 +510,58 @@ export function deliveryFor(project) {
   async function markRecorded(id, round, seq) {
     const { stem, signal } = places((await ownerOf(id, round)).thread, id, round, seq), at = new Date();
     // Recording it again keeps the first time.
-    const mark = async file => { if (!(await read(file + '.recorded.json').catch(() => null))?.at) await whole(file + '.recorded.json', { at }); };
+    const mark = async file => { if (!(await read(file + '.recorded.json').catch(() => null))?.at) await whole(file + '.recorded.json', { at, closes: true }); };
     await mark(stem);
     await claim(signal, stem + '.steered.json');
     // The newest has everything in it, so the ones that came in its message, or still wait for it, are recorded too.
     const dir = folder(id, round), older = async () => (await grouped(id, round)).filter(one => one.seq <= seq), held = await older(), brought = new Set([seq, ...held.map(one => one.seq)].map(Number));
     for (const name of await readdir(dir)) { const one = Number(/^(\d+)\.with\.json$/.exec(name)?.[1]); if (one && brought.has(await bringer(id, round, one))) await mark(path.join(dir, String(one))); }
     if (held.length) await exclusive(dir, async () => { for (const one of await older()) { await mark(path.join(dir, String(one.seq))); await unlink(groupFile(id, round, one.seq)); } });
+  }
+
+  /** What this conversation recorded in this project and never said the end of, oldest first. Each is given once. Only what was recorded since Picks asks for it, and
+   * only the last answer of a round, because the ones before it are part of it. One from the last two hours may still be under way. */
+  async function unclosed({ most = 5, clock = Date.now() } = {}) {
+    const me = caller(), requests = path.join(project.state, 'requests'), last = new Map();
+    if (!me) return [];
+    for (const file of await readdir(requests, { recursive: true }).catch(() => [])) {
+      const [, id, round, seq] = /^([^/\\]+)[/\\](\d+)[/\\](\d+)\.recorded\.json$/.exec(file) ?? [], key = id + '/' + round;
+      if (id && !(last.get(key)?.seq > Number(seq))) last.set(key, { id, round: Number(round), seq: Number(seq) });
+    }
+    const found = [];
+    for (const one of last.values()) try {
+      const stem = path.join(folder(one.id, one.round), String(one.seq)), { at, closes } = await read(stem + '.recorded.json') ?? {};
+      if (!closes || clock - Date.parse(at) < UNDER_WAY || (await read(stem + '.reply.json'))?.did || await read(stem + '.reminded.json') || !same(await ownerOf(one.id, one.round), me)) continue;
+      found.push({ ...one, at, stem });
+    } catch { /* One that can't be read reminds nobody. */ }
+    const now = found.sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, most);
+    for (const { stem } of now) await whole(stem + '.reminded.json', { at: new Date(clock) });
+    return now.map(({ stem, ...one }) => one);
+  }
+
+  /** The receipts of single questions in one saved answer: of the send that last changed each, and of every comment sent on it, but only when that send was about this
+   * one question. A reply to a send about several could be about any of them, so it is left out, and so is anything from before sends said what they were about. */
+  async function receiptsOf(id, round, seq) {
+    const dir = folder(id, round), seqs = (await readdir(dir)).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n && n <= seq).sort((a, b) => b - a), all = new Map();
+    for (const n of seqs) all.set(n, await read(path.join(dir, n + '.json')).catch(() => null));
+    const now = all.get(seq), out = [];
+    for (const key of (now?.questions ?? []).map(q => q.id)) {
+      const from = new Set((now.answers?.said ?? []).filter(s => s.question === key).map(s => s.seq));
+      for (const n of seqs) {
+        const about = all.get(n)?.about;
+        if (!Array.isArray(about)) break;
+        if (!about.includes(key)) continue;
+        from.add(n);
+        break;
+      }
+      for (const n of [...from].sort((a, b) => a - b)) {
+        const { about, answers } = all.get(n) ?? {};
+        if (about?.length !== 1 || about[0] !== key || words(answers, key) === words(null, key)) continue;
+        const received = await receivedOf(id, round, n);
+        if (received) out.push({ questionId: key, received });
+      }
+    }
+    return out;
   }
 
   /** That the conversation has this exact answer, since when, and what it said about it. Undefined until it is recorded.
@@ -515,7 +599,7 @@ export function deliveryFor(project) {
     return receivedOf(id, one.round, one.seq);
   }
 
-  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, peek, owned, where, sweep, settled, markRecorded, receivedOf, say };
+  return { register, mine, carry, draftFile, withDraft, newerDraft, requestInfo, destination, deliver, tell, withdraw, peek, owned, where, sweep, settled, markRecorded, receivedOf, receiptsOf, unclosed, say };
 }
 
 /** Codex answers before it saves the message. Promote only this exact revision, and leave the receipt alone if unsure. */

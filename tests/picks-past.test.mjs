@@ -414,7 +414,7 @@ test("PT-19 a yes to a step says which button they pressed, as it was then, and 
 test("PT-20 words in a named field are in the list, apart from the answers, as they were sent", async () => {
   const base = await read(), fields = more => ({ ...base, noteFields: [{ id: "else", label: "Anything else?", short: "Else" }, { id: "next", label: "What comes next" }, { id: "bare" }, { id: "blank", label: " " }], ...more }), rows = async (ask = "?named=1") => (await get("_decisions" + ask)).decisions
   await write(fields()); await answer(10, 0, { color: "a" }, { notes: { color: "Warmer", else: "Two lines\n\u201cas typed\u201d", bare: "No label", blank: "No label" } }); assert.deepEqual(await rows(), [], "a draft is no decision"); await sendIt(10)
-  const [row] = await rows(); assert.deepEqual([row.namedNotes, row.lines], [[{ title: "Anything else?", words: ["Two lines\n\u201cas typed\u201d"] }], [{ title: "Which color?", answer: "A \u00b7 Red", words: ["Warmer"] }]])
+  const [row] = await rows(); assert.deepEqual([row.namedNotes, row.lines], [[{ title: "Anything else?", words: ["Two lines\n\u201cas typed\u201d"] }], [{ questionId: "color", title: "Which color?", answer: "A \u00b7 Red", words: ["Warmer"] }]])
   // Another label today changes nothing, and a later draft isn't there.
   await write(fields({ noteFields: [{ id: "else", label: "Other" }] })); await answer(11, 10, { color: "a" }, { notes: { else: "Not sent" } }); assert.deepEqual((await rows())[0].namedNotes, row.namedNotes)
   // Nothing but named notes, in the order of the page.

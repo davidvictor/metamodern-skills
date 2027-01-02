@@ -72,7 +72,9 @@ function answersIn(id, set, answers) {
     const picks = said.map(q => rd.picks?.[q.id]).filter(Boolean);
     return [{ id, round: Number(r), seq: rd.seq ?? null, at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
       yes: picks.length > 0 && !picks.every(p => p === 'notyet'), went: went(said, rd), ...(said.length && said.every(q => onlyComment(q, rd)) && { comment: true }),
-      lines: said.map(q => ({ title: q.title, answer: q.kind === 'look' ? '' : describe(q, rd), words: words(q), ...further(q, rd), ...(q.kind === 'go' && rd.picks?.[q.id] === 'go' && { go: q.id }) })),
+      // Comments sent earlier in the round that the newest answer doesn't have any more.
+      ...(rd.said?.length && { said: (set.questions ?? []).map(q => q.id).filter(key => rd.said.some(s => s.question === key)) }),
+      lines: said.map(q => ({ questionId: q.id, title: q.title, answer: q.kind === 'look' ? '' : describe(q, rd), words: words(q), ...further(q, rd), ...(q.kind === 'go' && rd.picks?.[q.id] === 'go' && { go: q.id }) })),
       picture: said.flatMap(q => { const [pick] = [].concat(rd.picks?.[q.id] ?? []); return [q.options?.find(o => o.v === pick)?.img, ...picturesOf(q).keys()]; }).find(Boolean) ?? null }];
   });
 }
