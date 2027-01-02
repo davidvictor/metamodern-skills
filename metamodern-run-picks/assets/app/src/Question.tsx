@@ -178,7 +178,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
       {p.caption && <Html as="p" className="cap" text={p.caption} />}
     </div>)}</div>}
     {showOptions && <div className={"opts" + (q.layout === "rows" ? " rows" : "")} style={{ "--cols": cols, "--cols2": Math.min(cols, 2) } as React.CSSProperties}>
-      {list.map(o => <OptionCard key={o.v} q={q} o={o} marks={o.img ? marks.filter(m => m.option === o.v) : []} stance={q.kind === "go" ? (goV === o.v ? "pick" : undefined) : stanceOf(q, c, o.v)} dimAll={c.none.includes(q.id)} onOpen={trigger => open(trigger, "o" + o.v)} />)}
+      {list.map(o => <OptionCard key={o.v} q={q} o={o} marks={o.img ? marks.filter(m => m.option === o.v && !m.stale) : []} stance={q.kind === "go" ? (goV === o.v ? "pick" : undefined) : stanceOf(q, c, o.v)} dimAll={c.none.includes(q.id)} onOpen={trigger => open(trigger, "o" + o.v)} />)}
     </div>}
     {canExplore(v.Q, q) && <Explore q={q} list={list} />}
     {canKeepBoth(v.Q, q) && <KeepBoth q={q} />}
