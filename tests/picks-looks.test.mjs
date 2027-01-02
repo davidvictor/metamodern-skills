@@ -627,3 +627,20 @@ test("PL-34 the record leaves none out, whichever is recorded first, and a draft
   await save(50, 40, { picks: { color: "a" }, ...notes("Fi") }); const rd = (await get("sheet/data")).answers.rounds[1]; assert.deepEqual([rd.notes.cart, rd.sentIn.cart.earlier.map(s => s.notes.cart), "seq" in rd.sentIn.cart], ["Fi", ["One", "Two", "Three"], false])
   await both(60, 50, notes("Five")); assert.deepEqual((await earlier()).map(([seq]) => seq), [10, 20, 30, 40])
 })
+
+test("PL-35 two parts of one message that were replaced at different times are both kept", async () => {
+  const state = path.join(loadProject(root).state, "requests/sheet/1"), A = notes("A"), spot = text => ({ marks: { cart: [cart(text)] } })
+  await both(10, 0, { ...A, ...spot("X") }); await save(20, 10, { ...notes("B"), ...spot("X") })
+  await fs.chmod(state, 0o500); const went = await sends(20).catch(() => null); await fs.chmod(state, 0o700); assert.ok(!went); assert.deepEqual(await earlier(), [[10, "A", []]])
+  await both(30, 20, { ...A, ...spot("Y") }); assert.deepEqual(await earlier(), [[10, "A", ["X"]]])
+  const { stdout } = await run(mine, root, "record", "sheet", "--seq=30"); assert.match(stdout, /point 1 .*: X/); assert.match(stdout, /point 1 .*: Y/)
+})
+
+test("PL-36 an earlier comment stays when Picks' own copy of it is damaged or gone", async () => {
+  const folder = path.join(loadProject(root).state, "requests/sheet/1"), copy = seq => path.join(folder, seq + ".json")
+  await both(10, 0, notes("One")); await fs.writeFile(copy(10), "{"); await both(20, 10, notes("Two")); assert.deepEqual(await earlier(), [[10, "One", []]])
+  await fs.rm(copy(20)); await both(30, 20, notes("Three")); assert.deepEqual((await earlier()).map(([, text]) => text), ["One", "Two"])
+  // One that failed before anything of it was written still counts as never sent.
+  await save(40, 30, notes("Secret")); await fs.chmod(folder, 0o500); const went = await sends(40).catch(() => null); await fs.chmod(folder, 0o700); assert.ok(!went); await assert.rejects(fs.access(copy(40)))
+  await both(50, 40, notes("Five")); assert.deepEqual((await earlier()).map(([, text]) => text), ["One", "Two", "Three"])
+})

@@ -5,7 +5,7 @@
 - `metamodern-run-picks` 0.15.14: a second comment on finished work doesn't take the first one's place.
   - The one before it stays in the record, on the page and in the list of decisions, and the agent can record each by its own revision. Tests: PL-27, PL-28, PL-34.
   - Taking a comment back, adding to it or correcting one that wasn't sent works as before. Tests: PL-29 to PL-31.
-  - Nothing is lost after a send that failed or that nobody can confirm. Tests: PL-32, PL-33.
+  - Nothing is lost after a send that failed or that nobody can confirm, or when Picks' own copy of an answer is damaged. Tests: PL-32, PL-33, PL-35, PL-36.
 
 ## 1.46.13 — 2027-01-02
 

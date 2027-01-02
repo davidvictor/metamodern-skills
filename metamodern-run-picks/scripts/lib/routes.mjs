@@ -166,6 +166,8 @@ export function site(project, onPhone = phonePictures()) {
   const wentBefore = async (id, round, { seq }, before) => {
     const list = await within(1500, (async () => {
       const all = (await readdir(path.join(project.state, 'requests', id, String(round))).catch(() => [])).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n && n < seq).sort((a, b) => b - a), out = [];
+      // Without Picks' own copy of the last one, the saved answer still has it. `seq: null` is what tells one that failed apart.
+      if (before && before.seq < seq && !await copyOf(project, id, round, before.seq) && !Object.values(before.sentIn ?? {}).some(it => it.seq === null)) out.push(before);
       for (const n of all.slice(0, 200)) {
         const kept = await copyOf(project, id, round, n);
         if (kept && (await delivery.peek(id, round, n).catch(() => ({ delivery: 'unknown' }))).delivery) out.push(kept.answers);

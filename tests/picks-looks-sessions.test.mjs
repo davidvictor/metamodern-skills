@@ -13,9 +13,12 @@ test("PL-33 whatever someone does, no comment on finished work is lost, and none
   for (let run = 0; run < 4000; run++) {
     let answers, draft, state = 'none', seq = 0, word = 0; const went = [], must = { c: new Set(), d: new Set() }, log = [], cur = { c: { note: '', marks: [] }, d: { note: '', marks: [] } }
     for (let step = 0; step < 8; step++) {
-      const k = pick(['c', 'd']), what = R(6), was = cur[k], one = () => ({ text: 'm' + word++, x: pick([0.1, 0.5]) })
+      const k = pick(['c', 'd']), what = state === 'failed' && R(2) ? 5 : R(8), was = cur[k], one = () => ({ text: 'm' + word++, x: pick([0.1, 0.5]) })
       if (what === 0) cur[k] = { note: 'n' + word++, marks: [] }; else if (what === 1) cur[k] = { ...was, marks: [...was.marks, one()] }; else if (what === 2) cur[k] = { note: '', marks: [one()] }
       else if (what === 3) cur[k] = { note: '', marks: [] }; else if (what === 4) cur[k] = { ...was, marks: was.marks.slice(1) }
+      else if (what === 6) cur[k] = { ...was, note: 'n' + word++ }
+      // Back to what went last, with its note or without, and one more spot or another one in place of its own.
+      if (what === 5 && went[0]) cur[k] = { note: pick([went[0].notes[k] ?? '', '']), marks: [...pick([[], (went[0].marks[k] ?? []).map(({ text, x }) => ({ text, x }))]), one()] }
       const body = { picks: { z: pick(['a', 'b']) }, notes: {}, marks: {} }
       for (const q of ['c', 'd']) { if (cur[q].note) body.notes[q] = cur[q].note; if (cur[q].marks.length) body.marks[q] = cur[q].marks.map(m => ({ picture: q + '.svg', kind: 'point', y: 0.5, of: [10, 10], stamp: '1', ...m })) }
       const before = draft ?? answers, next = clean(set, body); if (before) movesOn(set, next, before, false); Object.assign(next, { seq: seq += 10, savedAt: 't' + seq }); draft = next

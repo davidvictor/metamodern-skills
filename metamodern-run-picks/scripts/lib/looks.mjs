@@ -159,7 +159,11 @@ export function broughtBy(set, next, before, { sent, went, replaced = [] }) {
     if (was && (!sent || was.seq !== before.seq || before.seq === next.seq || went)) out[q.id] = was;
   }
   const earlier = Object.fromEntries(Object.entries(before?.sentIn ?? {}).filter(([, it]) => it.earlier?.length).map(([id, it]) => [id, it.earlier]));
-  for (const one of replaced) if (!earlier[one.question]?.some(had => had.seq === one.seq)) earlier[one.question] = [...earlier[one.question] ?? [], one];
+  for (const one of replaced) {
+    // A send that failed may have kept another part of the same message already. Both parts belong to it.
+    const list = earlier[one.question] ?? [], had = list.find(it => it.seq === one.seq), there = new Set((had?.marks ?? []).map(m => JSON.stringify(m)));
+    earlier[one.question] = had ? list.map(it => (it === had ? { ...had, notes: { ...had.notes, ...one.notes }, marks: [...had.marks, ...one.marks.filter(m => !there.has(JSON.stringify(m)))] } : it)) : [...list, one];
+  }
   for (const [id, list] of Object.entries(earlier)) out[id] = { ...out[id], earlier: list };
   return out;
 }
