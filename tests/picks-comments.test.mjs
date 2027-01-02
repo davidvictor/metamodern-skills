@@ -171,8 +171,9 @@ test("PC-12 a spot on a picture that changed keeps its words, and nothing is mad
   // Any name is only a name.
   await answer(15, 11, { marks: { shown: ["__proto__", "constructor", "constructor"].map(picture => spot("Odd", { picture })) } }); assert.deepEqual((await round()).marks.shown.map(m => m.n), [1, 1, 2])
   // Without a spot, or on the picture as it is, there is no such line. An ordinary spot still needs its picture.
-  await answer(20, 15, { notes: { shown: "Nice" }, prints: { shown: old } }); await sendIt(20); assert.doesNotMatch((await run(env, root, "record", "sheet", "--seq=20")).stdout, /spot may be/)
-  assert.equal((await answer(30, 20, { marks: { shown: [{ ...mark("No picture"), picture: "img/gone.svg" }] } })).status, 409)
+  assert.equal((await answer(20, 15, { notes: { shown: "Nice" }, prints: { shown: old } })).status, 200); assert.equal((await sendIt(20)).status, 200)
+  const plain = await run(env, root, "record", "sheet", "--seq=20"); assert.equal(plain.code, 0); assert.match(plain.stdout, /Note: Nice/); assert.doesNotMatch(plain.stdout, /spot may be/)
+  const refused = await answer(30, 20, { marks: { shown: [{ ...mark("No picture"), picture: "img/gone.svg" }] } }); assert.equal(refused.status, 409); assert.match(JSON.stringify(refused.data), /could not be saved/)
 })
 
 test("PC-13 a comment with such a spot goes out once, and a later answer counts on beside it", async () => {
@@ -180,4 +181,61 @@ test("PC-13 a comment with such a spot goes out once, and a later answer counts 
   await answer(10, 0, { marks: { color: [spot("Old spot")] }, keepOpen: ["color"] }); await sendIt(10); await answer(20, 10, { picks: { color: ["a"] }, marks: { color: [spot("Old spot"), spot("Another"), { ...mark("New"), stamp: now }] } }); await sendIt(20)
   const rd = await round(); assert.deepEqual([rd.said[0].marks.map(m => [m.n, m.text, m.stale]), rd.marks.color.map(m => [m.n, m.text])], [[[1, "Old spot", true]], [[2, "Another"], [1, "New"]]])
   const { stdout } = await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "record", "sheet", "--seq=20"); assert.equal(stdout.split("the spot may be somewhere else").length, 3); assert.match(stdout, /: New\n {4}Cut-outs: working\/marks\/r1-color-a-point1\.png/)
+})
+
+test("PC-14 a comment that went out isn't sent again when its picture has changed since, and when in doubt it's another one", async () => {
+  const now = (await get("sheet/data")).pictures["img/a.svg"], on = { ...mark("This corner"), stamp: now }, box = { ...mark("This part"), kind: "area", x: 0.1, y: 0.1, w: 0.3333333, h: 0.2, stamp: now }
+  const late = (m, picture = "img/a.svg") => { const { of, stamp, ...rest } = m; return { ...rest, picture, stale: true } }, marks = async () => (await round()).marks.color?.map(m => [m.text, m.option, m.x, m.n]), save = async (seq, before, color, more) => assert.equal((await answer(seq, before, { marks: { color }, ...more })).status, 200)
+  await save(10, 0, [on, box], { keepOpen: ["color"] }); await sendIt(10)
+  await save(20, 10, [late(on), late(box)], { picks: { size: "a" } }); const rd = await round()
+  assert.deepEqual([await marks(), rd.said.length, rd.said[0].marks.map(m => m.n)], [undefined, 1, [1, 2]]); assert.equal(await open(), 1, "the comment answers nothing")
+  // Other words there, the same words somewhere else, and the same words on another option.
+  await save(30, 20, [late(on), late({ ...on, text: "And this" }), late({ ...on, x: 0.6 }), late(on, "img/b.svg")]); assert.deepEqual(await marks(), [["And this", "a", 0.5, 1], ["This corner", "a", 0.6, 2], ["This corner", "b", 0.5, 1]])
+  // Nobody can say what a picture that is gone was, so its words stay.
+  await save(40, 30, [late(on, "earlier-picture-1"), late(on)]); assert.deepEqual(await marks(), [["This corner", null, 0.5, 1]])
+  // One that was sent stands for one. The second of two that are alike is a new one with its own number, as it is now and after the picture changed.
+  await save(50, 40, [late(on), late(on)]); assert.deepEqual(await marks(), [["This corner", "a", 0.5, 1]])
+  await save(60, 50, [on, on, late(on)]); assert.deepEqual(await marks(), [["This corner", "a", 0.5, 3], ["This corner", "a", 0.5, 1]])
+})
+
+test("PC-15 what was sent is taken out once for each, only when it's surely the same, and nothing else is ever lost", t => {
+  const set = { questions: ["color", "size"].map(id => ({ id, kind: "one", pictures: [{ img: "top.svg" }, { img: "side.svg" }], options: [{ v: "a", name: "A", img: "a.svg" }, { v: "b", name: "B", img: "b.svg" }] })) }
+  const at = (picture, option = null, more) => ({ kind: "point", x: 0.5, y: 0.5, text: "Too dark", picture, option, of: [40, 20], stamp: "1", ...more }), late = (...a) => { const { of, stamp, ...m } = at(...a); return { ...m, stale: true } }
+  const A = at("a.svg", "a"), T = at("top.svg")
+  // what, sent before, kept in the last answer, comes in, and how many of those stay
+  const rows = [
+    ["the one that was sent", [A], [], [A], 0], ["the same, once its picture changed", [A], [], [late("a.svg", "a")], 0], ["on a picture above the options", [T], [], [late("top.svg")], 0], ["its option has another file now", [A], [], [late("new.svg", "a")], 0],
+    ["two that were sent", [A, T], [], [T, A], 0], ["two alike that were sent", [A, A], [], [A, A], 0],
+    ["the same words on another option", [A], [], [at("b.svg", "b")], 1], ["and once that picture changed", [A], [], [late("b.svg", "b")], 1], ["both options together", [A], [], [late("a.svg", "a"), late("b.svg", "b")], 1],
+    ["its picture belongs to another option now", [A], [], [at("a.svg", "b")], 1], ["and has changed", [A], [], [late("a.svg", "b")], 1], ["its picture is above the options now", [A], [], [late("a.svg")], 1],
+    ["on another picture above the options", [T], [], [at("side.svg")], 1], ["and once that changed", [T], [], [late("side.svg")], 1], ["on a new version, as it is now", [A], [], [at("a.svg", "a", { stamp: "2" })], 1],
+    ["nobody knows which picture", [A], [], [late("earlier-picture-1")], 1], ["nor which one above the options", [T], [], [late("earlier-picture-1")], 1], ["two unknown ones with the same name", [late("earlier-picture-1")], [], [late("earlier-picture-1")], 1],
+    ["two alike, and one was sent", [A], [], [A, A], 1], ["two alike on a changed picture, and one was sent", [A], [], [late("a.svg", "a"), late("a.svg", "a")], 1], ["one as it is and one from before", [A], [], [late("a.svg", "a"), A], 1],
+    ["other words", [A], [], [at("a.svg", "a", { text: "Too light" })], 1], ["another place", [A], [], [late("a.svg", "a", { x: 0.6 })], 1],
+    ["one is kept in the answer, and another question is saved", [A], [A], [A], 1], ["the same, with the one that was sent coming along", [A], [A], [A, A], 1], ["the same, once the picture changed", [A], [A], [late("a.svg", "a")], 1], ["one is kept, and another one is new", [A], [A], [A, A, A], 2],
+  ]
+  for (const [what, sent, kept, come, stays] of rows) {
+    const row = `${what}: ${come.length} in, ${stays} out`
+    const copy = list => list.map(m => ({ ...m })), marks = copy(come), next = { notes: {}, marks: { color: marks, size: copy([A]) } }, before = { seq: 2, notes: {}, marks: kept.length ? { color: copy(kept) } : {}, said: [{ question: "color", seq: 1, notes: {}, marks: copy(sent).map((m, i) => ({ ...m, n: i + 1 })) }] }
+    movesOn(set, next, before, true)
+    const left = next.marks.color ?? []; assert.equal(left.length, stays, row); assert.ok(left.every(m => marks.includes(m)), row + ". They stay the same objects")
+    const numbers = [...next.said[0].marks, ...left].map(m => JSON.stringify([m.picture, m.stamp ?? null, m.option, m.n])); assert.equal(new Set(numbers).size, numbers.length, `${row}. No two have the same number: ${numbers}`)
+    assert.equal(next.marks.size.length, 1, row + ". The same words on another question stay"); t.diagnostic(row)
+  }
+  // A comment that goes out with this save, and the next round, where nothing was sent yet.
+  const next = { notes: {}, marks: { color: [{ ...A }, { ...A }] } }; movesOn(set, next, { seq: 1, keepOpen: ["color"], notes: {}, marks: { color: [{ ...A, n: 1 }] } }, true); assert.deepEqual([next.said.length, next.marks.color.length], [1, 1])
+  const fresh = { notes: {}, marks: { color: [{ ...A }] } }; movesOn(set, fresh, { seq: 1, notes: {}, marks: {} }, true); assert.deepEqual([fresh.marks.color.length, fresh.said], [1, undefined])
+  // On the page, each keeps the number of the one it is, once, and one that is kept in the answer isn't that one.
+  const two = [{ ...A }, { ...A }]; numberOn(two, [{ ...A, n: 4 }]); assert.deepEqual(two.map(m => m.n), [4, 5]); const one = [{ ...A }]; numberOn(one, [{ ...A, n: 4 }], [{ ...A, n: 5 }]); assert.deepEqual(one.map(m => m.n), [5])
+})
+
+test("PC-16 the same words again in the final answer stay when another question is answered after it", async () => {
+  const on = { ...mark("This corner"), stamp: (await get("sheet/data")).pictures["img/a.svg"] }, now = async () => { const rd = await round(); return [rd.said.map(s => s.marks.map(m => m.n)), rd.marks.color?.map(m => m.n)] }
+  await answer(10, 0, { marks: { color: [on] }, keepOpen: ["color"] }); await sendIt(10)
+  await answer(20, 10, { picks: { color: ["a"] }, marks: { color: [on, on] } }); await sendIt(20); assert.deepEqual(await now(), [[[1]], [2]])
+  const { marks } = await round(); await answer(30, 20, { picks: { color: ["a"], size: "b" }, marks }); await sendIt(30); assert.deepEqual(await now(), [[[1]], [2]])
+  await answer(40, 30, { picks: { color: ["a"], size: "a" }, marks: { color: [on, on] } }); assert.deepEqual(await now(), [[[1]], [2]], "also from a page that still has both")
+  // In the next round nothing was sent yet.
+  const file = path.join(topic, "questions.json"), set = JSON.parse(await fs.readFile(file, "utf8")); await fs.writeFile(file, JSON.stringify({ ...set, round: 2 }))
+  const r = await post(port, "/picks/sheet/answers", { round: 2, expectedSeq: 0, seq: 50, marks: { color: [on] } }); assert.equal(r.status, 200); assert.equal((await get("sheet/data")).answers.rounds[2].marks.color.length, 1)
 })

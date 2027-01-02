@@ -72,7 +72,7 @@ export function answered(q: Question, rd: Rd): boolean;
 export function onlyComment(q: Question, rd: Rd): boolean;
 export const STALE: string;
 export function marksBefore(id: string, rd: Rd | { said?: Round["said"] }): Mark[];
-export function numberOn(marks: Mark[], before: Mark[]): void;
+export function numberOn(marks: Mark[], before: Mark[], kept?: Mark[]): void;
 export function nextNumber(m: Pick<Mark, "picture" | "stamp" | "of">, marks: Mark[], before: Mark[]): number;
 export function sameVersion(a: Pick<Mark, "picture" | "stamp" | "of">, b: Pick<Mark, "picture" | "stamp" | "of">): boolean;
 export function versionNumber(m: Mark, all: Mark[]): number;

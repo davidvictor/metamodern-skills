@@ -50,16 +50,35 @@ export const saidBefore = (q, rd) => (rd?.said ?? []).filter(s => s.question ===
 /** One version of a picture. The same file with other contents is another one. */
 const versionOf = m => JSON.stringify([m.picture, m.stamp ?? '', m.of ?? null]);
 /** What makes a mark the same comment, whatever its number. With the picture it was made on: the same words in the same place on a new picture are a new comment. */
-const sameMark = m => JSON.stringify([m.picture, m.stamp, m.of, m.kind, m.x, m.y, m.w, m.h, m.text]);
+const sameMark = m => JSON.stringify([m.picture, m.option ?? null, m.stamp, m.of, m.kind, m.x, m.y, m.w, m.h, m.text]);
+const sameSpot = m => JSON.stringify([m.kind, m.x, m.y, m.w, m.h, m.text]);
+/** Which of these marks are ones that were sent already on the same question: each with the one it is. Every sent one stands for one mark at most, and when in doubt it's another comment:
+ * one that goes out twice is fine, and one that gets lost isn't. One that comes back after its picture changed has no version, so it has to be on the same option, or on the same picture above the options.
+ * `kept` are the marks that are part of the answer as it was last saved. Those come first, so a save for another question never takes one of them for the one that was sent. `known` says whether
+ * the question has a picture. A name for one that is gone proves nothing, also when two have the same. */
+function alreadySent(marks, before, kept = [], known = () => true) {
+  const onSame = (b, m) => (b.option ?? null) === (m.option ?? null) && (!!m.option || b.picture === m.picture);
+  const ways = [(b, m) => sameMark(b) === sameMark(m), (b, m) => m.stale && sameSpot(b) === sameSpot(m) && onSame(b, m)], is = new Map(), stays = new Map();
+  for (const [from, to] of [[kept, stays], [before, is]]) {
+    const left = [...from];
+    for (const same of ways) for (const m of marks) {
+      if (is.has(m) || stays.has(m) || (to === is && m.stale && !m.option && !known(m.picture))) continue;
+      const at = left.findIndex(b => same(b, m));
+      if (at > -1) to.set(m, left.splice(at, 1)[0]);
+    }
+  }
+  return is;
+}
 /** The marks sent before on a question, in the order they were sent. */
 export const marksBefore = (id, rd) => (rd?.said ?? []).filter(s => s.question === id).flatMap(s => s.marks ?? []);
 /** Numbers a question's marks on from the ones sent before on the same version of a picture, so no two points on it have the same number. On another version they start at 1.
- * One that is itself among those keeps its number. The marks stay the same objects. Without any sent before, they keep the numbers they have. */
-export function numberOn(marks, before) {
+ * One that is itself among those keeps its number, and `kept` are the ones saved in the answer, which aren't. The marks stay the same objects. Without any sent before, they keep the numbers they have. */
+export function numberOn(marks, before, kept = []) { countOn(marks, before, alreadySent(marks, before, kept)); }
+function countOn(marks, before, is) {
   if (!before.length) return;
-  const last = new Map(), sent = new Map(before.map(m => [sameMark(m), m.n]));
+  const last = new Map();
   for (const m of before) last.set(versionOf(m), Math.max(last.get(versionOf(m)) ?? 0, m.n ?? 0));
-  for (const m of marks) if (sent.has(sameMark(m))) m.n = sent.get(sameMark(m)); else last.set(versionOf(m), m.n = (last.get(versionOf(m)) ?? 0) + 1);
+  for (const m of marks) if (is.has(m)) m.n = is.get(m).n; else last.set(versionOf(m), m.n = (last.get(versionOf(m)) ?? 0) + 1);
 }
 /** The number the next mark on this version of a picture gets. */
 export const nextNumber = (m, marks, before) => Math.max(0, ...[...marks, ...before].filter(x => (before.length ? versionOf(x) === versionOf(m) : x.picture === m.picture)).map(x => x.n ?? 0)) + 1;
@@ -76,13 +95,16 @@ export function movesOn(set, next, before, sent, continueNumbers = true) {
     said.push({ question: q.id, seq: before.seq, at: before.savedAt, notes: Object.fromEntries(keys(q).filter(k => before.notes?.[k]).map(k => [k, before.notes[k]])), marks: before.marks?.[q.id] ?? [] });
   }
   if (!said.length) return;
-  for (const { question, notes, marks } of said) {
-    for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
-    const old = new Set(marks.map(sameMark)), left = (next.marks[question] ?? []).filter(m => !old.has(sameMark(m)));
-    if (left.length) next.marks[question] = left; else delete next.marks[question];
+  for (const { notes } of said) for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
+  for (const id of new Set(said.map(s => s.question))) {
+    // What is moved out of the last answer right now isn't kept in it.
+    const q = (set.questions ?? []).find(q => q.id === id), pictures = q ? picturesOf(q) : new Map(), kept = said.some(s => s.question === id && s.seq === before.seq) ? [] : before.marks?.[id] ?? [];
+    const is = alreadySent(next.marks[id] ?? [], marksBefore(id, { said }), kept, picture => pictures.has(picture)), left = (next.marks[id] ?? []).filter(m => !is.has(m));
+    if (left.length) next.marks[id] = left; else delete next.marks[id];
   }
   next.said = said;
-  if (continueNumbers) for (const [id, marks] of Object.entries(next.marks)) numberOn(marks, marksBefore(id, next));
+  // What was sent is out of them by now, so each of these is a new one.
+  if (continueNumbers) for (const [id, marks] of Object.entries(next.marks)) countOn(marks, marksBefore(id, next), new Map());
 }
 /** What is wrong with the questions a save wants to keep open, or null. */
 export function commentProblem(set, rd, ids) {

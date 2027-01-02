@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.46.13 — 2027-01-02
+
+- `metamodern-run-picks` 0.15.13: a comment that went out isn't sent again when its picture has changed since.
+  - A mark that comes back with `stale: true` is recognized by its place and words on the same option, or on the same picture above the options. Each sent comment stands for one mark at most, and when in doubt it's another comment, so none gets lost. Tests: PC-14 to PC-16.
+  - On the page, a comment on a changed picture says which option or picture it was on.
+
 ## 1.46.12 — 2027-01-02
 
 - `metamodern-run-picks` 0.15.12: a spot someone put on a picture before it changed keeps its words, and is never shown on the new picture.

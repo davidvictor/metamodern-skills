@@ -279,7 +279,7 @@ export function setMarks(id: string, list: Mark[]) {
   const seen: Record<string, number> = {};
   const out = list.filter(m => m.text.trim()).map(m => ({ ...m, n: (seen[m.picture] = (seen[m.picture] ?? 0) + 1) }));
   // Comments sent before keep their numbers, and these go on from there.
-  numberOn(out, marksSent(id));
+  numberOn(out, marksSent(id), S.commented[id] ? [] : S.A?.rounds?.[S.R]?.marks?.[id] ?? []);
   if (out.length) S.cur.marks[id] = out; else delete S.cur.marks[id];
   wroteOn(id);
   changed();
