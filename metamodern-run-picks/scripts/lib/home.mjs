@@ -7,7 +7,7 @@
  *   progress   what happened since, newest last: {at, text, state}. Only `picks progress` and the person's Hold, Go on and Put back add to it */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { answered, describe, goesFurther, marksOf, openQuestions, optionNotes, picturesOf, step, onlyComment } from './rules.mjs';
+import { answered, describe, goesFurther, marksOf, openQuestions, optionNotes, picturesOf, step, onlyComment, saidBefore } from './rules.mjs';
 
 export const ASKS = ['finished', 'question', 'words', 'told'];
 /** What each change asks of the conversation, and how the page says it. */
@@ -65,10 +65,12 @@ function further(q, rd) {
 }
 function answersIn(id, set, answers) {
   return Object.entries(answers.rounds ?? {}).flatMap(([r, rd]) => {
-    const said = (set.questions ?? []).filter(q => answered(q, rd) || onlyComment(q, rd));
+    // A comment on finished work that another one took the place of is still one they made, so it's shown with it, the older one first.
+    const earlier = q => (q.kind === 'look' ? saidBefore(q, rd) : []);
+    const said = (set.questions ?? []).filter(q => answered(q, rd) || onlyComment(q, rd) || earlier(q).length);
     // Words in a named field alone have no line. Whether they make a row is for namedNotes to say, from the copy saved with that answer.
     if (!rd.savedAt || (!said.length && !Object.keys(rd.notes ?? {}).length)) return [];
-    const words = q => [...new Set([rd.notes?.[q.id], ...optionNotes(q, rd).map(n => n.text), ...marksOf(rd, q.id).map(m => m.text)])].filter(Boolean);
+    const words = q => [...new Set([...earlier(q).flatMap(s => [...Object.values(s.notes ?? {}), ...(s.marks ?? []).map(m => m.text)]), rd.notes?.[q.id], ...optionNotes(q, rd).map(n => n.text), ...marksOf(rd, q.id).map(m => m.text)])].filter(Boolean);
     const picks = said.map(q => rd.picks?.[q.id]).filter(Boolean);
     return [{ id, round: Number(r), seq: rd.seq ?? null, at: rd.savedAt, title: set.title ?? id, area: set.area ?? null,
       yes: picks.length > 0 && !picks.every(p => p === 'notyet'), went: went(said, rd), ...(said.length && said.every(q => onlyComment(q, rd)) && { comment: true }),

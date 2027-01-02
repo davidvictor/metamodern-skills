@@ -102,6 +102,7 @@ An app can send words without an answer, for example to ask something first. It 
 - It is refused with `409` when the question also has an answer, has no new words, or is a look.
 - **Points on a picture are numbered on.** After two comments on a picture, the first point in the answer is point 3, in the message, the record, the cut-outs and on the page. `n` is always set here, never taken from an app. A new version of the picture starts at 1, and its cut-outs have `-v2` in their names. `/data` says `numbersOn: true`.
 - `picks record` also shows the comments that came before the answer and that no earlier record showed.
+- **A second comment on finished work doesn't take the first one's place.** When a comment that went out is sent over with something new, the one before it is kept in the round's `sentIn.<question>.earlier`, with the `print` of what it was on, and `/round` has it as `replaced`. The answer itself stays as it was sent. Both are in the record and in the words of the line in `/_decisions`, the older one first. Each has a message of its own, and `picks record --seq=<its revision>` still works for the older one. Leaving words out, with nothing new beside them, takes them back. `/data` says `keepsReplaced: true`.
 - **A spot on a picture that changed since** comes from an app with `stale: true`, and `/data` says `staleMarks: true`. Its words count, also when that picture is gone. It's saved without `px`, `of` and `stamp`, gets no cut-out, and the record says that the spot may be somewhere else. Go by the words.
 
 ### Looks good

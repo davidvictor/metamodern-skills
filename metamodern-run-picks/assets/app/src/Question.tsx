@@ -6,8 +6,8 @@ import { Textarea } from "@/components/arc/textarea/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/arc/toggle-group/toggle-group";
 import { RowMenu, remove } from "./Cancel";
 import { S, SET, askCancel, keep, setExplore, setGo, setKeepBoth, setNone, setNote, setStance, leaveTried, tapLook } from "./store";
-import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, inLine, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, sourceLink, stanceOf, step, triedOn, whereOf } from "./logic";
-import type { Band, Design, Mark, Opt, Pic, Question, SetView, Source, Stance } from "./logic";
+import { answered, canExplore, canKeepBoth, comparison, describe, fmt, goesFurther, goWord, inLine, isLetter, keptBoth, letter, madeFrom, marksOf, noted, noteKey, opts, saidBefore, sourceLink, stanceOf, step, triedOn, whereOf } from "./logic";
+import type { Band, Design, Mark, Opt, Pic, Question, Round, SetView, Source, Stance } from "./logic";
 import { MarkLayer } from "./Viewer";
 import type { Gallery, Shot } from "./Viewer";
 
@@ -137,6 +137,10 @@ function Figure({ pic, label, onOpen, wide, marks }: { pic: Pic; label: string; 
   </figure>;
 }
 
+/** Comments on finished work that went out before the one that is there now. */
+export function SaidBefore({ q, rd }: { q: Question; rd?: Round }) {
+  return <>{saidBefore(q, rd).flatMap(s => [...Object.values(s.notes), ...s.marks.map(m => `On ${whereOf(q, m)}: ${m.text}`)]).map((text, i) => <span className="done-n" key={i} data-said-before>{text} · Sent before</span>)}</>;
+}
 export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number; band: Band; v: SetView; onOpen: (g: Gallery) => void }) {
   const c = S.cur;
   const list = opts(q);
@@ -189,6 +193,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
         <ToggleGroupItem value="notyet" data-go="notyet"><X {...I} />{goWord(q, "notyet")}</ToggleGroupItem>
       </ToggleGroup>
     </div>}
+    {q.kind === "look" && <SaidBefore q={q} rd={S.A?.rounds?.[S.R]} />}
     {!!marks.length && <div className="marknotes" aria-label="Your notes on the pictures">
       {marks.map((m, i) => m.stale ? <span key={i} className="done-n" data-stale>On {whereOf(q, m)}: {m.text} · Picture changed</span> : <button type="button" key={i} className="marknote" data-marknote={m.option ?? m.picture} data-n={m.n} onClick={e => open(e.currentTarget, keyOf(m), m)}>
         <span className="pin st sm">{m.n}</span>

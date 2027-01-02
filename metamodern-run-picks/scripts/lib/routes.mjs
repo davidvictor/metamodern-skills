@@ -23,7 +23,7 @@
  *         GET  _home, _decisions, _board    the three tabs of the home page
  *         POST _later, _rules         puts something off, and turns a rule on or off */
 import { existsSync, lstatSync, statSync } from 'node:fs';
-import { readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { appLink, onlyHere } from './app-link.mjs';
 import { brand, brandCSS, readFont, headTags, manifest, readLook, tabLook } from './brand.mjs';
@@ -39,7 +39,7 @@ import { pictureShape } from './shape.mjs';
 import { smaller } from './small.mjs';
 import { SKILL, findTopics, readConfig } from './project.mjs';
 import { broughtBy, broughtNone, commentPrints, lookRows, lookedAt, lookedBefore, looksIn, looksNow, lostOf, own, printOf, quiet as quietMark, samePrint, sentWith, tellerFor, toLook, nameless, unseen, within } from './looks.mjs';
-import { answered, canceledAt, canceledStamp, clean, commentProblem, comparisonProblem, hasFeedback, lookedStamp, movesOn, onlyComment, openQuestions, picturesOf, playable, roundKey } from './rules.mjs';
+import { answered, canceledAt, canceledStamp, clean, commentProblem, comparisonProblem, hasFeedback, lookedStamp, movesOn, onlyComment, openQuestions, picturesOf, playable, replacedLooks, roundKey } from './rules.mjs';
 
 export const PAGE = path.join(SKILL, 'assets/page');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -161,6 +161,21 @@ export function site(project, onPhone = phonePictures()) {
   });
   /** Whether it is certain that an answer went, or waits to go, to its conversation. One that can't be confirmed isn't.
    * An older receipt that can't be read, or not in time, never holds up the answer being sent now. */
+  /** The answers of a round that went out before this one, or may have, the newest first, as Picks kept them when they were sent. One that surely reached nobody is left out. What can't be read,
+   * or not in time, never holds up an answer: then the last saved one counts, because in doubt it went. */
+  const wentBefore = async (id, round, { seq }, before) => {
+    const list = await within(1500, (async () => {
+      const all = (await readdir(path.join(project.state, 'requests', id, String(round))).catch(() => [])).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n && n < seq).sort((a, b) => b - a), out = [];
+      // Without Picks' own copy of the last one, the saved answer still has it. `seq: null` is what tells one that failed apart.
+      if (before && before.seq < seq && !await copyOf(project, id, round, before.seq) && !Object.values(before.sentIn ?? {}).some(it => it.seq === null)) out.push(before);
+      for (const n of all.slice(0, 200)) {
+        const kept = await copyOf(project, id, round, n);
+        if (kept && (await delivery.peek(id, round, n).catch(() => ({ delivery: 'unknown' }))).delivery) out.push(kept.answers);
+      }
+      return out;
+    })(), null).catch(() => null);
+    return list ?? (before && before.seq < seq ? [before] : []);
+  };
   const wentOut = (id, round, seq) => within(1500, (async () => !!seq && !['unconfirmed', null].includes((await delivery.peek(id, round, seq)).delivery))(), false);
   /** The topic as it is saved now, for work that has to come after every save before it. */
   let listed = { at: -Infinity, missing: [] };
@@ -626,7 +641,7 @@ export function site(project, onPhone = phonePictures()) {
           return [q.id, { ok: !!is && is.hash === q.play.hash, size: is?.size ?? null, phone: !!is && !!await allow.play(q) }];
         })));
         const recipient = await delivery.destination(id, set, answers.rounds?.[set.round ?? 1]?.seq);
-        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, groupsAnswers: true, keepsComments: true, numbersOn: true, staleMarks: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
+        return json(res, 200, { id, stamp: now, ...data, plays, keepsTried: true, groupsAnswers: true, keepsComments: true, numbersOn: true, staleMarks: true, keepsReplaced: true, outside: await outside(found), looks: await looksOf(id, home, set, answers), shown: shownStamp(home, set), received: await receivedNow(id, set, answers), pictures, pictureInfo, sizes, macOnly, recipient, canPark: canPark(), parked: set.parked ?? null });
       }
       if (what === 'park' && post) {
         if (!canPark()) return send(res, 403, 'Not here');
@@ -668,7 +683,7 @@ export function site(project, onPhone = phonePictures()) {
           // try does both. A repeat never takes back what they put back since.
           // Neither a picture that fails nor a slow drive may hold up an answer. What can't be read in time stays on the list, and isn't noted.
           const [marks, shown] = recipient.delivery ? [{}] : await Promise.all([within(1500, sentWith(home, set, was, saved, body.prints), {}), printed(home, source, saved)]), took = Object.keys(marks).length > 0;
-          const before = (await savedAnswers(dir)).rounds?.[body.round], sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went: await wentOut(id, body.round, before?.seq) });
+          const before = (await savedAnswers(dir)).rounds?.[body.round], sentIn = recipient.delivery ? {} : broughtBy(source, saved, before, { sent: true, went: await wentOut(id, body.round, before?.seq), replaced: replacedLooks(source, saved, await wentBefore(id, body.round, saved, before)) });
           const kept = { ...was, rounds: { ...was.rounds, [body.round]: { ...saved, sentIn } } };
           if (!recipient.delivery) await publish(took ? { ...kept, looked: { ...was.looked, ...marks } } : kept);
           try { delivered = await delivery.deliver(id, source, saved, body.mode, shown, { group: body.group === true && body.mode === 'steer' && openQuestions(set, kept).length > 0 }); }

@@ -9,7 +9,7 @@ import { S, SET, askCancel, bringBack, canSend, cancelHere, canceled, closeCance
 import type { SetEntry } from "./store";
 import { answered, canceledAt, describe, fmt, glance, letter, lookWord, marksOf, meanwhile, optionNotes, project, sourceLink, whereOf, yours, plain } from "./logic";
 import type { Glyph, Heard, Question, Round, SetView } from "./logic";
-import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, Telling, fileSrc, openIn } from "./Question";
+import { DesignLine, Html, NoteBox, QuestionCard, SourceLine, Telling, fileSrc, openIn, SaidBefore } from "./Question";
 import { Home } from "./Home";
 import { Viewer } from "./Viewer";
 import { setTabIcon } from "./tabIcon";
@@ -441,6 +441,7 @@ function SettledRow({ q, v, onOpen }: { q: Question; v: SetView; onOpen: (g: Gal
     {answer && optionNotes(q, answer).map(n => <span className="done-n" key={n.v}>{letter(q, n.v)}: {n.text}</span>)}
     {now && !gone && <Telling id={q.id} />}
     {now && S.lookError?.id === q.id && <span className="looked-bad" role="alert">{S.lookError.text}</span>}
+    {q.kind === "look" && <SaidBefore q={q} rd={answer} />}
     {note && <span className="done-n">{note}</span>}
     {!!marks.length && <div className="marknotes" aria-label="Earlier picture comments">{marks.map((m, i) => {
       const stamp = S.PICS[m.picture];
