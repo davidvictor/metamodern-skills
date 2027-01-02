@@ -396,7 +396,7 @@ test("PT-19 a yes to a step says which button they pressed, as it was then, and 
   await ask(go("own", { goLabel: "Yes, publish it\u2026!" }), go("plain"), go("word", { for: "publish" }), go("no", { goLabel: "Publish", notYetLabel: "Wait" }), go("note", { goLabel: "Publish" }))
   await answer(10, 0, { color: "a", own: "go", plain: "go", word: "go", no: "notyet" }, { notes: { note: "Later" } }); assert.deepEqual((await get("_decisions")).decisions, [], "a draft is no decision"); await sendIt(10)
   const sent = await lines(); assert.deepEqual(sent.map(l => l.goLabel), [undefined, "Yes, publish it\u2026!", "Go", undefined, undefined, undefined])
-  assert.deepEqual([sent[1].answer, sent[2].answer, Object.keys(sent[1]).sort()], ["Yes, publish it\u2026!: publish the page to the test address", "Go: publish the page to the test address", ["answer", "goLabel", "title", "words"]])
+  assert.deepEqual([sent[1].answer, sent[2].answer, Object.keys(sent[1]).sort()], ["Yes, publish it\u2026!: publish the page to the test address", "Go: publish the page to the test address", ["answer", "goLabel", "questionId", "title", "words"]])
   // Go by itself, and a Go the project wrote.
   const set = await read(), defaults = async () => (await lines()).map(l => [l.goLabel, l.goLabelDefault]).filter(([label]) => label); assert.deepEqual(await defaults(), [["Yes, publish it\u2026!", undefined], ["Go", true]])
   await ask(go("wrote", { goLabel: "Go" }), go("named", { options: [{ v: "go", name: "Go" }, { v: "notyet", name: "Not yet" }] }), go("plain")); await answer(11, 10, { wrote: "go", named: "go", plain: "go" }); await sendIt(11)
