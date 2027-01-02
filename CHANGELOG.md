@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.46.12 — 2027-01-02
+
+- `metamodern-run-picks` 0.15.12: a spot someone put on a picture before it changed keeps its words, and is never shown on the new picture.
+  - An app sends such a mark with `stale: true`. It has no pixels, size or version, gets no cut-out, and the record says to go by the words. `/data` has `staleMarks`. Tests: PC-12, PC-13.
+  - On the page, a comment that was saved as a draft and then sent keeps its number.
+
 ## 1.46.11 — 2027-01-01
 
 - `metamodern-run-picks` 0.15.11: points on a picture keep counting through comments and the answer.

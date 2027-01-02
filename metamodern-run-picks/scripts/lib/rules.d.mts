@@ -37,6 +37,8 @@ export type PickValue = string | string[];
 export type Mark = {
   n: number; picture: string; option: string | null; kind: "point" | "area";
   x: number; y: number; w?: number; h?: number; px: number[]; of: [number, number]; text: string; stamp: string;
+  /** Put on the picture as it was before. Such a mark has no px, of or stamp, so its spot is never drawn. */
+  stale?: true;
 };
 export type Round = {
   explore?: Record<string, string[]>;
@@ -68,6 +70,7 @@ export function whereOf(q: Question, m: Mark): string;
 export function markPlace(q: Question, m: Mark): string;
 export function answered(q: Question, rd: Rd): boolean;
 export function onlyComment(q: Question, rd: Rd): boolean;
+export const STALE: string;
 export function marksBefore(id: string, rd: Rd | { said?: Round["said"] }): Mark[];
 export function numberOn(marks: Mark[], before: Mark[]): void;
 export function nextNumber(m: Pick<Mark, "picture" | "stamp" | "of">, marks: Mark[], before: Mark[]): number;

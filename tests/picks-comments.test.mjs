@@ -149,3 +149,35 @@ test("PC-11 on the page, a comment that went out keeps its number, and one that 
   const sent = [{ ...mark("First"), stamp: "1", n: 1 }], list = [{ ...mark("First"), stamp: "1", n: 1 }, { ...mark("First, and more"), stamp: "1", n: 2 }]
   numberOn(list, sent); assert.deepEqual(list.map(m => m.n), [1, 2]); const changed = [{ ...mark("First, and more"), stamp: "1", n: 1 }]; numberOn(changed, sent); assert.equal(changed[0].n, 2)
 })
+
+test("PC-12 a spot on a picture that changed keeps its words, and nothing is made from the new picture", async () => {
+  const line = "The picture changed after this was written, so the spot may be somewhere else. Go by the words.", file = path.join(topic, "questions.json"), set = JSON.parse(await fs.readFile(file, "utf8"))
+  set.questions.push({ id: "shown", round: 1, kind: "look", title: "The card", pictures: [{ img: "img/b.svg" }] }); await fs.writeFile(file, JSON.stringify(set))
+  const data = await get("sheet/data"); assert.equal(data.staleMarks, true)
+  const now = data.pictures["img/b.svg"], spot = (text, more) => ({ picture: "img/b.svg", kind: "point", x: 0.25, y: 0.5, text, stale: true, ...more }), old = "1.0000000000000000", env = { ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }
+  const sent = [spot("Move this up", { of: [40, 20], stamp: now }), spot("Too wide", { kind: "area", w: 0.5, h: 0.25 }), spot("On the old one", { picture: "../../gone.svg" }), { ...mark("As it is now"), picture: "img/b.svg", stamp: now }]
+  const r = await answer(10, 0, { marks: { shown: sent }, prints: { shown: old } }); assert.equal(r.status, 200, JSON.stringify(r.data))
+  const rd = await round(); assert.deepEqual(rd.marks.shown.slice(0, 3), [
+    { n: 1, picture: "img/b.svg", option: null, kind: "point", x: 0.25, y: 0.5, text: "Move this up", stale: true },
+    { n: 2, picture: "img/b.svg", option: null, kind: "area", x: 0.25, y: 0.5, w: 0.5, h: 0.25, text: "Too wide", stale: true },
+    { n: 1, picture: "../../gone.svg", option: null, kind: "point", x: 0.25, y: 0.5, text: "On the old one", stale: true }])
+  assert.deepEqual([rd.marks.shown[3].n, rd.marks.shown[3].px, "stale" in rd.marks.shown[3], rd.prints.shown], [3, [20, 10], false, old])
+  // Saved once more the way it is there now, it stays the same.
+  assert.equal((await answer(11, 10, { marks: rd.marks, prints: rd.prints })).status, 200); assert.deepEqual((await round()).marks, rd.marks); await sendIt(11)
+  const kept = JSON.parse(await fs.readFile(path.join(loadProject(root).state, "requests/sheet/1/11.json"), "utf8")); assert.equal("../../gone.svg" in (kept.pictures ?? {}), false)
+  const { stdout } = await run(env, root, "record", "sheet", "--seq=11"), record = await fs.readFile(path.join(topic, "picks.md"), "utf8")
+  for (const text of [stdout, record]) { assert.equal(text.split(line).length, 4, text); assert.match(text, /a picture that was here before, point 1 at 25% across, 50% down: On the old one\n/); assert.ok(text.includes(`: Move this up\n    ${line}\n`), text) }
+  assert.equal(stdout.split("Cut-outs: ").length, 2); assert.match(stdout, /: As it is now\n {4}Cut-outs: working\/marks\/r1-shown-picture1-point3\.png/); assert.doesNotMatch(stdout, /Careful/)
+  // Any name is only a name.
+  await answer(15, 11, { marks: { shown: ["__proto__", "constructor", "constructor"].map(picture => spot("Odd", { picture })) } }); assert.deepEqual((await round()).marks.shown.map(m => m.n), [1, 1, 2])
+  // Without a spot, or on the picture as it is, there is no such line. An ordinary spot still needs its picture.
+  await answer(20, 15, { notes: { shown: "Nice" }, prints: { shown: old } }); await sendIt(20); assert.doesNotMatch((await run(env, root, "record", "sheet", "--seq=20")).stdout, /spot may be/)
+  assert.equal((await answer(30, 20, { marks: { shown: [{ ...mark("No picture"), picture: "img/gone.svg" }] } })).status, 409)
+})
+
+test("PC-13 a comment with such a spot goes out once, and a later answer counts on beside it", async () => {
+  const spot = text => ({ picture: "img/a.svg", kind: "point", x: 0.5, y: 0.5, text, stale: true }), now = (await get("sheet/data")).pictures["img/a.svg"]
+  await answer(10, 0, { marks: { color: [spot("Old spot")] }, keepOpen: ["color"] }); await sendIt(10); await answer(20, 10, { picks: { color: ["a"] }, marks: { color: [spot("Old spot"), spot("Another"), { ...mark("New"), stamp: now }] } }); await sendIt(20)
+  const rd = await round(); assert.deepEqual([rd.said[0].marks.map(m => [m.n, m.text, m.stale]), rd.marks.color.map(m => [m.n, m.text])], [[[1, "Old spot", true]], [[2, "Another"], [1, "New"]]])
+  const { stdout } = await run({ ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, root, "record", "sheet", "--seq=20"); assert.equal(stdout.split("the spot may be somewhere else").length, 3); assert.match(stdout, /: New\n {4}Cut-outs: working\/marks\/r1-color-a-point1\.png/)
+})

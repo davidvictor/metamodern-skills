@@ -66,7 +66,7 @@ export function Viewer({ gallery, onClose }: { gallery: Gallery; onClose: () => 
 
   // Every mark on the question, and which of them sit on this picture (with their place in the whole list).
   const all = gallery.savedMarks ?? (q ? marksOf(S.cur, q.id) : []);
-  const here = all.map((m, idx) => ({ m, idx })).filter(e => e.m.picture === shot.img);
+  const here = all.map((m, idx) => ({ m, idx })).filter(e => e.m.picture === shot.img && !e.m.stale);
   const localOf = (idx: number | null | undefined) => (idx == null ? -1 : here.findIndex(e => e.idx === idx));
 
   const measure = () => {

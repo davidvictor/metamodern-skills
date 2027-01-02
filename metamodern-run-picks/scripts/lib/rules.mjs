@@ -27,8 +27,10 @@ const pct = n => Math.round(n * 100) + '%';
 export function whereOf(q, m) {
   if (m.option) return letter(q, m.option);
   const i = (q.pictures ?? []).findIndex(p => p.img === m.picture);
-  return 'picture ' + (i > -1 ? i + 1 : '?');
+  return i < 0 && m.stale ? 'a picture that was here before' : 'picture ' + (i > -1 ? i + 1 : '?');
 }
+/** What goes with a spot that was put on a picture as it was before. */
+export const STALE = 'The picture changed after this was written, so the spot may be somewhere else. Go by the words.';
 /** "B, point 1 at 57% across, 83% down". */
 export function markPlace(q, m) {
   return m.kind === 'area'
@@ -60,7 +62,7 @@ export function numberOn(marks, before) {
   for (const m of marks) if (sent.has(sameMark(m))) m.n = sent.get(sameMark(m)); else last.set(versionOf(m), m.n = (last.get(versionOf(m)) ?? 0) + 1);
 }
 /** The number the next mark on this version of a picture gets. */
-export const nextNumber = (m, marks, before) => Math.max(0, ...[...marks, ...before].filter(x => versionOf(x) === versionOf(m)).map(x => x.n ?? 0)) + 1;
+export const nextNumber = (m, marks, before) => Math.max(0, ...[...marks, ...before].filter(x => (before.length ? versionOf(x) === versionOf(m) : x.picture === m.picture)).map(x => x.n ?? 0)) + 1;
 /** Whether two marks are on the same version of a picture. */
 export const sameVersion = (a, b) => versionOf(a) === versionOf(b);
 /** Which of the pictures these marks are on a mark is on, counted from 1 in the order they were commented on. Names of files use it, so a comment on a new picture never takes the place of an older one. */
@@ -244,19 +246,21 @@ export function clean(set, body) {
   for (const [id, list] of Object.entries(object(body.marks))) {
     const q = byId.get(id);
     if (!q || !Array.isArray(list)) continue;
-    const pictures = picturesOf(q), out = [], seen = {};
+    const pictures = picturesOf(q), out = [], seen = Object.create(null);
     for (const m of list.slice(0, 200)) {
-      if (!m || typeof m !== 'object' || !pictures.has(m.picture) || !['area', 'point'].includes(m.kind) || !share(m.x) || !share(m.y)) continue;
+      // An app says that the picture changed after someone put this on it. Its words always count, also when that picture is gone. Nothing here can say which picture it was, so it has no size, pixels or version.
+      const stale = m?.stale === true && typeof m.picture === 'string' && m.picture !== '' && m.picture.length <= 400;
+      if (!m || typeof m !== 'object' || (!stale && !pictures.has(m.picture)) || !['area', 'point'].includes(m.kind) || !share(m.x) || !share(m.y)) continue;
       const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : '';
       const of = Array.isArray(m.of) && m.of.length === 2 && m.of.every(n => Number.isInteger(n) && n > 0 && n <= 20000) ? m.of : null;
-      if (!text || !of) continue;
-      const mark = { n: 0, picture: m.picture, option: pictures.get(m.picture), kind: m.kind, x: round(m.x), y: round(m.y) };
+      if (!text || (!of && !stale)) continue;
+      const mark = { n: 0, picture: m.picture, option: pictures.get(m.picture) ?? null, kind: m.kind, x: round(m.x), y: round(m.y) };
       if (m.kind === 'area') {
         if (!share(m.w) || !share(m.h) || m.w <= 0 || m.h <= 0 || m.x + m.w > 1.001 || m.y + m.h > 1.001) continue;
         mark.w = round(m.w); mark.h = round(m.h);
-        mark.px = [m.x * of[0], m.y * of[1], (m.x + m.w) * of[0], (m.y + m.h) * of[1]].map(Math.round);
-      } else mark.px = [m.x * of[0], m.y * of[1]].map(Math.round);
-      Object.assign(mark, { of, text, stamp: typeof m.stamp === 'string' ? m.stamp.slice(0, 80) : '' });
+        if (!stale) mark.px = [m.x * of[0], m.y * of[1], (m.x + m.w) * of[0], (m.y + m.h) * of[1]].map(Math.round);
+      } else if (!stale) mark.px = [m.x * of[0], m.y * of[1]].map(Math.round);
+      Object.assign(mark, stale ? { text, stale: true } : { of, text, stamp: typeof m.stamp === 'string' ? m.stamp.slice(0, 80) : '' });
       mark.n = seen[m.picture] = (seen[m.picture] ?? 0) + 1;
       out.push(mark);
     }

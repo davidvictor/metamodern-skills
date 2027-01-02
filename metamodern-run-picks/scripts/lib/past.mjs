@@ -45,7 +45,7 @@ export async function savedRound(project, { id, dir }, ask, delivery) {
     questions: kept?.questions ?? about(saved), answers: saved, ...(seq === null ? { delivery: null } : { ...await delivery.peek(id, round, seq), received: await delivery.receivedOf(id, round, seq), ...await receipts(kept && delivery, id, round, seq) }), kept: kept?.pictures ?? null };
 }
 /** Every picture a saved answer is about: what the questions showed, what a comment is on, and the cut-outs of what was heard. */
-export const picturesIn = ({ questions, answers, heard }) => [...new Set([...questions.flatMap(q => [...picturesOf(q).keys(), ...marksOf(answers, q.id).map(m => m.picture)]), ...(heard ?? []).map(h => h.cut)].filter(Boolean))];
+export const picturesIn = ({ questions, answers, heard }) => [...new Set([...questions.flatMap(q => [...picturesOf(q).keys(), ...marksOf(answers, q.id).filter(m => !m.stale).map(m => m.picture)]), ...(heard ?? []).map(h => h.cut)].filter(Boolean))];
 
 /** Whether a thing someone looked at is still there to look at: in the topic's round now, showing the version they marked. Undefined when nothing can say. */
 export async function stillOpens(home, set, row) {
