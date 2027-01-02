@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import test, { afterEach, beforeEach } from "node:test"
 import { loadProject } from "../metamodern-run-picks/scripts/lib/project.mjs"
+import { movesOn, numberOn } from "../metamodern-run-picks/scripts/lib/rules.mjs"
 import { startServer } from "../metamodern-run-picks/scripts/lib/server.mjs"
 import { ME, makeHome, post, request, run } from "./picks-fixture.mjs"
 
@@ -96,4 +97,55 @@ test("PC-07 Decided names each line's question, and the questions with a comment
   let [row] = (await get("_decisions")).decisions; assert.deepEqual([row.lines.map(l => l.questionId), "said" in row], [["color"], false])
   await answer(20, 10, { picks: { size: "a" } }); await sendIt(20);
   [row] = (await get("_decisions")).decisions; assert.deepEqual([row.seq, row.lines.map(l => l.questionId), row.said], [20, ["size"], ["color"]])
+})
+
+test("PC-08 points on one version of a picture are numbered on through comments and the answer, and another version or question starts at 1", async () => {
+  const stamp = async () => (await get("sheet/data")).pictures["img/a.svg"], now = await stamp(), at = (x, text, more) => ({ ...mark(text), x, stamp: now, ...more }), numbers = async () => (await round()).marks.color?.map(m => m.n)
+  assert.equal((await get("sheet/data")).numbersOn, true)
+  await answer(10, 0, { marks: { color: [at(0.1, "First", { n: 7 })] }, keepOpen: ["color"] }); await sendIt(10); assert.deepEqual(await numbers(), [1], "never a number somebody sent along")
+  // A page that holds the old one sends it again with the new one.
+  await answer(20, 10, { marks: { color: [at(0.1, "First"), at(0.4, "Second")] }, keepOpen: ["color"] }); assert.deepEqual(await numbers(), [2]); await sendIt(20)
+  await answer(30, 20, { picks: { color: ["a"] }, marks: { color: [at(0.7, "Third"), at(0.8, "Newer", { stamp: "9:9" }), at(0.9, "Fourth")], size: [at(0.5, "Other question")] } }); await sendIt(30)
+  const rd = await round(); assert.deepEqual([rd.said.map(s => s.marks.map(m => m.n)), rd.marks.color.map(m => m.n), rd.marks.size?.map(m => m.n)], [[[1], [2]], [3, 1, 4], [1]])
+  const kept = JSON.parse(await fs.readFile(path.join(loadProject(root).state, "requests/sheet/1/30.json"), "utf8")); assert.deepEqual(kept.answers.marks.color.map(m => m.n), [3, 1, 4])
+  // None was recorded yet, so the agent sees all of them, each once and with its own number. A new version has files of its own.
+  const env = { ...sandbox.env, CLAUDE_CODE_SESSION_ID: ME }, { stdout } = await run(env, root, "record", "sheet", "--seq=30")
+  for (const words of [/a comment, sent .*, revision 10\. Reply to it\.\n {2}.*point 1 at 10%.*: First/, /revision 20\. Reply to it\.\n {2}.*point 2 at 40%.*: Second/, /point 3 at 70%.*: Third/, /point 4 at 90%.*: Fourth/, /point 1 at 80%.*: Newer\n {4}Careful: the picture changed after this comment was made\. There is no cut-out from then/]) assert.match(stdout, words)
+  for (const words of ["First", "Second", "Third"]) assert.equal(stdout.split(": " + words + "\n").length, 2, words)
+  const files = [...stdout.matchAll(/Cut-outs: (\S+)/g)].map(m => m[1]); assert.equal(new Set(files).size, files.length)
+  const record = await fs.readFile(path.join(topic, "picks.md"), "utf8"); for (const n of [1, 2, 3]) assert.match(record, new RegExp(`point ${n} at`))
+  // Recorded once, the comments don't come again with the next answer.
+  await answer(40, 30, { picks: { color: ["b"] }, marks: { color: [at(0.2, "Fifth")] } }); await sendIt(40); assert.deepEqual(await numbers(), [3], "what is taken out of an answer leaves no gap, because only comments that were sent keep theirs")
+  const next = (await run(env, root, "record", "sheet", "--seq=40")).stdout; assert.doesNotMatch(next, /a comment, sent/); assert.match(next, /point 3 at 20%/)
+})
+
+test("PC-09 an app can work out a save with the numbers on, or as an older page made it, and the marks stay the same objects", () => {
+  const set = { questions: [{ id: "color", kind: "one", options: [] }] }, before = { seq: 1, keepOpen: ["color"], notes: {}, marks: { color: [{ ...mark("First"), stamp: "1", n: 1 }] } }
+  for (const [more, n] of [[[], 2], [[true], 2], [[false], 1]]) {
+    const fresh = { ...mark("Second"), stamp: "1", n: 1 }, next = { notes: {}, marks: { color: [fresh] } }; movesOn(set, next, before, true, ...more)
+    assert.equal(next.marks.color[0], fresh); assert.equal(fresh.n, n); assert.equal(next.said[0].marks[0].n, 1)
+  }
+})
+
+test("PC-10 a cut-out is only ever made from the picture a comment was on, and a comment shows once, also without a conversation", async () => {
+  server.close(); const dir = path.join(root, "picks/alone"); await fs.mkdir(path.join(dir, "img"), { recursive: true }); for (const name of ["a", "b"]) await fs.copyFile(path.join(topic, `img/${name}.svg`), path.join(dir, `img/${name}.svg`))
+  const set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")), write = questions => fs.writeFile(path.join(dir, "questions.json"), JSON.stringify({ ...set, title: "Alone", questions })); await write(set.questions)
+  server = await startServer(loadProject(root), { quiet: true, port: 0 }); port = server.port
+  const save = async (seq, before, more) => { const r = await post(port, "/picks/alone/answers", { round: 1, expectedSeq: before, seq, ...more }); assert.equal(r.status, 200, JSON.stringify(r.data)) }, stamp = async file => (await get("alone/data")).pictures[file]
+  const record = async seq => (await run(sandbox.env, root, "record", "alone", `--seq=${seq}`)).stdout, on = async (text, file = "img/a.svg") => ({ ...mark(text), picture: file, stamp: await stamp(file) })
+  await save(10, 0, { marks: { color: [await on("Old")] }, keepOpen: ["color"] }); await record(10)
+  // A is another file now, and the old one has changed too.
+  const first = set.questions[0], other = { ...first, options: first.options.map((o, i) => (i ? o : { ...o, img: "img/b.svg" })), pictures: [{ img: "img/a.svg" }] }; await write([other, ...set.questions.slice(1)])
+  await save(20, 10, { picks: { color: ["a"] }, marks: { color: [await on("New", "img/b.svg")] } })
+  const both = await record(20); assert.match(both, /: New\n {4}Cut-outs: working\/marks\/r1-color-a-v2-point1\.png/); assert.doesNotMatch(both, /: Old\n {4}Cut-outs: working\/marks\/r1-color-a-v2/); assert.doesNotMatch(both, /a comment, sent/, "the record of the comment itself showed it")
+  await write(set.questions); await save(30, 20, { marks: { color: [await on("Later")] }, keepOpen: ["color"] }); const kept = path.join(dir, "working/marks"); await fs.mkdir(kept, { recursive: true }); await fs.writeFile(path.join(kept, "r1-color-a-point2.png"), "as it was")
+  await fs.writeFile(path.join(dir, "img/a.svg"), (await fs.readFile(path.join(dir, "img/a.svg"), "utf8")) + " "); await save(40, 30, { picks: { color: ["b"] } })
+  const gone = await record(40); assert.match(gone, /a comment, sent [^]*: Later\n {4}Careful: the picture changed after this comment was made\. The cut-out from then: working\/marks\/r1-color-a-point2\.png\./); assert.doesNotMatch(gone, /: Later\n {4}Cut-outs/)
+  assert.equal(await fs.readFile(path.join(kept, "r1-color-a-point2.png"), "utf8"), "as it was")
+  await save(50, 40, { picks: { color: ["a"] } }); assert.doesNotMatch(await record(50), /a comment, sent/)
+})
+
+test("PC-11 on the page, a comment that went out keeps its number, and one that was changed is a new one", () => {
+  const sent = [{ ...mark("First"), stamp: "1", n: 1 }], list = [{ ...mark("First"), stamp: "1", n: 1 }, { ...mark("First, and more"), stamp: "1", n: 2 }]
+  numberOn(list, sent); assert.deepEqual(list.map(m => m.n), [1, 2]); const changed = [{ ...mark("First, and more"), stamp: "1", n: 1 }]; numberOn(changed, sent); assert.equal(changed[0].n, 2)
 })

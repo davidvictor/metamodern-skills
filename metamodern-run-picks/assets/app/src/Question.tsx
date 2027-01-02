@@ -147,7 +147,7 @@ export function QuestionCard({ q, n, band, v, onOpen }: { q: Question; n: number
     ...(q.pictures ?? []).map((p, i) => ({ key: "p" + i, src: fileSrc(p.img), img: p.img, option: null, short: String(i + 1), title: p.caption || "Picture " + (i + 1) })),
     ...(showOptions ? list.filter(o => o.img).map(o => ({ key: "o" + o.v, src: fileSrc(o.img!), img: o.img, option: o.v, short: isLetter(o.v) && q.kind !== "go" ? o.v.toUpperCase() : o.name, title: (isLetter(o.v) && q.kind !== "go" ? o.v.toUpperCase() + " · " : "") + o.name + (o.caption ? " · " + o.caption : "") })) : []),
   ];
-  const open = (trigger: HTMLButtonElement, key: string, focus?: Mark) => onOpen({ trigger, shots, start: Math.max(0, shots.findIndex(s => s.key === key)), title: q.title, q, focus: focus && { picture: focus.picture, n: focus.n } });
+  const open = (trigger: HTMLButtonElement, key: string, focus?: Mark) => onOpen({ trigger, shots, start: Math.max(0, shots.findIndex(s => s.key === key)), title: q.title, q, focus });
   const marks = marksOf(c, q.id);
   const on = (img: string) => marks.filter(m => m.picture === img);
   const keyOf = (m: Mark) => { const s = shots.find(s => s.img === m.picture && (m.option == null ? s.option == null : s.option === m.option)) ?? shots.find(s => s.img === m.picture); return s?.key ?? ""; };

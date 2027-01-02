@@ -45,22 +45,42 @@ export const onlyComment = (q, rd) => !!rd && (rd.keepOpen ?? []).includes(q.id)
 export const answered = (q, rd) => !!rd && (chose(q.id, rd) || (wrote(q, rd) && !(rd.keepOpen ?? []).includes(q.id)));
 /** Comments already sent in this round, which a later save moved out of the answer. */
 export const saidBefore = (q, rd) => (rd?.said ?? []).filter(s => s.question === q.id);
+/** One version of a picture. The same file with other contents is another one. */
+const versionOf = m => JSON.stringify([m.picture, m.stamp ?? '', m.of ?? null]);
+/** What makes a mark the same comment, whatever its number. With the picture it was made on: the same words in the same place on a new picture are a new comment. */
+const sameMark = m => JSON.stringify([m.picture, m.stamp, m.of, m.kind, m.x, m.y, m.w, m.h, m.text]);
+/** The marks sent before on a question, in the order they were sent. */
+export const marksBefore = (id, rd) => (rd?.said ?? []).filter(s => s.question === id).flatMap(s => s.marks ?? []);
+/** Numbers a question's marks on from the ones sent before on the same version of a picture, so no two points on it have the same number. On another version they start at 1.
+ * One that is itself among those keeps its number. The marks stay the same objects. Without any sent before, they keep the numbers they have. */
+export function numberOn(marks, before) {
+  if (!before.length) return;
+  const last = new Map(), sent = new Map(before.map(m => [sameMark(m), m.n]));
+  for (const m of before) last.set(versionOf(m), Math.max(last.get(versionOf(m)) ?? 0, m.n ?? 0));
+  for (const m of marks) if (sent.has(sameMark(m))) m.n = sent.get(sameMark(m)); else last.set(versionOf(m), m.n = (last.get(versionOf(m)) ?? 0) + 1);
+}
+/** The number the next mark on this version of a picture gets. */
+export const nextNumber = (m, marks, before) => Math.max(0, ...[...marks, ...before].filter(x => versionOf(x) === versionOf(m)).map(x => x.n ?? 0)) + 1;
+/** Whether two marks are on the same version of a picture. */
+export const sameVersion = (a, b) => versionOf(a) === versionOf(b);
+/** Which of the pictures these marks are on a mark is on, counted from 1 in the order they were commented on. Names of files use it, so a comment on a new picture never takes the place of an older one. */
+export const versionNumber = (m, all) => [...new Set(all.map(versionOf))].indexOf(versionOf(m)) + 1;
 /** Takes the words that were sent already out of a new answer, and keeps them in `said`. What is new or changed stays in the answer. `sent` says whether the last save went out.
- * A page that is still open holds the old words, so this looks at everything in `said`, on every save. */
-export function movesOn(set, next, before, sent) {
+ * A page that is still open holds the old words, so this looks at everything in `said`, on every save.
+ * `continueNumbers: false` gives a save as it was before 0.15.11, for an app that compares its copy with what an older page saved. */
+export function movesOn(set, next, before, sent, continueNumbers = true) {
   const said = [...before.said ?? []], keys = q => [q.id, ...(q.options ?? []).map(o => noteKey(q, o.v))];
   if (sent) for (const q of (set.questions ?? []).filter(q => onlyComment(q, before))) {
     said.push({ question: q.id, seq: before.seq, at: before.savedAt, notes: Object.fromEntries(keys(q).filter(k => before.notes?.[k]).map(k => [k, before.notes[k]])), marks: before.marks?.[q.id] ?? [] });
   }
   if (!said.length) return;
-  // With the picture it was made on. The same words in the same place on a new picture are a new comment.
-  const same = m => JSON.stringify([m.picture, m.stamp, m.of, m.kind, m.x, m.y, m.w, m.h, m.text]);
   for (const { question, notes, marks } of said) {
     for (const [key, text] of Object.entries(notes)) if (next.notes[key] === text) delete next.notes[key];
-    const old = new Set(marks.map(same)), left = (next.marks[question] ?? []).filter(m => !old.has(same(m)));
+    const old = new Set(marks.map(sameMark)), left = (next.marks[question] ?? []).filter(m => !old.has(sameMark(m)));
     if (left.length) next.marks[question] = left; else delete next.marks[question];
   }
   next.said = said;
+  if (continueNumbers) for (const [id, marks] of Object.entries(next.marks)) numberOn(marks, marksBefore(id, next));
 }
 /** What is wrong with the questions a save wants to keep open, or null. */
 export function commentProblem(set, rd, ids) {

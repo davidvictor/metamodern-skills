@@ -4,6 +4,7 @@ import { cancelIt, putBack } from "./Cancel";
 import type { Canceling } from "./Cancel";
 import { useSyncExternalStore } from "react";
 import { SetView, answered, canceledStamp, lookedStamp, canExplore, canKeepBoth, emptyCur, fromRound, hasFeedback as answersIn, noteKey, opts, project, stanceOf } from "./logic";
+import { marksBefore, numberOn } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Look, Looks, Mark, Question, QuestionSet, Round, Stance } from "./logic";
 
 type SendMode = "steer" | "queue" | "again";
@@ -43,6 +44,7 @@ export const S = {
   failed: false,
   recipient: null as Recipient | null,
   received: null as Received | null,
+  commented: {} as Record<string, Mark[]>,       // marks in the saved answer that went out as a comment already
   sending: false,
   sendError: "",
   copyText: "" as string,      // shown in a box when the clipboard refuses
@@ -269,10 +271,14 @@ export function setNote(id: string, text: string) {
   wroteOn(id);
   changed(true);
 }
+/** The marks that were sent on a question before this answer, as comments. */
+export const marksSent = (id: string): Mark[] => [...marksBefore(id, S.A?.rounds?.[S.R]), ...(S.commented[id] ?? [])];
 /** A question's marks, all its pictures at once. Numbers follow the order made on each picture and close up after a delete. */
 export function setMarks(id: string, list: Mark[]) {
   const seen: Record<string, number> = {};
   const out = list.filter(m => m.text.trim()).map(m => ({ ...m, n: (seen[m.picture] = (seen[m.picture] ?? 0) + 1) }));
+  // Comments sent before keep their numbers, and these go on from there.
+  numberOn(out, marksSent(id));
   if (out.length) S.cur.marks[id] = out; else delete S.cur.marks[id];
   wroteOn(id);
   changed();
@@ -447,6 +453,8 @@ export function load(first: boolean): Promise<void> {
     S.hiddenSettled = d.settledCount ?? 0;
     S.history = full ? "loaded" : "idle";
     S.recipient = d.recipient ?? null; S.received = d.received ?? null;
+    const went = !S.recipient || !!S.recipient.delivery;
+    S.commented = Object.fromEntries((went ? S.A.rounds?.[S.R]?.keepOpen ?? [] : []).map(id => [id, S.A.rounds?.[S.R]?.marks?.[id] ?? []]));
     S.sendError = "";
     const server = S.A.rounds?.[S.R];
     S.cur = fromRound(server); S.wrote = {};
