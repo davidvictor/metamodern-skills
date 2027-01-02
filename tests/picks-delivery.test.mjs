@@ -861,6 +861,11 @@ test("PD-44 a reply shows with the one question its send was about, and with non
   const file = path.join(loadProject(root).state, "requests/homepage-hero/1/13.json"), { about, ...old } = JSON.parse(await fs.readFile(file, "utf8")); assert.deepEqual(about, ["second"]); await fs.writeFile(file, JSON.stringify(old))
   await answer(14, 13, { picks: { opening: "b", third: "a" }, notes: { second: "Hm" } }, {}); assert.deepEqual(await receipts(14), [], "not recorded yet"); await recorded(14)
   assert.deepEqual(await receipts(14), [["second", 14, null]]); assert.equal("questionReceipts" in (await get("/picks/homepage-hero/round/1?seq=13")).data, false)
+  // "Not what I meant" beside an answer, also on something with the same name as the question. The reply may be about that.
+  const set = JSON.parse(await fs.readFile(path.join(topic, "questions.json"), "utf8")); await fs.writeFile(path.join(topic, "questions.json"), JSON.stringify({ ...set, heard: [{ id: "h1", said: "Blue", did: "Made it blue" }, { id: "third", said: "Big", did: "Made it big" }] }))
+  const aboutOf = async seq => JSON.parse(await fs.readFile(path.join(loadProject(root).state, `requests/homepage-hero/1/${seq}.json`), "utf8")).about
+  await answer(20, 14, { picks: { opening: "b", third: "b" }, notes: { second: "Hm" }, notWhatIMeant: ["h1"] }, {}); await recorded(20, "Not blue then."); assert.deepEqual([await aboutOf(20), await receipts(20)], [["third", "h1"], [["second", 14, null]]])
+  await answer(21, 20, { picks: { opening: "b", third: "a" }, notes: { second: "Hm" }, notWhatIMeant: ["h1", "third"] }, {}); await recorded(21, "Smaller."); assert.deepEqual([await aboutOf(21), await receipts(21)], [["third", "third"], [["second", 14, null]]])
 })
 
 test("PD-45 comments on one question each keep their own receipt, also in a group", async () => {

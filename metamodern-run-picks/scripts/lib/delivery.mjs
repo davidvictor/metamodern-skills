@@ -74,9 +74,9 @@ export function shortWords(text, what) {
 export const sayCommand = (id, what = '') => `node ${CLI} reply ${id}${what} <<'EOF'\n…\nEOF`;
 
 /** All that an answer says about one question or named field, to tell whether it's new. */
-const words = (rd, id) => JSON.stringify([...['picks', 'explore', 'more', 'no', 'marks', 'notWhatIMeant'].map(k => rd?.[k]?.[id] ?? null),
+const words = (rd, id) => JSON.stringify([...['picks', 'explore', 'more', 'no', 'marks'].map(k => rd?.[k]?.[id] ?? null),
   Object.entries(rd?.notes ?? {}).filter(([key]) => key === id || key.startsWith(id + ':')).sort(([a], [b]) => (a < b ? -1 : 1)),
-  ...['none', 'decided', 'notWhatIMeant'].map(k => Array.isArray(rd?.[k]) && rd[k].includes(id))]);
+  ...['none', 'decided'].map(k => Array.isArray(rd?.[k]) && rd[k].includes(id))]);
 
 export function deliveryFor(project) {
   const key = path.basename(project.state);
@@ -164,12 +164,13 @@ export function deliveryFor(project) {
     if (at === seq) return null;
     return await read(path.join(folder(id, round), seq + '.recorded.json')) ? { delivery: 'recorded' } : state(at);
   }
-  /** Which questions and named fields an answer says something new about, compared with the one sent before it. */
+  /** Which questions, named fields and things that were heard an answer says something new about, compared with the one sent before it. */
   async function newIn(id, round, seq, set, saved) {
     const before = Math.max(0, ...(await readdir(folder(id, round))).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n < seq));
     const was = before ? (await read(path.join(folder(id, round), before + '.json')).catch(() => null))?.answers : null;
     // A comment that was sent isn't in the next answer any more. That is nothing new.
-    return [...set.questions, ...(set.noteFields ?? [])].map(item => item.id).filter(key => words(saved, key) !== words(was?.keepOpen?.includes(key) ? null : was, key));
+    return [...[...set.questions, ...(set.noteFields ?? [])].map(item => item.id).filter(key => words(saved, key) !== words(was?.keepOpen?.includes(key) ? null : was, key)),
+      ...(set.heard ?? []).map(h => h.id).filter(key => !!saved?.notWhatIMeant?.includes(key) !== !!was?.notWhatIMeant?.includes(key))];
   }
   /** Puts everything that waits in a round into one message, in the newest revision's name, and claims it. A stop at any point loses nothing and tells nothing
    * twice: the newest one's note names the others before they let go of their own, and the next try goes on from there. */
@@ -498,10 +499,15 @@ export function deliveryFor(project) {
         if (!note.looks && kept.some(newer)) continue; // The person has sent a newer one.
         const there = await received(owner, note);
         if (there) await claim(unsure, stem + '.sent.json');
-        if (there !== false || !await claim(unsure, pending)) continue;
-        await mkdir(inbox(), { recursive: true, mode: 0o700 });
-        await writeFile(pending, JSON.stringify({ ...note, look: true, retried: true }), { mode: 0o600 });
-        await rename(pending, signal);
+        if (there !== false) continue;
+        // On its way back to the inbox it's this server's own, so a look at the page in between doesn't take it for a leftover.
+        const release = hold(pending);
+        try {
+          if (!await claim(unsure, pending)) continue;
+          await mkdir(inbox(), { recursive: true, mode: 0o700 });
+          await writeFile(pending, JSON.stringify({ ...note, look: true, retried: true }), { mode: 0o600 });
+          await rename(pending, signal);
+        } finally { release(); }
       } catch (error) { console.error(new Date().toISOString(), 'delivery', file, error.message); }
     }
   }
