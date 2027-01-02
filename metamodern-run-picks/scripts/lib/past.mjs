@@ -22,7 +22,7 @@ export async function since(kept, file) {
 /** The receipts of single questions, or nothing at all when there are none or they can't be read. The answer itself never depends on them. */
 const receipts = async (delivery, id, round, seq) => { const list = delivery ? await delivery.receiptsOf(id, round, seq).catch(() => []) : []; return list.length ? { questionReceipts: list } : {}; };
 /** Comments on finished work that were sent before this answer and that it took the place of. They are beside the answer, which stays as it was sent. */
-const replacedIn = (last, seq) => { const list = Object.values(last?.sentIn ?? {}).flatMap(it => it.earlier ?? []).filter(one => seq === null || one.seq < seq); return list.length ? { replaced: list } : {}; };
+const replacedIn = (last, seq) => { const list = Object.values(last?.sentIn ?? {}).flatMap(it => it.earlier ?? []).filter(one => seq === null || (one.by === undefined ? one.seq < seq : one.by <= seq)); return list.length ? { replaced: list } : {}; };
 /** One saved answer, or null when there is no such one. `ask` is { round, seq, canceled }. Without a seq it is the last one saved in that round.
  * A canceled row is asked for by the time it was canceled, because an answer that was let go has no seq anybody was told. */
 export async function savedRound(project, { id, dir }, ask, delivery) {

@@ -1,5 +1,5 @@
 /* What the page works out for itself. What counts as an answer, and how one reads, comes from the server's own rules. */
-import { STALE, answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey } from "../../../scripts/lib/rules.mjs";
+import { STALE, answered, canceledAt, comparison, describe, goesFurther, has, isLetter, letter, markPlace, marksOf, noted, optionNotes, opts, roundKey, saidBefore } from "../../../scripts/lib/rules.mjs";
 import type { Answers, Cur, Question, QuestionSet, Round } from "../../../scripts/lib/rules.mjs";
 
 export { answered, canceledAt, canceledStamp, lookedStamp, roundKey, canExplore, canKeepBoth, comparison, describe, goesFurther, hasFeedback, isLetter, keptBoth, letter, madeFrom, marksOf, nameOf, noted, noteKey, optionNotes, openQuestions, opts, saidBefore, sourceLink, step, triedOn, whereOf } from "../../../scripts/lib/rules.mjs";
@@ -76,7 +76,7 @@ export type Looks = Record<string, Look>;
 export function lookWord(q: Question, A: Answers): string {
   const how = A.looked?.[q.id]?.how;
   const words: Record<string, string> = { good: "Looks good", answered: "Sent with your answer", cleared: "Cleared", removed: "Removed" };
-  return words[how ?? ""] ?? (Object.values(A.rounds ?? {}).some(rd => answered(q, rd)) ? "Commented" : "Shown");
+  return words[how ?? ""] ?? (Object.values(A.rounds ?? {}).some(rd => answered(q, rd) || saidBefore(q, rd).length) ? "Commented" : "Shown");
 }
 /** The view of one set at one moment: what band each question is in. */
 export class SetView {
@@ -87,7 +87,7 @@ export class SetView {
   earlier(q: Question): { round: number; rd: Round } | null {
     for (let r = this.R - 1; r >= (q.round || 1); r--) {
       const rd = this.A.rounds?.[r];
-      if (rd && answered(q, rd)) return { round: r, rd };
+      if (rd && (answered(q, rd) || (q.kind === "look" && saidBefore(q, rd).length))) return { round: r, rd };
     }
     return null;
   }

@@ -88,7 +88,7 @@ export const sameVersion = (a, b) => versionOf(a) === versionOf(b);
 export const versionNumber = (m, all) => [...new Set(all.map(versionOf))].indexOf(versionOf(m)) + 1;
 /** Comments on finished work that went out and that this answer would put others in the place of, as `earlier` in `sentIn` keeps them. An app can open a thing again and write a second comment without the first,
  * and both count. Only leaving words out, with nothing new beside them, is taking them back. `went` has the answers that went out in this round or may have, the newest first. One that surely reached nobody isn't
- * among them, so a comment in it is only corrected. */
+ * among them, so a comment in it is only corrected. `by` is the answer that took its place. */
 export function replacedLooks(set, next, went) {
   const [last] = went, words = (id, rd) => JSON.stringify([rd.notes?.[id] ?? null, rd.marks?.[id] ?? [], rd.prints?.[id] ?? null]);
   return !last ? [] : (set.questions ?? []).filter(q => q.kind === 'look').flatMap(({ id }) => {
@@ -97,7 +97,7 @@ export function replacedLooks(set, next, went) {
     if ((!text || text === note) && still.size === now.length) return [];
     // The message that brought it is the first one that had it like this.
     const other = went.findIndex(rd => words(id, rd) !== words(id, last)), first = went[(other < 0 ? went.length : other) - 1];
-    return lost || gone.length ? [{ question: id, seq: first.seq, at: first.savedAt, notes: lost ? { [id]: note } : {}, marks: gone, ...(last.prints?.[id] && { print: last.prints[id] }) }] : [];
+    return lost || gone.length ? [{ question: id, seq: first.seq, at: first.savedAt, by: next.seq, notes: lost ? { [id]: note } : {}, marks: gone, ...(last.prints?.[id] && { print: last.prints[id] }) }] : [];
   });
 }
 /** Takes the words that were sent already out of a new answer, and keeps them in `said`. What is new or changed stays in the answer. `sent` says whether the last save went out.

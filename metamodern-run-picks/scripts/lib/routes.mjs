@@ -164,17 +164,22 @@ export function site(project, onPhone = phonePictures()) {
   /** The answers of a round that went out before this one, or may have, the newest first, as Picks kept them when they were sent. One that surely reached nobody is left out. What can't be read,
    * or not in time, never holds up an answer: then the last saved one counts, because in doubt it went. */
   const wentBefore = async (id, round, { seq }, before) => {
-    const list = await within(1500, (async () => {
-      const all = (await readdir(path.join(project.state, 'requests', id, String(round))).catch(() => [])).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n && n < seq).sort((a, b) => b - a), out = [];
-      // Without Picks' own copy of the last one, the saved answer still has it. `seq: null` is what tells one that failed apart.
-      if (before && before.seq < seq && !await copyOf(project, id, round, before.seq) && !Object.values(before.sentIn ?? {}).some(it => it.seq === null)) out.push(before);
-      for (const n of all.slice(0, 200)) {
+    const out = [], done = await within(1500, (async () => {
+      const names = await readdir(path.join(project.state, 'requests', id, String(round))).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+      // Without Picks' own copy of the last one, the saved answer still has it. Its receipt says that it went, and so does a comment noted as brought by it.
+      const state = async n => (await delivery.peek(id, round, n).catch(() => ({ delivery: 'unknown' }))).delivery, notes = Object.values(before?.sentIn ?? {});
+      const bare = before && before.seq < seq && !await copyOf(project, id, round, before.seq), told = bare && (!!await state(before.seq) || notes.some(it => it.seq === before.seq));
+      if (told) out.push(before);
+      for (const n of names.map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n && n < seq).sort((a, b) => b - a).slice(0, 200)) {
         const kept = await copyOf(project, id, round, n);
-        if (kept && (await delivery.peek(id, round, n).catch(() => ({ delivery: 'unknown' }))).delivery) out.push(kept.answers);
+        if (kept && await state(n)) out.push(kept.answers);
       }
-      return out;
-    })(), null).catch(() => null);
-    return list ?? (before && before.seq < seq ? [before] : []);
+      // With nothing left of any, such as on a new computer, nobody can tell. Then it counts, unless it's noted as failed.
+      if (bare && !out.length && !notes.some(it => it.seq === null)) out.push(before);
+      return true;
+    })(), false).catch(() => false);
+    // What was found in time is the newest. With nothing at all, the last saved one counts even if it failed, because words that went before may be in it.
+    return done || out.length ? [...out] : before && before.seq < seq ? [before] : [];
   };
   const wentOut = (id, round, seq) => within(1500, (async () => !!seq && !['unconfirmed', null].includes((await delivery.peek(id, round, seq)).delivery))(), false);
   /** The topic as it is saved now, for work that has to come after every save before it. */

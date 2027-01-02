@@ -66,7 +66,7 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   // Without a conversation there is no receipt, so a small note says what the last record showed.
   const shownTo = request ? await delivery.recordedBefore(id, R, at) : existsSync(shownFile) ? Number(readFileSync(shownFile, 'utf8')) || 0 : 0;
   console.log(`${Q.title} · round ${R} · ${older.length ? `revision ${at}${hidden ? '' : `. A newer one, revision ${rd.seq}, comes in a message of its own. Record that one too`}` : `last saved ${when(rd.savedAt)}`}`);
-  for (const q of older.length ? Q.questions.filter(q => q.kind === 'look') : Q.questions) {
+  for (const q of Q.questions) {
     // Comments sent before this answer that no earlier record showed, such as ones that came in the same message.
     const sent = saidBefore(q, rd), came = sent.filter(s => !(s.seq <= shownTo) && !(older.length && s.seq > at));
     if (!came.length && (older.length || (!answered(q, rd) && !onlyComment(q, rd)))) continue;

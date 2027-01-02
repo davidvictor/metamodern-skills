@@ -27,7 +27,7 @@ test("PL-33 whatever someone does, no comment on finished work is lost, and none
       const sentIn = broughtBy(set, next, answers, { sent: true, went: state === 'sent', replaced: replacedLooks(set, next, went) }), how = pick(['sent', 'sent', 'sent', 'sent', 'failed', 'unconfirmed']); sends++
       log.push(`${how} ${seq} ${[...said(next, 'c')]}|${[...said(next, 'd')]}`)
       // With nothing new beside what went last, what is missing was taken back.
-      for (const q of ['c', 'd']) { const now = said(next, q), last = said(went[0], q); if (![...now].some(t => !last.has(t))) for (const t of last) if (!now.has(t)) must[q].delete(t); if (how !== 'failed') for (const t of now) must[q].add(t) }
+      for (const q of ['c', 'd']) { const now = said(next, q), last = said(went[0], q); if (how !== 'failed' && ![...now].some(t => !last.has(t))) for (const t of last) if (!now.has(t)) must[q].delete(t); if (how !== 'failed') for (const t of now) must[q].add(t) }
       answers = { ...next, sentIn: how === 'failed' ? broughtNone(sentIn, seq) : sentIn }; state = how; draft = null; if (how !== 'failed') went.unshift(next)
       for (const q of ['c', 'd']) {
         const earlier = answers.sentIn[q]?.earlier ?? [], all = [...earlier.flatMap(e => [...Object.values(e.notes), ...e.marks.map(m => m.text)])], there = new Set([...all, ...said(answers, q)]), line = `${q} ${log.join(' ; ')}`; kept += earlier.length
