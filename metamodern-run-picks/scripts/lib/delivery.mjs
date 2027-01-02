@@ -74,7 +74,7 @@ export function shortWords(text, what) {
 export const sayCommand = (id, what = '') => `node ${CLI} reply ${id}${what} <<'EOF'\n…\nEOF`;
 
 /** All that an answer says about one question or named field, to tell whether it's new. */
-const words = (rd, id) => JSON.stringify([...['picks', 'explore', 'more', 'no', 'marks'].map(k => rd?.[k]?.[id] ?? null),
+const words = (rd, id) => JSON.stringify([...['picks', 'explore', 'more', 'no', 'marks', 'tried'].map(k => rd?.[k]?.[id] ?? null),
   Object.entries(rd?.notes ?? {}).filter(([key]) => key === id || key.startsWith(id + ':')).sort(([a], [b]) => (a < b ? -1 : 1)),
   ...['none', 'decided'].map(k => Array.isArray(rd?.[k]) && rd[k].includes(id))]);
 
@@ -248,7 +248,7 @@ export function deliveryFor(project) {
   function stillOpen(id, round) {
     try {
       const { dir } = findTopics(project).topics.get(id), set = readQuestions(dir);
-      return (set.round ?? 1) === round ? openQuestions(set, readAnswers(dir)).map(q => q.id) : null;
+      return (set.round ?? 1) === round && !set.done && !set.parked ? openQuestions(set, readAnswers(dir)).map(q => q.id) : null;
     } catch { return null; }
   }
   function messageFor(id, round, seq, brings = []) {
@@ -527,7 +527,7 @@ export function deliveryFor(project) {
 
   /** What this conversation recorded in this project and never said the end of, oldest first. Each is given once. Only what was recorded since Picks asks for it, and
    * only the last answer of a round, because the ones before it are part of it. One from the last two hours may still be under way. */
-  async function unclosed({ most = 5, clock = Date.now() } = {}) {
+  async function unclosed({ but, most = 5, clock = Date.now() } = {}) {
     const me = caller(), requests = path.join(project.state, 'requests'), last = new Map();
     if (!me) return [];
     for (const file of await readdir(requests, { recursive: true }).catch(() => [])) {
@@ -536,6 +536,8 @@ export function deliveryFor(project) {
     }
     const found = [];
     for (const one of last.values()) try {
+      // The one they're recording right now, also when they record it again.
+      if (but && one.id === but.id && one.round === but.round && one.seq === but.seq) continue;
       const stem = path.join(folder(one.id, one.round), String(one.seq)), { at, closes } = await read(stem + '.recorded.json') ?? {};
       if (!closes || clock - Date.parse(at) < UNDER_WAY || (await read(stem + '.reply.json'))?.did || await read(stem + '.reminded.json') || !same(await ownerOf(one.id, one.round), me)) continue;
       found.push({ ...one, at, stem });
@@ -551,7 +553,8 @@ export function deliveryFor(project) {
     const dir = folder(id, round), seqs = (await readdir(dir)).map(name => Number(/^(\d+)\.json$/.exec(name)?.[1] ?? 0)).filter(n => n && n <= seq).sort((a, b) => b - a), all = new Map();
     for (const n of seqs) all.set(n, await read(path.join(dir, n + '.json')).catch(() => null));
     const now = all.get(seq), out = [];
-    for (const key of (now?.questions ?? []).map(q => q.id)) {
+    // A question from an earlier round can have only a comment here, and then it isn't among the questions that were asked.
+    for (const key of new Set([...(now?.questions ?? []).map(q => q.id), ...(now?.answers?.said ?? []).map(s => s.question)])) {
       const from = new Set((now.answers?.said ?? []).filter(s => s.question === key).map(s => s.seq));
       for (const n of seqs) {
         const about = all.get(n)?.about;
