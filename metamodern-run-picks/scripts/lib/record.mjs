@@ -64,12 +64,12 @@ export async function record(project, topic, { seq, log = true, reply } = {}) {
   // ---------- This round, for the agent ----------
   const cuts = [], marksDir = path.join(home, 'working/marks'), shownFile = path.join(project.state, 'shown', `${id}.${R}`);
   // Without a conversation there is no receipt, so a small note says what the last record showed.
-  const shownTo = request ? await delivery.recordedBefore(id, R, rd.seq) : existsSync(shownFile) ? Number(readFileSync(shownFile, 'utf8')) || 0 : 0;
+  const shownTo = request ? await delivery.recordedBefore(id, R, at) : existsSync(shownFile) ? Number(readFileSync(shownFile, 'utf8')) || 0 : 0;
   console.log(`${Q.title} · round ${R} · ${older.length ? `revision ${at}${hidden ? '' : `. A newer one, revision ${rd.seq}, comes in a message of its own. Record that one too`}` : `last saved ${when(rd.savedAt)}`}`);
-  for (const q of older.length ? older : Q.questions) {
+  for (const q of older.length ? Q.questions.filter(q => q.kind === 'look') : Q.questions) {
     // Comments sent before this answer that no earlier record showed, such as ones that came in the same message.
-    const sent = saidBefore(q, rd), came = sent.filter(s => (older.length ? s.seq === at : !(s.seq <= shownTo)));
-    if (!answered(q, rd) && !onlyComment(q, rd) && !came.length) continue;
+    const sent = saidBefore(q, rd), came = sent.filter(s => !(s.seq <= shownTo) && !(older.length && s.seq > at));
+    if (!came.length && (older.length || (!answered(q, rd) && !onlyComment(q, rd)))) continue;
     const before = q.kind === 'look' ? sent.flatMap(s => s.marks) : marksBefore(q.id, rd), every = [...before, ...marksOf(rd, q.id)].filter(m => !m.stale);
     // Each comment on finished work starts at 1 again, so the ones after the first have their own names.
     const nth = m => { const i = sent.findIndex(s => s.marks?.includes(m)), n = (i < 0 ? sent.length : i) + 1; return q.kind === 'look' && n > 1 ? '-comment' + n : ''; };

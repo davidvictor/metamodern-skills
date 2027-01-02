@@ -619,3 +619,11 @@ test("PL-32 nothing is lost after a send that failed or that nobody can confirm"
   // An unchanged comment belongs to the message that brought it, however many answers came after.
   await both(80, 70, { ...notes("Seven"), picks: { color: "a" } }); await both(90, 80, { ...notes("Eight"), picks: { color: "a" } }); assert.deepEqual((await earlier()).at(-1), [70, "Seven", []]); assert.equal((await run(mine, root, "record", "sheet", "--seq=70")).code, 0)
 })
+
+test("PL-34 the record leaves none out, whichever is recorded first, and a draft keeps them in view", async () => {
+  for (const [seq, text] of [[10, "One"], [20, "Two"], [30, "Three"], [40, "Four"]]) await both(seq, seq - 10, notes(text))
+  const shown = async seq => [...(await run(mine, root, "record", "sheet", `--seq=${seq}`)).stdout.matchAll(/Note: (\w+)/g)].map(m => m[1])
+  assert.deepEqual(await shown(20), ["One", "Two"]); assert.deepEqual(await shown(40), ["Three", "Four"]); assert.deepEqual([await shown(10), await shown(30)], [["One"], ["Three"]], "each again by its own revision")
+  await save(50, 40, { picks: { color: "a" }, ...notes("Fi") }); const rd = (await get("sheet/data")).answers.rounds[1]; assert.deepEqual([rd.notes.cart, rd.sentIn.cart.earlier.map(s => s.notes.cart), "seq" in rd.sentIn.cart], ["Fi", ["One", "Two", "Three"], false])
+  await both(60, 50, notes("Five")); assert.deepEqual((await earlier()).map(([seq]) => seq), [10, 20, 30, 40])
+})

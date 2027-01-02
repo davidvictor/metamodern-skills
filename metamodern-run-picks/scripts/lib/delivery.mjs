@@ -126,7 +126,9 @@ export function deliveryFor(project) {
   async function withDraft(id, set, answers) {
     const round = set.round ?? 1, file = await draftFile(id, round), draft = file && await read(file);
     if (!draft || draft.seq <= (answers.rounds?.[round]?.seq ?? 0)) return answers;
-    return { ...answers, rounds: { ...answers.rounds, [round]: draft } };
+    // What was sent before stays in view while they write something new.
+    const earlier = Object.entries(answers.rounds?.[round]?.sentIn ?? {}).filter(([, it]) => it.earlier?.length).map(([key, it]) => [key, { earlier: it.earlier }]);
+    return { ...answers, rounds: { ...answers.rounds, [round]: earlier.length ? { ...draft, sentIn: Object.fromEntries(earlier) } : draft } };
   }
 
   /** Whether something unsent is newer than what was saved. */
